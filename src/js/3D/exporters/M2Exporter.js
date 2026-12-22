@@ -458,7 +458,7 @@ class M2Exporter {
 	 * @private
 	 */
 	async _addEquipmentToGLTF(gltf, equip, textureMap, outDir, format, helper) {
-		const { slot_id, item_id, renderer, vertices, normals, uv, uv2, boneIndices, boneWeights, textures, is_collection_style } = equip;
+		const { slot_id, item_id, renderer, vertices, normals, uv, uv2, boneIndices, boneWeights, textures, attachment, is_collection_style } = equip;
 
 		if (!renderer?.m2)
 			return;
@@ -476,15 +476,21 @@ class M2Exporter {
 		const config = core.view.config;
 		const equipTextures = new Map();
 
-		if (config.modelsExportTextures && textures) {
-			for (let i = 0; i < textures.length; i++) {
-				const texFileDataID = textures[i];
+		if (config.modelsExportTextures) {
+			// item textures are looked up by index, the rest belong to the model itself
+			const item_texture_count = textures?.length ?? 0;
+			const all_textures = [...(textures ?? []), ...m2.textures.map(texture => texture.fileDataID)];
+
+			for (let i = 0; i < all_textures.length; i++) {
+				const texFileDataID = all_textures[i];
 				if (!texFileDataID || texFileDataID <= 0)
 					continue;
 
 				// use existing texture if already exported
 				if (textureMap.has(texFileDataID)) {
-					equipTextures.set(i, textureMap.get(texFileDataID));
+					if (i < item_texture_count)
+						equipTextures.set(i, textureMap.get(texFileDataID));
+
 					continue;
 				}
 
@@ -525,7 +531,8 @@ class M2Exporter {
 
 					const texInfo = { matName, matPathRelative: texFile, matPath: texPath };
 					textureMap.set(texFileDataID, texInfo);
-					equipTextures.set(i, texInfo);
+					if (i < item_texture_count)
+						equipTextures.set(i, texInfo);
 				} catch (e) {
 					log.write('Failed to export equipment GLTF texture %d: %s', texFileDataID, e.message);
 				}
@@ -596,6 +603,10 @@ class M2Exporter {
 			uv2: uv2,
 			boneIndices: is_collection_style ? boneIndices : null,
 			boneWeights: is_collection_style ? boneWeights : null,
+			attachment: attachment ? {
+				bone: attachment.bone,
+				position: [attachment.position[0], attachment.position[2], -attachment.position[1]]
+			} : null,
 			meshes
 		});
 

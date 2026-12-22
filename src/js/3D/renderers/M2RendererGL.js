@@ -1842,20 +1842,28 @@ class M2RendererGL {
 	}
 
 	/**
+	 * Get an attachment point of this model
+	 * @param {number} attachmentId
+	 * @returns {{ bone: number, position: number[] }|null}
+	 */
+	getAttachment(attachmentId) {
+		if (!this.m2)
+			return null;
+
+		// try m2 first, then skelLoader (modern character models use .skel files)
+		return this.m2.getAttachmentById(attachmentId)
+			?? this.skelLoader?.getAttachmentById?.(attachmentId)
+			?? null;
+	}
+
+	/**
 	 * Get world transform matrix for an attachment point.
 	 * Combines bone transform with attachment local offset.
 	 * @param {number} attachmentId - attachment ID (e.g., 11 for helmet)
 	 * @returns {Float32Array|null} - 4x4 transform matrix or null if not found
 	 */
 	getAttachmentTransform(attachmentId) {
-		if (!this.m2)
-			return null;
-
-		// try m2 first, then skelLoader (modern character models use .skel files)
-		let attachment = this.m2.getAttachmentById(attachmentId);
-		if (!attachment && this.skelLoader?.getAttachmentById)
-			attachment = this.skelLoader.getAttachmentById(attachmentId);
-
+		const attachment = this.getAttachment(attachmentId);
 		if (!attachment)
 			return null;
 

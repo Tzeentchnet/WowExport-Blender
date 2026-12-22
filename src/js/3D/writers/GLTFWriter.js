@@ -196,7 +196,7 @@ class GLTFWriter {
 	 * @param {Uint8Array} equip.boneIndices - Bone indices (remapped to char skeleton)
 	 * @param {Uint8Array} equip.boneWeights - Bone weights
 	 * @param {Array} equip.meshes - Array of {name, triangles, matName, renderState}
-	 * @param {number} [equip.attachment_bone] - Bone index for attachment (non-skinned equipment)
+	 * @param {object} [equip.attachment] - Bone index and position of the attachment point (non-skinned equipment)
 	 */
 	addEquipmentModel(equip) {
 		this.equipment_models.push(equip);
@@ -308,6 +308,7 @@ class GLTFWriter {
 
 		const nodes = root.nodes;
 		const bones = this.bones;
+		const bone_lookup_map = new Map();
 
 		let idx_inv_bind = -1;
 		let idx_bone_joints = -1
@@ -356,8 +357,6 @@ class GLTFWriter {
 				name: this.name + '_skeleton',
 				children: []
 			});
-
-			const bone_lookup_map = new Map();
 
 			const animation_buffer_lookup_map = new Map();
 
@@ -1420,10 +1419,19 @@ class GLTFWriter {
 				// apply skin or parent to attachment bone
 				if (eq_has_skin)
 					node.skin = 0;
-				else if (equip.attachment_bone !== undefined && equip.attachment_bone >= 0)
-					node.parent_bone = equip.attachment_bone;
 
-				add_scene_node(node);
+				const attachment_node = eq_has_skin ? undefined : bone_lookup_map.get(equip.attachment?.bone);
+				if (attachment_node !== undefined) {
+					const pivot = bones[equip.attachment.bone].pivot;
+					node.translation = equip.attachment.position.map((v, i) => v - pivot[i]);
+
+					attachment_node.children ??= [];
+					attachment_node.children.push(nodes.length);
+					nodes.push(node);
+				} else {
+					add_scene_node(node);
+				}
+
 				bins.push(buffer);
 			}
 		}

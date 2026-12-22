@@ -2084,6 +2084,7 @@ const export_char_model = async (core) => {
 						boneIndices: geom.boneIndices,
 						boneWeights: geom.boneWeights,
 						textures,
+						attachment: geom.attachment,
 						is_collection_style: geom.is_collection_style
 					});
 				}

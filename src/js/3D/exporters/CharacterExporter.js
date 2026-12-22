@@ -219,6 +219,7 @@ class CharacterExporter {
 						item_id: entry.item_id,
 						modifier_id: entry.modifier_id,
 						attachment_id,
+						attachment: is_collection_style ? null : this.char_renderer?.getAttachment?.(attachment_id),
 						is_collection_style,
 						renderer,
 						...geometry
