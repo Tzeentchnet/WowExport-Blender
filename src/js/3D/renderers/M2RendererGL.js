@@ -1860,9 +1860,10 @@ class M2RendererGL {
 	 * Get world transform matrix for an attachment point.
 	 * Combines bone transform with attachment local offset.
 	 * @param {number} attachmentId - attachment ID (e.g., 11 for helmet)
+	 * @param {boolean} [applyModelMatrix=true] - include the transform of the model in the viewer
 	 * @returns {Float32Array|null} - 4x4 transform matrix or null if not found
 	 */
-	getAttachmentTransform(attachmentId) {
+	getAttachmentTransform(attachmentId, applyModelMatrix = true) {
 		const attachment = this.getAttachment(attachmentId);
 		if (!attachment)
 			return null;
@@ -1895,7 +1896,8 @@ class M2RendererGL {
 		mat4_multiply(result, bone_mat, att_mat);
 
 		// apply character model's transform (rotation from camera controls)
-		mat4_multiply(result, this.model_matrix, result);
+		if (applyModelMatrix)
+			mat4_multiply(result, this.model_matrix, result);
 
 		return result;
 	}
