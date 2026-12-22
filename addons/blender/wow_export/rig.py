@@ -1,0 +1,273 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Armatures and Actions from the skins/animations of a wow.export glTF."""
+
+import re
+from dataclasses import dataclass
+
+import bpy
+import numpy as np
+from mathutils import Matrix
+
+from .geometry import to_z_up
+
+_ANIM_NAME = re.compile(r'^(.*) \(ID (\d+) variation (\d+)\)$')
+
+_REST = {
+    'location': np.zeros(3, dtype=np.float32),
+    'rotation_quaternion': np.array((1, 0, 0, 0), dtype=np.float32),
+    'scale': np.ones(3, dtype=np.float32),
+}
+_PATHS = {'translation': 'location', 'rotation': 'rotation_quaternion', 'scale': 'scale'}
+
+
+@dataclass
+class Rig:
+    object: bpy.types.Object
+    bone_names: list
+    joints: dict  # glTF node index -> bone index
+    offsets: list  # translation of each joint node itself
+    attachments: dict  # glTF node index of a rigidly attached mesh -> (bone index, rest position)
+
+
+def _joint_parents(nodes, joints):
+    parent_of = {child: index for index, node in enumerate(nodes) for child in node.get('children', ())}
+    parents = []
+
+    for node in joints:
+        # step over the "_p" prefix nodes, which are not joints themselves.
+        node = parent_of.get(node)
+        while node is not None and node not in joints:
+            node = parent_of.get(node)
+
+        parents.append(-1 if node is None else joints[node])
+
+    return parents
+
+
+def _bone_lengths(heads, parents):
+    """Give each bone the distance to its nearest child, or half its parent's length."""
+    lengths = np.full(len(heads), np.inf)
+    for index, parent in enumerate(parents):
+        if parent >= 0:
+            distance = float(np.linalg.norm(heads[index] - heads[parent]))
+            if distance > 1e-3:
+                lengths[parent] = min(lengths[parent], distance)
+
+    extent = float(np.ptp(heads, axis=0).max()) if len(heads) else 1.0
+    fallback = max(extent * 0.03, 0.01)
+
+    for index, parent in enumerate(parents):
+        if not np.isfinite(lengths[index]):
+            inherited = lengths[parent] * 0.5 if parent >= 0 and np.isfinite(lengths[parent]) else fallback
+            lengths[index] = min(max(inherited, 0.005), fallback)
+
+    return lengths
+
+
+def create_rig(gltf, name, collection):
+    skin = gltf.json['skins'][0]
+    nodes = gltf.json['nodes']
+    joints = {node: index for index, node in enumerate(skin['joints'])}
+    parents = _joint_parents(nodes, joints)
+
+    # WoW bones have no rest rotation, so an inverse bind matrix is just -pivot.
+    heads = to_z_up(-gltf.accessor(skin['inverseBindMatrices'])[:, 12:15])
+    lengths = _bone_lengths(heads, parents)
+
+    armature = bpy.data.armatures.new(name)
+    armature.display_type = 'STICK'
+    obj = bpy.data.objects.new(name, armature)
+    obj.show_in_front = True
+    collection.objects.link(obj)
+
+    view_layer = bpy.context.view_layer
+    if view_layer.objects.active and view_layer.objects.active.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+    view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode='EDIT')
+
+    edit_bones = []
+    for index, node in enumerate(skin['joints']):
+        bone = armature.edit_bones.new(nodes[node].get('name') or f'bone_{index}')
+        bone.head = heads[index]
+        # every bone points along +Y with no roll, which makes its rest matrix the
+        # identity: pose channels can then be written without a per-bone basis change.
+        bone.tail = bone.head + type(bone.head)((0.0, float(lengths[index]), 0.0))
+        edit_bones.append(bone)
+
+    for bone, parent in zip(edit_bones, parents):
+        if parent >= 0:
+            bone.parent = edit_bones[parent]
+
+    bone_names = [bone.name for bone in edit_bones]
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+    offsets = [np.array(nodes[node].get('translation', (0, 0, 0)), dtype=np.float32) for node in skin['joints']]
+
+    attachments = {}
+    for index, node in enumerate(skin['joints']):
+        for child in nodes[node].get('children', ()):
+            if 'mesh' in nodes[child]:
+                position = to_z_up(np.array([nodes[child].get('translation', (0, 0, 0))], dtype=np.float32))[0]
+                attachments[child] = (index, tuple((heads[index] + position).tolist()))
+
+    return Rig(obj, bone_names, joints, offsets, attachments)
+
+
+def attach_object(obj, rig, bone, position):
+    """Have obj follow a single bone, for example a weapon."""
+    obj.data.transform(Matrix.Translation(position))
+    group = obj.vertex_groups.new(name=rig.bone_names[bone])
+    group.add(range(len(obj.data.vertices)), 1.0, 'REPLACE')
+
+    modifier = obj.modifiers.new('Armature', 'ARMATURE')
+    modifier.object = rig.object
+
+
+def skin_object(obj, rig, joints, weights):
+    """Bind obj to the rig. joints/weights are (vertices, 4) uint8 arrays."""
+    vertices = np.repeat(np.arange(len(joints), dtype=np.int64), 4)
+    joints = joints.ravel().astype(np.int64)
+    weights = weights.ravel().astype(np.int64)
+
+    # weights are bytes, so far fewer distinct (bone, weight) pairs exist than
+    # vertices; assign each pair with one call.
+    keep = (weights > 0) & (joints < len(rig.bone_names))
+    keys = joints[keep] * 256 + weights[keep]
+    order = np.argsort(keys, kind='stable')
+    keys, vertices = keys[order], vertices[keep][order]
+    pairs, starts = np.unique(keys, return_index=True)
+
+    groups = {}
+    for pair, members in zip(pairs.tolist(), np.split(vertices, starts[1:]) if len(pairs) else ()):
+        bone, weight = divmod(pair, 256)
+        if bone not in groups:
+            groups[bone] = obj.vertex_groups.new(name=rig.bone_names[bone])
+
+        groups[bone].add(members.tolist(), weight / 255.0, 'ADD')
+
+    modifier = obj.modifiers.new('Armature', 'ARMATURE')
+    modifier.object = rig.object
+
+
+def _convert(path, values):
+    """glTF channel values -> Blender pose channel values."""
+    values = values.astype(np.float32)
+
+    if path == 'translation':
+        return to_z_up(values)
+
+    if path == 'scale':
+        return values[:, (0, 2, 1)]
+
+    quats = np.empty_like(values)
+    quats[:, 0] = values[:, 3]
+    quats[:, 1:] = to_z_up(values[:, :3])
+
+    # f-curves interpolate per component, so keep neighbours in one hemisphere.
+    if len(quats) > 1:
+        flips = np.where(np.einsum('ij,ij->i', quats[1:], quats[:-1]) < 0, -1.0, 1.0)
+        quats[1:] *= np.cumprod(flips)[:, None].astype(np.float32)
+
+    return quats
+
+
+def _write_curves(channelbag, bone_name, path, frames, values, linear):
+    data_path = f'pose.bones["{bpy.utils.escape_identifier(bone_name)}"].{path}'
+    count = len(frames)
+    co = np.empty(count * 2, dtype=np.float32)
+    co[0::2] = frames
+    interpolation = np.full(count, 1 if linear else 0, dtype=np.int32)
+
+    for axis in range(values.shape[1]):
+        curve = channelbag.fcurves.new(data_path, index=axis, group_name=bone_name)
+        co[1::2] = values[:, axis]
+        curve.keyframe_points.add(count)
+        curve.keyframe_points.foreach_set('co', co)
+        curve.keyframe_points.foreach_set('interpolation', interpolation)
+        curve.update()
+
+
+def assign_action(obj, action):
+    animation = obj.animation_data or obj.animation_data_create()
+    animation.action = action
+    if action.slots:
+        animation.action_slot = action.slots[0]
+
+
+def create_actions(gltf, rig, model_name, fps):
+    """Create one Action per animation and return them."""
+    animations = gltf.json.get('animations', ())
+    channels_of = []
+    animated = {}
+
+    for animation in animations:
+        channels = {}
+        for channel in animation['channels']:
+            target = channel['target']
+            bone = rig.joints.get(target['node'])
+            if bone is not None and target['path'] in _PATHS:
+                channels[(bone, target['path'])] = animation['samplers'][channel['sampler']]
+
+        channels_of.append(channels)
+        animated.update(dict.fromkeys(channels))
+
+    actions = []
+    for animation, channels in zip(animations, channels_of):
+        if not channels:
+            continue
+
+        match = _ANIM_NAME.match(animation['name'])
+        label, anim_id, variation = match.groups() if match else (animation['name'], None, '0')
+        suffix = f'_{variation}' if variation != '0' else ''
+
+        action = bpy.data.actions.new(f'{model_name}_{label}{suffix}')
+        action.use_fake_user = True
+        if anim_id is not None:
+            action['wow_animation_id'] = int(anim_id)
+            action['wow_variation'] = int(variation)
+
+        slot = action.slots.new(id_type='OBJECT', name=model_name)
+        strip = action.layers.new('Layer').strips.new(type='KEYFRAME')
+        channelbag = strip.channelbag(slot, ensure=True)
+
+        duration = 0.0
+        for key in animated:
+            bone, path = key
+            sampler = channels.get(key)
+            blender_path = _PATHS[path]
+
+            if sampler is None:
+                # hold the rest pose, otherwise this channel would keep whatever
+                # value the previously active Action left behind.
+                frames, values, linear = np.zeros(1, dtype=np.float32), _REST[blender_path][None, :], False
+            else:
+                times = gltf.accessor(sampler['input'])[:, 0]
+                duration = max(duration, gltf.json['accessors'][sampler['input']].get('max', [0])[0], float(times[-1]))
+                frames = times * fps
+                values = gltf.accessor(sampler['output'])
+                if path == 'translation':
+                    # exports without bone prefixes include the rest offset.
+                    values = values - rig.offsets[bone]
+
+                values = _convert(path, values)
+                linear = sampler.get('interpolation', 'LINEAR') != 'STEP'
+
+            _write_curves(channelbag, rig.bone_names[bone], blender_path, frames, values, linear)
+
+        action.use_frame_range = True
+        action.frame_start = 0
+        action.frame_end = max(duration * fps, 1.0)
+        actions.append(action)
+
+    return actions
+
+
+def default_action(actions):
+    """Prefer Stand, which is animation 0."""
+    for action in actions:
+        if action.get('wow_animation_id') == 0 and action.get('wow_variation') == 0:
+            return action
+
+    return actions[0] if actions else None

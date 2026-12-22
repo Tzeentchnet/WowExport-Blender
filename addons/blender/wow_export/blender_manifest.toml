@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+
+id = "wow_export"
+version = "1.0.0"
+name = "wow.export"
+tagline = "Import World of Warcraft models and maps from wow.export"
+maintainer = "Kruithne, Marlamin"
+type = "add-on"
+website = "https://github.com/Kruithne/wow.export"
+tags = ["Import-Export", "Animation", "Material"]
+blender_version_min = "5.0.0"
+license = ["SPDX:GPL-2.0-or-later"]
+
+[permissions]
+files = "Import models, textures and maps exported by wow.export"
