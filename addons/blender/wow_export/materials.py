@@ -5,7 +5,6 @@ The combiners mirror src/shaders/m2.fragment.shader and wmo.fragment.shader so
 that materials match what the wow.export model viewer shows.
 """
 
-import os
 from math import atan2, tau
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -628,19 +627,19 @@ def liquid_material(liquid_type):
 
 
 def load_image(path, pack):
-    """Load a texture from disk, or None if it is missing."""
-    if not path or not os.path.isfile(path):
-        return None
-
+    """Load a texture from disk."""
     image = bpy.data.images.load(path, check_existing=True)
     return _prepare_image(image, pack)
 
 
 def embedded_image(name, data):
     """Create an image straight from encoded bytes, without a temporary file."""
-    image = bpy.data.images.new(name, 8, 8)
+    extension = '.dds' if data[:4] == b'DDS ' else '.png'
+    image = bpy.data.images.new(name + extension, 8, 8)
     image.pack(data=data, data_len=len(data))
     image.source = 'FILE'
+    # only used if the texture is unpacked.
+    image.filepath_raw = f'//textures/{name}{extension}'
     return _prepare_image(image, False)
 
 

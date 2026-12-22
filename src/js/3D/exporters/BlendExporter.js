@@ -12,16 +12,21 @@ const log = require('../../log');
 const constants = require('../../constants');
 const generics = require('../../generics');
 const blender = require('../../blender');
+const staging = require('../../staging');
 const ExportHelper = require('../../casc/export-helper');
+const WMOExporter = require('./WMOExporter');
 
 const MESSAGE_PREFIX = 'WOW_EXPORT ';
 const START_TIMEOUT = 60000;
 const EXIT_TIMEOUT = 5000;
 const CANCEL_INTERVAL = 200;
 
+// Blender keeps files in memory as others in the batch may share them, until there is this much.
+const STAGING_LIMIT = 1024 * 1024 * 1024;
+
 /**
- * Exports .blend files. Files are first exported in another format to a staging directory,
- * and then converted by the user's own Blender, which stays open for the entire batch.
+ * Exports .blend files. Files are first exported in another format, which is sent directly to the
+ * user's own Blender rather than written to disk. It stays open for the entire batch.
  * @class BlendExporter
  */
 class BlendExporter {
@@ -42,9 +47,6 @@ class BlendExporter {
 				}, -1);
 				return null;
 			}
-
-			// remove anything left behind if we were closed during an export.
-			await generics.deleteDirectory(constants.BLENDER.STAGING_DIR);
 
 			exporter = new BlendExporter(install);
 			await exporter._start();
@@ -67,6 +69,8 @@ class BlendExporter {
 		this.process = null;
 		this.jobs = new Map();
 		this.nextJobID = 1;
+		this.stagedFiles = new Set();
+		this.stagedSize = 0;
 	}
 
 	/**
@@ -87,11 +91,30 @@ class BlendExporter {
 		const is_outside = path.isAbsolute(relative) || relative.startsWith('..');
 		const staged = ExportHelper.replaceExtension(path.join(constants.BLENDER.STAGING_DIR, is_outside ? path.basename(out) : relative), staged_ext);
 
+		// start over if Blender crashed on an earlier file.
+		if (this.process === null) {
+			this._forgetStaged();
+			await this._start();
+		} else if (this.stagedSize > STAGING_LIMIT) {
+			this._forgetStaged();
+			await this._send({ reset: true });
+		}
+
 		ExportHelper.stagingDirectory = constants.BLENDER.STAGING_DIR;
+		staging.set_area({
+			directory: constants.BLENDER.STAGING_DIR,
+			files: this.stagedFiles,
+			receive: (file, data) => {
+				this.stagedSize += data.length;
+				return this._send({ file, size: data.length }, data);
+			}
+		});
+
 		try {
 			await write(staged);
 		} finally {
 			ExportHelper.stagingDirectory = null;
+			staging.set_area(null);
 		}
 
 		if (core.view.exportCancelled)
@@ -108,7 +131,7 @@ class BlendExporter {
 	}
 
 	/**
-	 * Close Blender and remove temporary files.
+	 * Close Blender.
 	 */
 	async close() {
 		const process = this.process;
@@ -121,8 +144,40 @@ class BlendExporter {
 			await exited;
 			clearTimeout(timeout);
 		}
+	}
 
-		await generics.deleteDirectory(constants.BLENDER.STAGING_DIR);
+	/**
+	 * Have everything exported again, rather than relying on files that Blender has from earlier.
+	 * @private
+	 */
+	_forgetStaged() {
+		this.stagedFiles.clear();
+		this.stagedSize = 0;
+		WMOExporter.clearCache();
+	}
+
+	/**
+	 * Send a message to Blender, optionally followed by data.
+	 * @private
+	 * @param {object} message
+	 * @param {Buffer} [data]
+	 * @returns {Promise} resolves once it can be sent more. If Blender has exited, this is
+	 * noticed when converting.
+	 */
+	async _send(message, data) {
+		const stdin = this.process?.stdin;
+		if (!stdin?.writable)
+			return;
+
+		const line = Buffer.from(JSON.stringify(message) + '\n', 'utf8');
+		await new Promise(resolve => {
+			if (data?.length > 0) {
+				stdin.write(line);
+				stdin.write(data, resolve);
+			} else {
+				stdin.write(line, resolve);
+			}
+		});
 	}
 
 	/**
@@ -200,9 +255,8 @@ class BlendExporter {
 	 * @returns {Promise<string[]>} warnings
 	 */
 	async _convert(source, out) {
-		// start over if Blender crashed on an earlier file.
 		if (this.process === null)
-			await this._start();
+			throw new Error('Blender exited unexpectedly');
 
 		const id = this.nextJobID++;
 		const result = new Promise((resolve, reject) => this.jobs.set(id, { resolve, reject }));
@@ -214,7 +268,7 @@ class BlendExporter {
 		}, CANCEL_INTERVAL);
 
 		try {
-			this.process.stdin.write(JSON.stringify({ id, source, out }) + '\n');
+			this._send({ id, source, out });
 			return await result;
 		} finally {
 			clearInterval(cancel);

@@ -2,6 +2,7 @@
 """Turns files exported by wow.export into Blender objects."""
 
 import csv
+import io
 import json
 import os
 from dataclasses import dataclass, field, fields
@@ -12,6 +13,7 @@ import numpy as np
 from mathutils import Euler, Matrix, Quaternion
 
 from . import materials, rig
+from .files import DiskFiles
 from .geometry import add_vertex_groups, build_mesh, to_z_up
 from .gltf_reader import Gltf
 from .obj_reader import EmptyObjError, ObjError, read_mtl, read_obj
@@ -66,8 +68,9 @@ class Model:
 class Importer:
     """State shared by everything imported in one go, so repeats are only loaded once."""
 
-    def __init__(self, settings, collection=None):
+    def __init__(self, settings, collection=None, files=None):
         self.settings = settings
+        self.files = files or DiskFiles()
         self.collection = collection or bpy.context.collection
         self.models = {}
         self.materials = {}
@@ -115,13 +118,23 @@ class Importer:
         if image is not None:
             return image
 
-        image = materials.load_image(path, self.settings.pack_textures)
+        image = self.files.image(path, self.settings.pack_textures) if path else None
         if image is not None:
             self.images[path] = image
         elif path:
             self.warn(f'texture not found: {path}')
 
         return image
+
+    def _read_json(self, path):
+        try:
+            return json.loads(self.files.read(path))
+        except (OSError, ValueError):
+            return {}
+
+    def _read_csv(self, path):
+        text = io.StringIO(self.files.read(path).decode('utf-8'), newline='')
+        return csv.DictReader(text, delimiter=';')
 
     def _place(self, model, matrix, parent, collection, by_set=False):
         obj = bpy.data.objects.new(model.name, model.mesh)
@@ -162,17 +175,17 @@ class Importer:
         return self.models[key]
 
     def _read_model(self, path):
-        obj = read_obj(path)
+        obj = read_obj(self.files.read(path))
         base_dir, file_name = os.path.split(path)
         name = os.path.splitext(file_name)[0]
-        meta = _read_json(os.path.splitext(path)[0] + '.json')
+        meta = self._read_json(os.path.splitext(path)[0] + '.json')
 
         group_materials = [None] * len(obj.groups)
         if self.settings.import_textures:
             textures = {}
             if obj.mtllib:
                 try:
-                    textures = read_mtl(os.path.join(base_dir, obj.mtllib))
+                    textures = read_mtl(self.files.read(os.path.join(base_dir, obj.mtllib)))
                 except OSError:
                     self.warn(f'material library not found: {obj.mtllib}')
 
@@ -187,7 +200,7 @@ class Importer:
         model = Model(name, mesh, used, [(group.name, group.triangles) for group in obj.groups])
 
         csv_path = os.path.splitext(path)[0] + '_ModelPlacementInformation.csv'
-        if self.settings.import_wmo_sets and not name.startswith('adt_') and os.path.isfile(csv_path):
+        if self.settings.import_wmo_sets and not name.startswith('adt_') and self.files.exists(csv_path):
             model.children = self._read_doodads(csv_path, base_dir)
 
         return model
@@ -304,7 +317,7 @@ class Importer:
         placements = []
         missing = set()
 
-        for row in _read_csv(csv_path):
+        for row in self._read_csv(csv_path):
             path = _join(base_dir, row['ModelFile'])
             model = self._placed_model(path, missing)
             if model is None:
@@ -343,7 +356,7 @@ class Importer:
             self._import_liquid(os.path.join(base_dir, name.replace('adt_', 'liquid_', 1) + '.json'), tile, root)
 
         csv_path = os.path.join(base_dir, name + '_ModelPlacementInformation.csv')
-        if not os.path.isfile(csv_path):
+        if not self.files.exists(csv_path):
             return tile
 
         enabled = {
@@ -354,7 +367,7 @@ class Importer:
         collections = {}
         missing = set()
 
-        for row in _read_csv(csv_path):
+        for row in self._read_csv(csv_path):
             kind = (row.get('Type') or '').strip().lower()
             label, wanted = enabled.get(kind, (None, False))
             if not wanted:
@@ -387,7 +400,7 @@ class Importer:
             return None
 
         def create():
-            layers = _read_json(os.path.join(base_dir, name + '.json')).get('layers') if self.settings.terrain_blending else None
+            layers = self._read_json(os.path.join(base_dir, name + '.json')).get('layers') if self.settings.terrain_blending else None
             if not layers:
                 return materials.create_textured_material(name, self._image(path), self.settings, extension=extension)
 
@@ -416,7 +429,7 @@ class Importer:
 
     def _import_liquid(self, path, tile, root):
         surfaces = {}
-        for chunk in _read_json(path).get('liquidChunks') or ():
+        for chunk in self._read_json(path).get('liquidChunks') or ():
             for instance in (chunk or {}).get('instances') or ():
                 if instance and instance['width'] > 0 and instance['height'] > 0 and instance.get('worldPosition'):
                     surface = _liquid_surface(instance)
@@ -441,7 +454,7 @@ class Importer:
     # -- glTF ----------------------------------------------------------------
 
     def _import_gltf(self, path):
-        gltf = Gltf(path)
+        gltf = Gltf(path, self.files.read(path))
         if not gltf.is_wow_export:
             bpy.ops.import_scene.gltf(filepath=path)
             return bpy.context.view_layer.objects.active
@@ -550,19 +563,6 @@ def _image_name(root, index):
             return _display_name(material['name'])
 
     return f'image_{index}'
-
-
-def _read_json(path):
-    try:
-        with open(path, encoding='utf-8') as fp:
-            return json.load(fp)
-    except (OSError, ValueError):
-        return {}
-
-
-def _read_csv(path):
-    with open(path, newline='', encoding='utf-8') as fp:
-        yield from csv.DictReader(fp, delimiter=';')
 
 
 def _join(base_dir, path):

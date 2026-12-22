@@ -187,7 +187,7 @@ class WMOExporter {
 						if (!texture_buffers.has(fileDataID)) {
 							const data = await casc.getFile(fileDataID);
 							const blp = new BLPFile(data);
-							const png_buffer = blp.toPNG(useAlpha ? 0b1111 : 0b0111);
+							const png_buffer = blp.toModelTexture(useAlpha ? 0b1111 : 0b0111);
 							texture_buffers.set(fileDataID, png_buffer);
 							log.write('Buffering WMO texture %d for GLB embedding', fileDataID);
 
@@ -202,7 +202,7 @@ class WMOExporter {
 							await data.writeToFile(texPath);
 						} else {
 							const blp = new BLPFile(data);
-							await blp.saveToPNG(texPath, useAlpha ? 0b1111 : 0b0111);
+							await blp.toModelTexture(useAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
 						}
 						textureExportCache.add(texture_cache_key);
 					} else {

@@ -7,6 +7,7 @@ const core = require('../../core');
 const log = require('../../log');
 const path = require('path');
 const generics = require('../../generics');
+const staging = require('../../staging');
 const listfile = require('../../casc/listfile');
 
 const BLPFile = require('../../casc/blp');
@@ -205,13 +206,13 @@ class M2Exporter {
 						// glb mode: convert to PNG buffer without writing
 						const data = await core.view.casc.getFile(texFileDataID);
 						const blp = new BLPFile(data);
-						const png_buffer = blp.toPNG(useAlpha ? 0b1111 : 0b0111);
+						const png_buffer = blp.toModelTexture(useAlpha ? 0b1111 : 0b0111);
 						texture_buffers.set(texFileDataID, png_buffer);
 						log.write('Buffering M2 texture %d for GLB embedding', texFileDataID);
 
 						if (!file_existed)
 							files_to_cleanup.push(texPath);
-					} else if (config.overwriteFiles || !file_existed) {
+					} else if (!staging.has(texPath) && (config.overwriteFiles || !file_existed)) {
 						const data = await core.view.casc.getFile(texFileDataID);
 						log.write('Exporting M2 texture %d -> %s', texFileDataID, texPath);
 
@@ -221,10 +222,10 @@ class M2Exporter {
 						} else {
 							// convert BLP to PNG
 							const blp = new BLPFile(data);
-							await blp.saveToPNG(texPath, useAlpha ? 0b1111 : 0b0111);
+							await blp.toModelTexture(useAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
 						}
 					} else {
-						log.write('Skipping M2 texture export %s (file exists, overwrite disabled)', texPath);
+						log.write('Skipping M2 texture export %s (already exported)', texPath);
 					}
 
 					if (usePosix)
@@ -516,13 +517,13 @@ class M2Exporter {
 					if (format === 'glb') {
 						const data = await core.view.casc.getFile(texFileDataID);
 						const blp = new BLPFile(data);
-						const png_buffer = await blp.toPNG(config.modelsExportAlpha ? 0b1111 : 0b0111);
+						const png_buffer = blp.toModelTexture(config.modelsExportAlpha ? 0b1111 : 0b0111);
 
 						gltf.texture_buffers.set(texFileDataID, png_buffer);
 					} else if (config.overwriteFiles || !await generics.fileExists(texPath)) {
 						const data = await core.view.casc.getFile(texFileDataID);
 						const blp = new BLPFile(data);
-						await blp.saveToPNG(texPath, config.modelsExportAlpha ? 0b1111 : 0b0111);
+						await blp.toModelTexture(config.modelsExportAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
 					}
 
 					const usePosix = config.pathFormat === 'posix';
@@ -679,7 +680,7 @@ class M2Exporter {
 					if (config.overwriteFiles || !await generics.fileExists(texPath)) {
 						const data = await core.view.casc.getFile(texFileDataID);
 						const blp = new BLPFile(data);
-						await blp.saveToPNG(texPath, useAlpha ? 0b1111 : 0b0111);
+						await blp.toModelTexture(useAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
 						log.write('Exported equipment texture %d -> %s', texFileDataID, texPath);
 					}
 

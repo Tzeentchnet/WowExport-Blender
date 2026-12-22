@@ -5,10 +5,13 @@ OBJWriter emits each kind of record as one contiguous run, so a run can be
 handed to numpy in a single call rather than being split line by line.
 """
 
+import json
 import re
 from dataclasses import dataclass, field
 
 import numpy as np
+
+PACKED_MAGIC = b'WOWMESH1'
 
 
 class ObjError(ValueError):
@@ -83,9 +86,47 @@ def _stack(blocks):
     return blocks[0] if len(blocks) == 1 else np.concatenate(blocks)
 
 
-def read_obj(path):
-    with open(path, 'rb') as fp:
-        data = fp.read().replace(b'\r', b'').strip()
+def _read_packed(data):
+    """Read the binary form of an OBJ, see OBJWriter.pack() in wow.export."""
+    start = len(PACKED_MAGIC) + 4
+    size = int.from_bytes(data[len(PACKED_MAGIC):start], 'little')
+    header = json.loads(data[start:start + size])
+    pos = start + size
+
+    def take(count, width, dtype=np.float32):
+        nonlocal pos
+        array = np.frombuffer(data, dtype=dtype, count=count * width, offset=pos).reshape(-1, width)
+        pos += array.nbytes
+        return array
+
+    count = header['vertices']
+    positions = take(count, 3)
+    normals = take(count, 3) if header['normals'] else None
+    colors = take(count, 4) if header['colors'] else None
+    uvs = [take(count, 2) for _ in range(header['uvs'])]
+    groups = [
+        ObjGroup(group['name'].strip(), (group['material'] or '').strip() or None, take(group['triangles'], 3, np.int32))
+        for group in header['groups']
+    ]
+    if not any(len(group.triangles) for group in groups):
+        raise EmptyObjError('file contains no vertices')
+
+    _check_groups(groups, count)
+    return ObjFile(positions, normals, colors, uvs, groups, header['mtllib'])
+
+
+def _check_groups(groups, count):
+    for group in groups:
+        tris = group.triangles
+        if len(tris) and (tris.min() < 0 or tris.max() >= count):
+            raise ObjError(f'group {group.name} references vertices that do not exist')
+
+
+def read_obj(data):
+    if data.startswith(PACKED_MAGIC):
+        return _read_packed(data)
+
+    data = data.replace(b'\r', b'').strip()
 
     blocks = {}
     groups = []
@@ -130,10 +171,7 @@ def read_obj(path):
     normals = _stack(blocks.get(b'vn'))
     colors = _stack(blocks.get(b'vc'))
 
-    for group in groups:
-        tris = group.triangles
-        if len(tris) and (tris.min() < 0 or tris.max() >= count):
-            raise ObjError(f'group {group.name} references vertices that do not exist')
+    _check_groups(groups, count)
 
     uv_keys = sorted((k for k in blocks if k.startswith(b'vt')), key=lambda k: int(k[2:] or 1))
     uvs = [uv[:, :2] for uv in (_stack(blocks[k]) for k in uv_keys) if len(uv) == count]
@@ -148,17 +186,16 @@ def read_obj(path):
     )
 
 
-def read_mtl(path):
+def read_mtl(data):
     """Return {material name: texture path as written}."""
     materials = {}
     name = None
 
-    with open(path, encoding='utf-8') as fp:
-        for line in fp:
-            key, _, rest = line.strip().partition(' ')
-            if key == 'newmtl':
-                name = rest.strip()
-            elif key == 'map_Kd' and name is not None:
-                materials[name] = rest.strip()
+    for line in data.decode('utf-8').splitlines():
+        key, _, rest = line.strip().partition(' ')
+        if key == 'newmtl':
+            name = rest.strip()
+        elif key == 'map_Kd' and name is not None:
+            materials[name] = rest.strip()
 
     return materials

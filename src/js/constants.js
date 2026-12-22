@@ -70,7 +70,7 @@ module.exports = {
 		EXTENSION_MANIFEST: 'blender_manifest.toml', // Extension manifest that contains the version.
 		EXTENSION_MIN_VER: '5.0', // Minimum version supported by our extension.
 		WORKER_SCRIPT: path.join(INSTALL_PATH, 'addon', 'wow_export', 'worker.py'), // Script which creates .blend files.
-		STAGING_DIR: path.join(DATA_PATH, 'blender_staging') // Temporary files for .blend exports.
+		STAGING_DIR: path.join(DATA_PATH, 'blender_staging') // Never created, files for .blend exports are sent to Blender instead.
 	},
 
 	// Defines game-specific constants.

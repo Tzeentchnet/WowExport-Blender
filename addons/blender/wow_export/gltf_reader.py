@@ -17,14 +17,11 @@ _CHUNK_BIN = 0x004E4942
 
 
 class Gltf:
-    def __init__(self, path):
+    def __init__(self, path, data):
         self.path = path
         self.base_dir = os.path.dirname(path)
         self._bin = None
         self._buffers = {}
-
-        with open(path, 'rb') as fp:
-            data = fp.read()
 
         if len(data) >= 12 and struct.unpack_from('<I', data)[0] == _GLB_MAGIC:
             self.json = self._read_glb(memoryview(data))

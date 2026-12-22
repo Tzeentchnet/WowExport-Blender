@@ -931,10 +931,11 @@ class GLTFWriter {
 
 			if (format === 'glb' && this.texture_buffers.has(fileDataID)) {
 				// glb mode with embedded textures: use bufferView reference
-				texture_buffer_views.push({ fileDataID, buffer: this.texture_buffers.get(fileDataID) });
+				const buffer = this.texture_buffers.get(fileDataID);
+				texture_buffer_views.push({ fileDataID, buffer });
 				root.images.push({
 					bufferView: -1,
-					mimeType: 'image/png'
+					mimeType: buffer.raw.toString('latin1', 0, 4) === 'DDS ' ? 'image/vnd-ms.dds' : 'image/png'
 				});
 			} else {
 				// gltf mode or no buffer: use uri reference

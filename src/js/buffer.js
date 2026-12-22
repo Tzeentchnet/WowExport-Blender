@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const path = require('path');
 const crc32 = require('./crc32');
+const staging = require('./staging');
 const fsp = require('fs').promises;
 const webp = require('webp-wasm');
 
@@ -933,6 +934,9 @@ class BufferWrapper {
 	 * @param {string} file 
 	 */
 	async writeToFile(file) {
+		if (staging.contains(file))
+			return await staging.write(file, this._buf);
+
 		await fsp.mkdir(path.dirname(file), { recursive: true });
 		await fsp.writeFile(file, this._buf);
 	}

@@ -2,7 +2,8 @@
 """Turns exported files into .blend files.
 
 This is not part of the user interface: wow.export runs it in a background
-Blender, sending one JSON job per line and receiving one JSON result per line.
+Blender, sending one JSON message per line and receiving one JSON result per job. The files
+to convert are part of what is sent, so that nothing has to be written to disk.
 """
 
 import json
@@ -13,10 +14,14 @@ import traceback
 import bpy
 from mathutils import Vector
 
+if sys.platform == 'win32':
+    import msvcrt
+
 # this runs from the wow.export installation, so do not leave anything behind there.
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from wow_export.files import MemoryFiles  # noqa: E402
 from wow_export.importer import Importer, ImportSettings  # noqa: E402
 
 PREFIX = 'WOW_EXPORT '
@@ -73,7 +78,7 @@ def _set_frame_range(obj):
     scene.frame_set(scene.frame_start)
 
 
-def _convert(job):
+def _convert(job, files):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.save_version = 0
 
@@ -81,7 +86,7 @@ def _convert(job):
     scene.render.fps = FPS
 
     settings = ImportSettings(pack_textures=True, **job.get('settings', {}))
-    importer = Importer(settings, scene.collection)
+    importer = Importer(settings, scene.collection, files)
     root = importer.import_file(job['source'])
 
     # everything goes in a collection, so that it can be appended to other files as one.
@@ -101,15 +106,25 @@ def _convert(job):
 
 
 def main():
+    if sys.platform == 'win32':
+        # otherwise line endings within files would be converted.
+        msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
+
+    files = MemoryFiles()
     _send(ready=True)
 
-    for line in sys.stdin.buffer:
-        if not line.strip():
+    while line := sys.stdin.buffer.readline():
+        job = json.loads(line)
+        if 'file' in job:
+            files.add(job['file'], sys.stdin.buffer.read(job['size']))
             continue
 
-        job = json.loads(line.decode('utf-8'))
+        if 'reset' in job:
+            files.clear()
+            continue
+
         try:
-            warnings = _convert(job)
+            warnings = _convert(job, files)
         except Exception as error:  # noqa: BLE001 - reported to wow.export
             traceback.print_exc()
             _send(id=job['id'], error=f'{type(error).__name__}: {error}')
