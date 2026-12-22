@@ -28,7 +28,7 @@ const doodadCache = new Set();
 // Textures already fetched, decoded and written during the current export.
 // A large WMO (or a map of many WMOs) references the same textures repeatedly;
 // without this each reference re-fetches and re-decodes the BLP. Cleared by
-// clearCache() at the end of an export, alongside doodadCache.
+// clearCache() at the start of an export, alongside doodadCache.
 const textureExportCache = new Set();
 
 class WMOExporter {
@@ -1384,7 +1384,8 @@ class WMOExporter {
 	}
 
 	/**
-	 * Clear the WMO exporting cache.
+	 * Clear the WMO exporting cache. This needs to be called before every export: files
+	 * in the cache are not written again, but those of an earlier export may be gone.
 	 */
 	static clearCache() {
 		doodadCache.clear();

@@ -544,6 +544,8 @@ module.exports = {
 			const helper = new ExportHelper(1, 'WMO');
 			helper.start();
 
+			WMOExporter.clearCache();
+
 			try {
 				if (!selected_wdt || !selected_wdt.worldModelPlacement)
 					throw new Error('map does not contain a world model.');
@@ -583,7 +585,6 @@ module.exports = {
 				helper.mark('world model', false, e.message, e.stack);
 			}
 
-			WMOExporter.clearCache();
 			helper.finish();
 		},
 
@@ -658,6 +659,9 @@ module.exports = {
 			const export_paths = this.$core.openLastExportStream();
 			const mark_path = path.join('maps', selected_map_dir, selected_map_dir);
 
+			// shared by all tiles, as they often use the same WMOs.
+			WMOExporter.clearCache();
+
 			for (const index of export_tiles) {
 				if (helper.isCancelled())
 					break;
@@ -711,6 +715,9 @@ module.exports = {
 			const dir = ExportHelper.getExportPath(path.join('maps', selected_map_dir));
 			const export_paths = this.$core.openLastExportStream();
 			const mark_path = path.join('maps', selected_map_dir, selected_map_dir);
+
+			// shared by all tiles, as they often use the same WMOs.
+			WMOExporter.clearCache();
 
 			for (const index of export_tiles) {
 				if (helper.isCancelled())

@@ -345,6 +345,9 @@ const export_model = async (options) => {
 	} = options;
 
 	const model_type = detect_model_type_by_name(file_name) ?? detect_model_type(data);
+	if (model_type === MODEL_TYPE_WMO)
+		WMOExporter.clearCache();
+
 	let final_export_path = export_path;
 	let mark_file_name = ExportHelper.getRelativeExport(export_path);
 
@@ -361,10 +364,6 @@ const export_model = async (options) => {
 				exporter = new WMOExporter(data, file_data_id);
 
 			await exporter.exportRaw(final_export_path, helper, file_manifest);
-
-			if (model_type === MODEL_TYPE_WMO)
-				WMOExporter.clearCache();
-
 			break;
 		}
 
@@ -429,8 +428,6 @@ const export_model = async (options) => {
 					await exporter.exportAsGLTF(final_export_path, helper, format.toLowerCase());
 					await export_paths?.writeLine('WMO_' + format + ':' + final_export_path);
 				}
-
-				WMOExporter.clearCache();
 			}
 
 			break;
@@ -452,7 +449,6 @@ const export_model = async (options) => {
 						exporter.setDoodadSetMask(wmo_set_mask);
 
 					await exporter.exportAsOBJ(staged_path, helper);
-					WMOExporter.clearCache();
 				} else {
 					const exporter = model_type === MODEL_TYPE_M3
 						? new M3Exporter(data, variant_textures, file_data_id)
