@@ -1,39 +1,50 @@
-<p align="center"><img width="150" src="src\images\logo.png"></p>
+<p align="center"><img width="150" src="src/images/logo.png"></p>
 
-# wow.export
+# wow.export: Blender modernization
 
-wow.export is the number one export toolkit for World of Warcraft, providing tools for extracting and converting files from the game client or public CDN servers.
+This is an unofficial fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
 
-## Main Features
-- Supports both Retail and Classic game clients.
-- Complete online support allowing streaming of all files without a client.
-- Supports legacy MPQ-based installations for local browsing.
-- Full 3D preview of both M2 and WMO (doodads included) game models.
-- Export models as OBJ, GLTF and more.
-- Overhead map viewer with easy exporting of terrain, textures and objects.
-- Includes Blender add-on for advanced map/model importing.
-- Preview and export all sound files from the game client.
-- Preview and export all video files (cinematics) from the game client.
-- Locale support for all 13 languages supported by the client.
-- Convert local M2/BLP files by drag-dropping them onto the application.
-- View and export all in-game zone maps.
-- Explore game data using DB2 database viewer.
-- View all in-game text, interface and scripts.
-- Preview and export all in-game font files.
-- And much much more!
+For everything else, including official downloads, the full feature list and the roadmap, go to the [original project](https://github.com/Kruithne/wow.export).
 
-## Installing
-To install wow.export, navigate to the [site](https://www.kruithne.net/wow.export/) and download the latest version. That's it!
+> [!NOTE]
+> The Blender work is on the [`feature/export-blend`](https://github.com/Tzeentchnet/WowExport-Blender/tree/feature/export-blend) branch. The `main` branch follows upstream and does not include it. There are no prebuilt downloads of this fork yet.
 
-## Updating
-When an update to wow.export is available, you will be prompted in the application to update. This process is done entirely automatically once you accept the update!
+## What this fork adds
 
-## Changes
+### Blender 5.0+ extension
+- Imports OBJ, glTF/GLB and complete map tiles, from the import menu or by dropping files into Blender.
+- Recreates materials from the original shaders, including texture animations and terrain blending.
+- Turns exported animations into Blender Actions.
+- Can be installed from the Blender screen in wow.export.
 
-A full historical changelog of every major release can be found in [CHANGELOG.md](CHANGELOG.md) in this repository or in wow.export by choosing "View Recent Changes" from the top-right context menu.
+The original add-on is still included for older versions of Blender.
 
-## Roadmap
+### Export to .blend
+Models, creatures, decor, characters and maps can be exported straight to `.blend` files with their textures packed inside. This needs Blender 5.0 or newer installed, which wow.export runs in the background.
 
-A public roadmap of planned changes and the progress of upcoming releases can be found [here](https://github.com/users/Kruithne/projects/1/views/9).
+### Faster map imports
+Nine map tiles around Stormwind (about 16,800 objects) import in under 40 seconds, compared with about 13 minutes using the original add-on. This was measured in Blender 5.2.2 on a Ryzen 7 9800X3D; your times will vary.
 
-It is important to note that this roadmap is constantly changing with no fixed timeline and features are not guaranteed to be implemented until they're marked as complete.
+### Export fixes
+- Weapons, helmets and shoulders are placed correctly in glTF and posed OBJ character exports.
+- glTF animations work when exporting without the bone prefix.
+- Cancelling an export no longer causes missing textures or doodads in the next one.
+- Textures no longer turn black in the original add-on on newer Blender versions ([#594](https://github.com/Kruithne/wow.export/pull/594) by Wobblucy).
+- Large buildings export without decoding the same textures repeatedly ([#591](https://github.com/Kruithne/wow.export/pull/591) by Wobblucy).
+
+## Trying it out
+
+Build the `feature/export-blend` branch from source:
+
+```
+git clone -b feature/export-blend https://github.com/Tzeentchnet/WowExport-Blender.git
+cd WowExport-Blender
+```
+
+Then follow the build steps in [CONTRIBUTING.md](CONTRIBUTING.md#building-developers-only), skipping the clone and starting from `bun install`. In the finished app, choose **Install Blender Add-on** from the top-right menu.
+
+So far this has been tested on Windows with Blender 5.2 and 5.3.
+
+## Credits
+
+wow.export is created and maintained by [Kruithne](https://github.com/Kruithne) and its [contributors](https://github.com/Kruithne/wow.export/graphs/contributors). Please report problems that are not related to the Blender changes [upstream](https://github.com/Kruithne/wow.export/issues).
