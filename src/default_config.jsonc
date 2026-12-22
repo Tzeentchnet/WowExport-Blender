@@ -28,6 +28,7 @@
 	"armoryURL": "https://marlam.in/we/api.php?region=%s&realm=%s&character=%s",
 	"exportDirectory": "",
 	"characterExportPath": "",
+	"blenderDirectory": "",
 	"copyMode": "FULL",
 	"pasteSelection": false,
 	"enableUnknownFiles": true,

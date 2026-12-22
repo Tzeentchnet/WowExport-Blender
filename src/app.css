@@ -459,22 +459,28 @@ body {
 	align-items: center;
 	flex-direction: column;
 }
-#blender-info-header {
+.blender-info-header {
 	text-align: center;
 }
-#blender-info-header h1 {
+.blender-info-header h1 {
 	margin-bottom: 10px;
 }
-#blender-info-header p {
+.blender-info-header p {
 	margin-bottom: 20px;
 	width: 900px;
 }
-#blender-info-buttons {
+.blender-info-legacy {
+	margin-top: 60px;
+}
+.blender-info-legacy h2 {
+	margin-bottom: 10px;
+}
+.blender-info-buttons {
 	display: flex;
 	align-items: center;
 	justify-content: center;
 }
-#blender-info-buttons input {
+.blender-info-buttons input {
 	margin: 0 10px;
 }
 

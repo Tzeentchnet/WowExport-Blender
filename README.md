@@ -11,7 +11,7 @@ wow.export is the number one export toolkit for World of Warcraft, providing too
 - Full 3D preview of both M2 and WMO (doodads included) game models.
 - Export models as OBJ, GLTF and more.
 - Overhead map viewer with easy exporting of terrain, textures and objects.
-- Includes Blender add-on for advanced map/model importing.
+- Includes a Blender 5.0+ extension (and an add-on for older versions) for advanced map/model importing.
 - Preview and export all sound files from the game client.
 - Preview and export all video files (cinematics) from the game client.
 - Locale support for all 13 languages supported by the client.

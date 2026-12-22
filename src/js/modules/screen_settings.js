@@ -32,6 +32,11 @@ module.exports = {
 				<component :is="$components.FileField" v-model="$core.view.configEdit.characterExportPath" :placeholder="default_character_path"></component>
 			</div>
 			<div>
+				<h1>Blender Directory</h1>
+				<p>Local directory which contains Blender. Leave empty to find installed versions automatically.</p>
+				<component :is="$components.FileField" v-model="$core.view.configEdit.blenderDirectory" placeholder="Detect automatically"></component>
+			</div>
+			<div>
 				<h1>Scroll Speed</h1>
 				<p>How many lines at a time you scroll down in the results view (leave at 0 for default scroll amount)</p>
 				<input type="number" v-model.number="$core.view.configEdit.scrollSpeed"/>
