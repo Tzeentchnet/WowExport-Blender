@@ -255,6 +255,10 @@ class ExportHelper {
 	 * Update the current task progression.
 	 */
 	updateCurrentTask() {
+		// An exporter can still report progress after it noticed the user cancelled.
+		if (this.isFinished)
+			return;
+
 		let exportProgress = util.format('Exporting %d / %d %s', this.succeeded, this.count, this.unitFormatted);
 
 		if (this.currentTaskName !== null) {
