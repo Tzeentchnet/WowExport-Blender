@@ -1,6 +1,7 @@
 const log = require('../log');
 const util = require('util');
 const ExportHelper = require('../casc/export-helper');
+const BlendExporter = require('../3D/exporters/BlendExporter');
 const listfile = require('../casc/listfile');
 const EncryptionError = require('../casc/blte-reader').EncryptionError;
 const InstallType = require('../install-type');
@@ -139,6 +140,12 @@ const export_files = async (core, entries, export_id = -1) => {
 		return;
 	}
 
+	const blend = format === 'BLEND' ? await BlendExporter.open() : null;
+	if (format === 'BLEND' && blend === null) {
+		export_paths?.close();
+		return;
+	}
+
 	const casc = core.view.casc;
 	const helper = new ExportHelper(entries.length, 'decor');
 	helper.start();
@@ -176,7 +183,8 @@ const export_files = async (core, entries, export_id = -1) => {
 				geoset_mask: is_active ? core.view.decorViewerGeosets : null,
 				wmo_group_mask: is_active ? core.view.decorViewerWMOGroups : null,
 				wmo_set_mask: is_active ? core.view.decorViewerWMOSets : null,
-				export_paths
+				export_paths,
+				blend
 			});
 
 			helper.mark(mark_name, true);
@@ -185,6 +193,7 @@ const export_files = async (core, entries, export_id = -1) => {
 		}
 	}
 
+	await blend?.close();
 	helper.finish();
 	export_paths?.close();
 };
@@ -348,7 +357,7 @@ module.exports = {
 					<input type="checkbox" v-model="$core.view.config.modelsExportAlpha"/>
 					<span>Texture Alpha</span>
 				</label>
-				<label v-if="$core.view.config.exportDecorFormat === 'GLTF' && $core.view.decorViewerActiveType === 'm2'" class="ui-checkbox" title="Include animations in export">
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportDecorFormat) && $core.view.decorViewerActiveType === 'm2'" class="ui-checkbox" title="Include animations in export">
 					<input type="checkbox" v-model="$core.view.config.modelsExportAnimations"/>
 					<span>Export animations</span>
 				</label>

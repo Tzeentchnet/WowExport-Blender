@@ -13,6 +13,7 @@ const WDTLoader = require('../3D/loaders/WDTLoader');
 const ADTExporter = require('../3D/exporters/ADTExporter');
 const ADTLoader = require('../3D/loaders/ADTLoader');
 const ExportHelper = require('../casc/export-helper');
+const BlendExporter = require('../3D/exporters/BlendExporter');
 const WMOExporter = require('../3D/exporters/WMOExporter');
 const WMOLoader = require('../3D/loaders/WMOLoader');
 const TiledPNGWriter = require('../tiled-png-writer');
@@ -627,8 +628,8 @@ module.exports = {
 
 		async export_map() {
 			const format = this.$core.view.config.exportMapFormat;
-			if (format === 'OBJ')
-				await this.export_selected_map();
+			if (format === 'OBJ' || format === 'BLEND')
+				await this.export_selected_map(format === 'BLEND');
 			else if (format === 'PNG')
 				await this.export_selected_map_as_png();
 			else if (format === 'RAW')
@@ -639,12 +640,16 @@ module.exports = {
 				await this.export_selected_map_as_heightmaps();
 		},
 
-		async export_selected_map() {
+		async export_selected_map(as_blend = false) {
 			const export_tiles = this.$core.view.mapViewerSelection;
 			const export_quality = this.$core.view.config.exportMapQuality;
 
 			if (export_tiles.length === 0)
 				return this.$core.setToast('error', 'You haven\'t selected any tiles; hold shift and click on a map tile to select it.', null, -1);
+
+			const blend = as_blend ? await BlendExporter.open() : null;
+			if (as_blend && blend === null)
+				return;
 
 			const helper = new ExportHelper(export_tiles.length, 'tile');
 			helper.start();
@@ -673,14 +678,22 @@ module.exports = {
 				}
 
 				try {
-					const out = await adt.export(dir, export_quality, game_objects, helper);
-					await export_paths?.writeLine(out.type + ':' + out.path);
+					if (blend !== null) {
+						const blend_path = path.join(dir, 'adt_' + adt.tileID + '.blend');
+						await blend.export(blend_path, '.obj', helper, staged_path => adt.export(path.dirname(staged_path), export_quality, game_objects, helper));
+						await export_paths?.writeLine('ADT_BLEND:' + blend_path);
+					} else {
+						const out = await adt.export(dir, export_quality, game_objects, helper);
+						await export_paths?.writeLine(out.type + ':' + out.path);
+					}
+
 					helper.mark(mark_path, true);
 				} catch (e) {
 					helper.mark(mark_path, false, e.message, e.stack);
 				}
 			}
 
+			await blend?.close();
 			export_paths?.close();
 			ADTExporter.clearCache();
 			helper.finish();

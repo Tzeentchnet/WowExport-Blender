@@ -33,7 +33,8 @@ const EXPORT_EXTENSIONS = {
 	'OBJ': '.obj',
 	'STL': '.stl',
 	'GLTF': '.gltf',
-	'GLB': '.glb'
+	'GLB': '.glb',
+	'BLEND': '.blend'
 };
 
 /**
@@ -339,7 +340,8 @@ const export_model = async (options) => {
 		wmo_group_mask = null,
 		wmo_set_mask = null,
 		export_paths = null,
-		active_renderer = null
+		active_renderer = null,
+		blend = null
 	} = options;
 
 	const model_type = detect_model_type_by_name(file_name) ?? detect_model_type(data);
@@ -432,6 +434,41 @@ const export_model = async (options) => {
 			}
 
 			break;
+
+		case 'BLEND': {
+			final_export_path = ExportHelper.replaceExtension(final_export_path, EXPORT_EXTENSIONS[format]);
+			mark_file_name = ExportHelper.getRelativeExport(final_export_path);
+
+			// WMOs are staged as OBJ, which includes doodads and the original material data.
+			const is_wmo = model_type === MODEL_TYPE_WMO;
+			await blend.export(final_export_path, is_wmo ? '.obj' : '.glb', helper, async staged_path => {
+				if (is_wmo) {
+					const exporter = new WMOExporter(data, file_name);
+
+					if (wmo_group_mask)
+						exporter.setGroupMask(wmo_group_mask);
+
+					if (wmo_set_mask)
+						exporter.setDoodadSetMask(wmo_set_mask);
+
+					await exporter.exportAsOBJ(staged_path, helper);
+					WMOExporter.clearCache();
+				} else {
+					const exporter = model_type === MODEL_TYPE_M3
+						? new M3Exporter(data, variant_textures, file_data_id)
+						: new M2Exporter(data, variant_textures, file_data_id);
+
+					if (geoset_mask && model_type === MODEL_TYPE_M2)
+						exporter.setGeosetMask(geoset_mask);
+
+					await exporter.exportAsGLTF(staged_path, helper, 'glb');
+				}
+			});
+
+			const type = is_wmo ? 'WMO' : model_type === MODEL_TYPE_M3 ? 'M3' : 'M2';
+			await export_paths?.writeLine(type + '_BLEND:' + final_export_path);
+			break;
+		}
 
 		default:
 			throw new Error('Unexpected model export format: ' + format);

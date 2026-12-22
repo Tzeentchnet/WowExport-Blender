@@ -793,7 +793,7 @@ class M2Exporter {
 		const skin = await this.m2.getSkin(0);
 
 		const config = core.view.config;
-		const exportMeta = core.view.config.exportM2Meta;
+		const exportMeta = core.view.config.exportM2Meta || ExportHelper.stagingDirectory !== null;
 		const exportBones = core.view.config.exportM2Bones;
 
 		const obj = new OBJWriter(out);
@@ -813,7 +813,7 @@ class M2Exporter {
 		obj.setNormalArray(this.posedNormals ?? this.m2.normals);
 		obj.addUVArray(this.m2.uv);
 
-		if (core.view.config.modelsExportUV2)
+		if (core.view.config.modelsExportUV2 || ExportHelper.stagingDirectory !== null)
 			obj.addUVArray(this.m2.uv2);
 
 		// Textures

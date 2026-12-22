@@ -16,6 +16,7 @@ const M2Exporter = require('../3D/exporters/M2Exporter');
 const CharacterExporter = require('../3D/exporters/CharacterExporter');
 const db2 = require('../casc/db2');
 const ExportHelper = require('../casc/export-helper');
+const BlendExporter = require('../3D/exporters/BlendExporter');
 const listfile = require('../casc/listfile');
 const realmlist = require('../casc/realmlist');
 const { wmv_parse } = require('../wmv');
@@ -1962,6 +1963,12 @@ const export_char_model = async (core) => {
 		return;
 	}
 
+	const blend = format === 'BLEND' ? await BlendExporter.open() : null;
+	if (format === 'BLEND' && blend === null) {
+		export_paths?.close();
+		return;
+	}
+
 	const helper = new ExportHelper(1, 'model');
 	helper.start();
 
@@ -2047,7 +2054,7 @@ const export_char_model = async (core) => {
 		} else {
 			const casc = core.view.casc;
 			const data = await casc.getFile(file_data_id);
-			const mark_file_name = ExportHelper.replaceExtension(file_name, '.gltf');
+			const mark_file_name = ExportHelper.replaceExtension(file_name, format === 'BLEND' ? '.blend' : '.gltf');
 			const export_path = ExportHelper.getExportPath(mark_file_name);
 			const exporter = new M2Exporter(data, [], file_data_id);
 
@@ -2093,8 +2100,11 @@ const export_char_model = async (core) => {
 				log.write('Exporting GLTF character with %d equipment models', equipment_data.length);
 			}
 
-			const format_lower = format.toLowerCase();
-			await exporter.exportAsGLTF(export_path, helper, format_lower);
+			if (format === 'BLEND')
+				await blend.export(export_path, '.glb', helper, staged_path => exporter.exportAsGLTF(staged_path, helper, 'glb'));
+			else
+				await exporter.exportAsGLTF(export_path, helper, format.toLowerCase());
+
 			await export_paths?.writeLine('M2_' + format + ':' + export_path);
 
 			if (helper.isCancelled())
@@ -2104,6 +2114,8 @@ const export_char_model = async (core) => {
 		}
 	} catch (e) {
 		helper.mark(file_name, false, e.message, e.stack);
+	} finally {
+		await blend?.close();
 	}
 
 	helper.finish();
@@ -2397,7 +2409,7 @@ module.exports = {
 				<div class="character-export-container">
 					<div class="character-export-controls">
 						<div class="character-export-menu" v-show="$core.view.chrExportMenu == 'export'">
-							<label class="ui-checkbox" v-show="$core.view.config.exportCharacterFormat === 'GLTF' || $core.view.config.exportCharacterFormat === 'GLB'" title="Include Animations in Export">
+							<label class="ui-checkbox" v-show="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCharacterFormat)" title="Include Animations in Export">
 								<input type="checkbox" v-model="$core.view.config.modelsExportAnimations"/>
 								<span>Export animations</span>
 							</label>

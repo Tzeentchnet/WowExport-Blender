@@ -85,7 +85,7 @@ class M3Exporter {
 		// gltf.setBoneIndexArray(this.m3.boneIndices)
 
 		gltf.addUVArray(this.m3.uv);
-		if (core.view.config.modelsExportUV2 && this.m3.uv1 !== undefined)
+		if ((core.view.config.modelsExportUV2 || ExportHelper.stagingDirectory !== null) && this.m3.uv1 !== undefined)
 			gltf.addUVArray(this.m3.uv1);
 
 		const textureMap = await this.exportTextures(outDir, false, null, helper, true);

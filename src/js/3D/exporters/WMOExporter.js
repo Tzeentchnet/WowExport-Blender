@@ -440,7 +440,7 @@ class WMOExporter {
 		}
 
 		// Restrict to first UV layer if additional UV layers are not enabled.
-		if (!core.view.config.modelsExportUV2)
+		if (!core.view.config.modelsExportUV2 && ExportHelper.stagingDirectory === null)
 			maxLayerCount = Math.min(maxLayerCount, 1);
 
 		const vertsArray = new Array(nInd * 3);
@@ -642,7 +642,7 @@ class WMOExporter {
 		await mtl.write(config.overwriteFiles);
 		fileManifest?.push({ type: 'MTL', fileDataID: this.wmo.fileDataID, file: mtl.out });
 
-		if (core.view.config.exportWMOMeta) {
+		if (core.view.config.exportWMOMeta || ExportHelper.stagingDirectory !== null) {
 			helper.clearCurrentTask();
 			helper.setCurrentTaskName(wmoName + ', writing meta data');
 

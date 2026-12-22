@@ -19,6 +19,22 @@ const TOAST_OPT_LOG = { 'View Log': () => log.openRuntimeLog() };
  */
 class ExportHelper {
 	/**
+	 * While set, files are exported to this directory rather than the export directory. This is
+	 * used for formats which are converted from another one, for which exporters also need to
+	 * include any data that is normally optional but affects how a model looks.
+	 * @type {string|null}
+	 */
+	static stagingDirectory = null;
+
+	/**
+	 * Returns the directory which files are currently being exported to.
+	 * @returns {string}
+	 */
+	static getExportDirectory() {
+		return ExportHelper.stagingDirectory ?? core.view.config.exportDirectory;
+	}
+
+	/**
 	 * Return an export path for the given file.
 	 * @param {string} file 
 	 */
@@ -27,7 +43,7 @@ class ExportHelper {
 		if (core.view.config.removePathSpaces)
 			file = file.replace(/\s/g, '');
 
-		return path.normalize(path.join(core.view.config.exportDirectory, file));
+		return path.normalize(path.join(ExportHelper.getExportDirectory(), file));
 	}
 
 	/**
@@ -36,7 +52,7 @@ class ExportHelper {
 	 * @returns {string}
 	 */
 	static getRelativeExport(file) {
-		return path.relative(core.view.config.exportDirectory, file);
+		return path.relative(ExportHelper.getExportDirectory(), file);
 	}
 
 	/**

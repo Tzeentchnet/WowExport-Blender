@@ -68,7 +68,9 @@ module.exports = {
 		EXTENSION_LOCAL_DIR: path.join(INSTALL_PATH, 'addon', 'wow_export'), // Local copy of our Blender extension.
 		EXTENSION_ARCHIVE: path.join(DATA_PATH, 'wow_export_blender.zip'), // Packaged copy of our Blender extension.
 		EXTENSION_MANIFEST: 'blender_manifest.toml', // Extension manifest that contains the version.
-		EXTENSION_MIN_VER: '5.0' // Minimum version supported by our extension.
+		EXTENSION_MIN_VER: '5.0', // Minimum version supported by our extension.
+		WORKER_SCRIPT: path.join(INSTALL_PATH, 'addon', 'wow_export', 'worker.py'), // Script which creates .blend files.
+		STAGING_DIR: path.join(DATA_PATH, 'blender_staging') // Temporary files for .blend exports.
 	},
 
 	// Defines game-specific constants.

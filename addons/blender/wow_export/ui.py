@@ -25,6 +25,28 @@ def last_export_path():
     return os.path.join(base, 'last_export')
 
 
+def _append_blend(context, path):
+    """Append everything from a .blend file exported by wow.export."""
+    known_libraries = set(bpy.data.libraries)
+    with bpy.data.libraries.load(path) as (source, target):
+        target.scenes = source.scenes
+        target.actions = source.actions
+
+    root = None
+    for scene in target.scenes:
+        for collection in scene.collection.children:
+            context.collection.children.link(collection)
+            root = root or next((obj for obj in collection.all_objects if obj.parent is None), None)
+
+        bpy.data.scenes.remove(scene)
+
+    # nothing is linked to the file, but Blender still lists it.
+    for library in set(bpy.data.libraries) - known_libraries:
+        bpy.data.libraries.remove(library)
+
+    return root
+
+
 def _import_files(operator, context, paths, settings):
     if context.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
@@ -40,7 +62,7 @@ def _import_files(operator, context, paths, settings):
         for index, path in enumerate(paths):
             context.window_manager.progress_update(index)
             try:
-                obj = importer.import_file(path)
+                obj = _append_blend(context, path) if path.lower().endswith('.blend') else importer.import_file(path)
             except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
                 operator.report({'ERROR'}, f'Could not import {os.path.basename(path)}: {error}')
                 continue
@@ -136,11 +158,11 @@ class WOWEXPORT_OT_import_last(bpy.types.Operator):
         for line in lines:
             # lines are TYPE_FORMAT:path, for example M2_GLB:C:\export\model.glb
             kind, _, path = line.strip().partition(':')
-            if kind.endswith(('_OBJ', '_GLTF', '_GLB')) and path not in paths:
+            if kind.endswith(('_OBJ', '_GLTF', '_GLB', '_BLEND')) and path not in paths:
                 paths.append(path)
 
         if not paths:
-            self.report({'WARNING'}, 'The last export has no OBJ, glTF or GLB files')
+            self.report({'WARNING'}, 'The last export has no files which can be imported')
             return {'CANCELLED'}
 
         return _import_files(self, context, paths, ImportSettings())
