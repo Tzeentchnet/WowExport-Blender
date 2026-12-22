@@ -64,6 +64,16 @@ function vec3_to_mat4x4(v) {
 	];
 }
 
+/**
+ * glTF has no equivalent for most of the game's blend modes and shaders, so they
+ * are attached to meshes as application-specific data (used by the Blender extension).
+ * @param {object} mesh
+ * @returns {object|undefined}
+ */
+function get_mesh_extras(mesh) {
+	return mesh.renderState ? { wow_export: mesh.renderState } : undefined;
+}
+
 class GLTFWriter {
 	/**
 	 * Construct a new GLTF writer instance.
@@ -168,9 +178,10 @@ class GLTFWriter {
 	 * @param {string} name
 	 * @param {Array} triangles
 	 * @param {string} matName
+	 * @param {object} [renderState] Game render state, written as glTF extras.
 	 */
-	addMesh(name, triangles, matName) {
-		this.meshes.push({ name, triangles, matName });
+	addMesh(name, triangles, matName, renderState) {
+		this.meshes.push({ name, triangles, matName, renderState });
 	}
 
 	/**
@@ -184,7 +195,7 @@ class GLTFWriter {
 	 * @param {Float32Array} equip.uv2 - Secondary UV coordinates (optional)
 	 * @param {Uint8Array} equip.boneIndices - Bone indices (remapped to char skeleton)
 	 * @param {Uint8Array} equip.boneWeights - Bone weights
-	 * @param {Array} equip.meshes - Array of {name, triangles, matName}
+	 * @param {Array} equip.meshes - Array of {name, triangles, matName, renderState}
 	 * @param {number} [equip.attachment_bone] - Bone index for attachment (non-skinned equipment)
 	 */
 	addEquipmentModel(equip) {
@@ -1114,7 +1125,8 @@ class GLTFWriter {
 						mode: GLTF_TRIANGLES,
 						material: materialMap.get(mesh.matName) ?? 0
 					}
-				]
+				],
+				extras: get_mesh_extras(mesh)
 			});
 
 			const node = { name: `${this.name}_${mesh.name}`, mesh: meshIndex };
@@ -1399,7 +1411,8 @@ class GLTFWriter {
 						indices: accessorIndex,
 						mode: GLTF_TRIANGLES,
 						material: materialMap.get(mesh.matName) ?? 0
-					}]
+					}],
+					extras: get_mesh_extras(mesh)
 				});
 
 				const node = { name: `${equip.name}_${mesh.name}`, mesh: meshIndex };

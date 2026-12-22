@@ -391,7 +391,12 @@ class M2Exporter {
 					matName = textureMap.get(dataTextureKey).matName;
 			}
 
-			gltf.addMesh(GeosetMapper.getGeosetName(mI, mesh.submeshID), indices, matName);
+			const renderState = this._getRenderState(this.m2, texUnit, textureMap, textureIndex => {
+				const dataTextureKey = 'data-' + this.m2.textureTypes[textureIndex];
+				return textureMap.has(dataTextureKey) ? dataTextureKey : this.m2.textures[textureIndex]?.fileDataID;
+			});
+
+			gltf.addMesh(GeosetMapper.getGeosetName(mI, mesh.submeshID), indices, matName, renderState);
 		}
 
 		// add equipment models for GLTF export
@@ -402,6 +407,50 @@ class M2Exporter {
 		}
 
 		await gltf.write(core.view.config.overwriteFiles, format);
+	}
+
+	/**
+	 * Describe how the game renders a texture unit, for inclusion in glTF exports.
+	 * @private
+	 * @param {M2Loader} m2
+	 * @param {object} texUnit
+	 * @param {Map} textureMap
+	 * @param {function} getTextureKey Maps an M2 texture index to a key of textureMap.
+	 * @returns {object|undefined}
+	 */
+	_getRenderState(m2, texUnit, textureMap, getTextureKey) {
+		const material = m2.materials[texUnit?.materialIndex];
+		if (!material)
+			return undefined;
+
+		// glTF images are written in the order of the texture map.
+		const textureKeys = [...textureMap.keys()];
+		const images = [];
+		for (let i = 0; i < texUnit.textureCount; i++)
+			images.push(textureKeys.indexOf(getTextureKey(m2.textureCombos[texUnit.textureComboIndex + i])));
+
+		const state = {
+			blend: material.blendingMode,
+			flags: material.flags,
+			shader: texUnit.shaderID,
+			textureCount: texUnit.textureCount,
+			images
+		};
+
+		const getTrack = track => track?.values.length > 0 ? { timestamps: track.timestamps, values: track.values } : undefined;
+		const transforms = [0, 1].map(i => {
+			const transform = m2.textureTransforms[m2.textureTransformsLookup[texUnit.textureTransformComboIndex + i]];
+			return transform ? {
+				translation: getTrack(transform.translation),
+				rotation: getTrack(transform.rotation),
+				scaling: getTrack(transform.scaling)
+			} : null;
+		});
+
+		if (transforms.some(e => e !== null))
+			state.transforms = transforms;
+
+		return state;
 	}
 
 	/**
@@ -519,10 +568,22 @@ class M2Exporter {
 				}
 			}
 
+			const renderState = this._getRenderState(m2, texUnit, textureMap, textureIndex => {
+				const textureType = m2.textureTypes[textureIndex];
+				if (textureType >= 11 && textureType < 14)
+					return textures?.[textureType - 11];
+
+				if (textureType > 1 && textureType < 5)
+					return textures?.[textureType - 2];
+
+				return m2.textures[textureIndex]?.fileDataID;
+			});
+
 			meshes.push({
 				name: `${mesh_idx++}`,
 				triangles,
-				matName
+				matName,
+				renderState
 			});
 		}
 
