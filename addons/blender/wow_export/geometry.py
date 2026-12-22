@@ -30,6 +30,10 @@ def _clean_faces(triangles):
     return valid & ~repeated
 
 
+def _set_attribute(mesh, name, key, values):
+    mesh.attributes[name].data.foreach_set(key, values.ravel())
+
+
 def build_mesh(name, positions, normals, uvs, parts, colors=None):
     """Create a mesh.
 
@@ -68,14 +72,17 @@ def build_mesh(name, positions, normals, uvs, parts, colors=None):
     face_count = len(triangles)
 
     mesh.vertices.add(len(used))
-    mesh.vertices.foreach_set('co', np.nan_to_num(positions[used]).astype(np.float32).ravel())
-
     mesh.loops.add(len(corners))
-    mesh.loops.foreach_set('vertex_index', corners)
-
     mesh.polygons.add(face_count)
+
+    # attributes are plain arrays which numpy can be copied into as a whole, whereas
+    # the properties of vertices, loops and polygons are set one element at a time.
+    _set_attribute(mesh, 'position', 'vector', np.nan_to_num(positions[used]).astype(np.float32))
+    _set_attribute(mesh, '.corner_vert', 'value', corners)
     mesh.polygons.foreach_set('loop_start', np.arange(0, face_count * 3, 3, dtype=np.int32))
-    mesh.polygons.foreach_set('material_index', material_index)
+    if len(slots) > 1:
+        mesh.attributes.new('material_index', 'INT', 'FACE')
+        _set_attribute(mesh, 'material_index', 'value', material_index)
 
     for uv_name, uv in zip(UV_NAMES, uvs):
         layer = mesh.uv_layers.new(name=uv_name, do_init=False)
@@ -95,7 +102,8 @@ def build_mesh(name, positions, normals, uvs, parts, colors=None):
         length = np.linalg.norm(custom, axis=1, keepdims=True)
         # a zero vector tells Blender to fall back to the computed normal.
         custom = np.divide(custom, length, out=np.zeros_like(custom), where=length > 1e-6)
-        mesh.normals_split_custom_set_from_vertices(custom)
+        # the values are read one by one, which is several times faster from a list.
+        mesh.normals_split_custom_set_from_vertices(custom.tolist())
 
     return mesh, used
 
