@@ -71,6 +71,7 @@ class Importer:
         self.collection = collection or bpy.context.collection
         self.models = {}
         self.materials = {}
+        self.images = {}
         self.placed_ids = set()
         self.warnings = []
         self.objects = []
@@ -108,8 +109,16 @@ class Importer:
         return collection
 
     def _image(self, path):
+        # terrain repeats the same few textures in every chunk, and Blender compares
+        # the path against every image in the file each time one is loaded.
+        image = self.images.get(path)
+        if image is not None:
+            return image
+
         image = materials.load_image(path, self.settings.pack_textures)
-        if image is None and path:
+        if image is not None:
+            self.images[path] = image
+        elif path:
             self.warn(f'texture not found: {path}')
 
         return image
