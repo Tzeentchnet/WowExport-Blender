@@ -463,6 +463,11 @@ class GLTFWriter {
 				
 				bone_lookup_map.set(bi, node);
 
+				// Without a prefix node, the bone itself carries the pivot offset. Animated
+				// translations replace that of the node, so they need to include it.
+				const joint_index = core.view.config.modelsExportWithBonePrefix ? nodeIndex + 1 : nodeIndex;
+				const rest_translation = node.translation ?? [0, 0, 0];
+
 				if (core.view.config.modelsExportWithBonePrefix){
 					nodes.push(prefix_node);
 					nodes.push(node);
@@ -522,7 +527,7 @@ class GLTFWriter {
 									norm_ts = anim_duration;
 							}
 							const time = norm_ts / 1000;
-							paired.push({ time, value: bone.translation.values[i][j] });
+							paired.push({ time, value: bone.translation.values[i][j].map((v, axis) => v + rest_translation[axis]) });
 						}
 
 						// sort by time to ensure strictly increasing timestamps (required by gltf 2.0 spec)
@@ -621,7 +626,7 @@ class GLTFWriter {
 							{	
 								"sampler": root.animations[i].samplers.length - 1, 
 								"target": {
-									"node": nodeIndex + 1,
+									"node": joint_index,
 									"path": "translation"
 								}
 							}
@@ -758,7 +763,7 @@ class GLTFWriter {
 							{	
 								"sampler": root.animations[i].samplers.length - 1, 
 								"target": {
-									"node": nodeIndex + 1,
+									"node": joint_index,
 									"path": "rotation"
 								}
 							}
@@ -888,7 +893,7 @@ class GLTFWriter {
 							{	
 								"sampler": root.animations[i].samplers.length - 1, 
 								"target": {
-									"node": nodeIndex + 1,
+									"node": joint_index,
 									"path": "scale"
 								}
 							}
