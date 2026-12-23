@@ -20,6 +20,7 @@ const DBCharacterCustomization = require('../db/caches/DBCharacterCustomization'
 const DBCreatureDisplayExtra = require('../db/caches/DBCreatureDisplayExtra');
 const DBNpcEquipment = require('../db/caches/DBNpcEquipment');
 const DBItemModels = require('../db/caches/DBItemModels');
+const DBItemDisplayInfoModelMatRes = require('../db/caches/DBItemDisplayInfoModelMatRes');
 const DBItemGeosets = require('../db/caches/DBItemGeosets');
 const DBItemCharTextures = require('../db/caches/DBItemCharTextures');
 const DBItems = require('../db/caches/DBItems');
@@ -135,6 +136,15 @@ const get_enabled_equipment = () => {
 };
 
 /**
+ * Get the texture of the equipped cloak, which is a geoset of the character model.
+ * @param {Map<number, { display_id: number }>|null} equipment
+ * @returns {number|undefined}
+ */
+const get_cloak_texture = (equipment) => {
+	return DBItemDisplayInfoModelMatRes.getCloakTexture(equipment?.get(15)?.display_id);
+};
+
+/**
  * Apply equipment geosets to creature character model.
  */
 const apply_creature_equipment_geosets = (core) => {
@@ -214,7 +224,15 @@ const apply_creature_equipment_textures = async (core) => {
 		return;
 
 	const enabled = get_enabled_equipment();
-	if (!enabled || creature_layout_id === 0)
+	if (!enabled)
+		return;
+
+	// cloaks have their own texture rather than being part of the skin
+	const cloak_texture = get_cloak_texture(enabled);
+	if (cloak_texture)
+		await active_renderer.overrideTextureType(DBItemDisplayInfoModelMatRes.CLOAK_TEXTURE_TYPE, cloak_texture);
+
+	if (creature_layout_id === 0)
 		return;
 
 	const sections = DBCharacterCustomization.get_texture_sections(creature_layout_id);
@@ -807,7 +825,8 @@ const export_files = async (core, entries) => {
 				} else {
 					const ext = modelViewerUtils.EXPORT_EXTENSIONS[format] ?? '.gltf';
 					const final_path = ExportHelper.replaceExtension(export_path, ext);
-					const exporter = new M2Exporter(data, [], file_data_id);
+					const equipment = is_active ? get_enabled_equipment() : build_creature_equipment(display_info.extendedDisplayInfoID, creature);
+					const exporter = new M2Exporter(data, [get_cloak_texture(equipment)], file_data_id);
 
 					// apply character textures if this is the active preview
 					if (is_active) {
@@ -844,8 +863,7 @@ const export_files = async (core, entries) => {
 						await character_appearance.apply_customization_textures(null, customization_choices, layout_id, export_materials, baked_npc_blp);
 
 						// apply equipment textures for export
-						const export_equipment = build_creature_equipment(display_info.extendedDisplayInfoID, creature);
-						if (export_equipment) {
+						if (equipment) {
 							const sections = DBCharacterCustomization.get_texture_sections(layout_id);
 							if (sections) {
 								const section_by_type = new Map();
@@ -879,7 +897,7 @@ const export_files = async (core, entries) => {
 									}
 								}
 
-								for (const [slot_id, entry] of export_equipment) {
+								for (const [slot_id, entry] of equipment) {
 									const item_textures = entry.item_id
 										? DBItemCharTextures.getItemTextures(entry.item_id, creature_extra_info?.DisplayRaceID, creature_extra_info?.DisplaySexID, undefined, creature_extra_info?.DisplayClassID)
 										: DBItemCharTextures.getTexturesByDisplayId(entry.display_id, creature_extra_info?.DisplayRaceID, creature_extra_info?.DisplaySexID, creature_extra_info?.DisplayClassID);

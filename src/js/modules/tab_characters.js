@@ -29,6 +29,7 @@ const DBItems = require('../db/caches/DBItems');
 const DBItemCharTextures = require('../db/caches/DBItemCharTextures');
 const DBItemGeosets = require('../db/caches/DBItemGeosets');
 const DBItemModels = require('../db/caches/DBItemModels');
+const DBItemDisplayInfoModelMatRes = require('../db/caches/DBItemDisplayInfoModelMatRes');
 const DBItemList = require('../db/caches/DBItemList');
 const DBGuildTabard = require('../db/caches/DBGuildTabard');
 const DBCharacterCustomization = require('../db/caches/DBCharacterCustomization');
@@ -417,6 +418,18 @@ function hide_skinned_model_base_geosets(core, geosets) {
 }
 
 /**
+ * Get the texture of the equipped cloak, which is a geoset of the character model.
+ * @returns {number|undefined}
+ */
+function get_cloak_texture(core) {
+	const item_id = core.view.chrEquippedItems?.[15];
+	if (!item_id)
+		return undefined;
+
+	return DBItemDisplayInfoModelMatRes.getCloakTexture(DBItemModels.getDisplayId(item_id, core.view.chrEquippedItemSkins?.[15]));
+}
+
+/**
  * Updates all character textures based on baked NPC texture, customization, and equipment.
  * Order: 1) Reset materials, 2) Baked NPC texture, 3) Customization, 4) Equipment, 5) Upload to GPU
  */
@@ -589,6 +602,11 @@ async function update_textures(core) {
 
 	// step 5: upload all textures to GPU
 	await character_appearance.upload_textures_to_gpu(active_renderer, chr_materials);
+
+	// step 6: cloaks have their own texture rather than being part of the skin
+	const cloak_texture = get_cloak_texture(core);
+	if (cloak_texture)
+		await active_renderer.overrideTextureType(DBItemDisplayInfoModelMatRes.CLOAK_TEXTURE_TYPE, cloak_texture);
 }
 
 /**
@@ -1992,7 +2010,7 @@ const export_char_model = async (core) => {
 
 			const casc = core.view.casc;
 			const data = await casc.getFile(file_data_id);
-			const exporter = new M2Exporter(data, [], file_data_id);
+			const exporter = new M2Exporter(data, [get_cloak_texture(core)], file_data_id);
 
 			for (const [chr_model_texture_target, chr_material] of chr_materials)
 				exporter.addURITexture(chr_model_texture_target, chr_material.getURI());
@@ -2056,7 +2074,7 @@ const export_char_model = async (core) => {
 			const data = await casc.getFile(file_data_id);
 			const mark_file_name = ExportHelper.replaceExtension(file_name, format === 'BLEND' ? '.blend' : '.gltf');
 			const export_path = ExportHelper.getExportPath(mark_file_name);
-			const exporter = new M2Exporter(data, [], file_data_id);
+			const exporter = new M2Exporter(data, [get_cloak_texture(core)], file_data_id);
 
 			for (const [chr_model_texture_target, chr_material] of chr_materials)
 				exporter.addURITexture(chr_model_texture_target, chr_material.getURI());
