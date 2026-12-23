@@ -133,7 +133,7 @@ module.exports = {
 				log.write('Failed to load CASC: %o', e);
 				this.$core.setToast('error', 'Unable to initialize CASC. Try repairing your game installation, or seek support.', {
 					'View Log': () => log.openRuntimeLog(),
-					'Visit Support Discord': () => ExternalLinks.open('::DISCORD')
+					'Report Issue': () => ExternalLinks.open('::ISSUE_TRACKER')
 				}, -1);
 				this.$modules.source_select.setActive();
 			}

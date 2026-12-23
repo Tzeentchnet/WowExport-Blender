@@ -10,11 +10,9 @@ const util = require('util');
  * @type {Object.<string, string>}
  */
 const STATIC_LINKS = {
-	'::WEBSITE': 'https://www.kruithne.net/wow.export/',
-	'::DISCORD': 'https://discord.gg/kC3EzAYBtf',
-	'::PATREON': 'https://patreon.com/Kruithne',
-	'::GITHUB': 'https://github.com/Kruithne/wow.export',
-	'::ISSUE_TRACKER': 'https://github.com/Kruithne/wow.export/issues'
+	'::GITHUB': 'https://github.com/Tzeentchnet/WowExport-Blender',
+	'::ISSUE_TRACKER': 'https://github.com/Tzeentchnet/WowExport-Blender/issues',
+	'::ORIGINAL_PROJECT': 'https://github.com/Kruithne/wow.export'
 };
 
 /**

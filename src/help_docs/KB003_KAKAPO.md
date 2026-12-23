@@ -8,7 +8,7 @@ In the event that it cannot continue, you may be faced with the following screen
 
 In this scenario, you'll need to restart wow.export and try again - however this should never happen, so if it does, you should report it to us immediately so we can work on a fix.
 
-The best place to report these issues are through our [Discord](::DISCORD) or on our [GitHub issue tracker](::ISSUE_TRACKER).
+The best place to report these issues is our [GitHub issue tracker](::ISSUE_TRACKER).
 
 ## Okay, but what's a kākāpō?
 A kākāpō is the world's only flightless parrot; they're native to New Zealand and are critically endangered.

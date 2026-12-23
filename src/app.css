@@ -3829,15 +3829,11 @@ input[type=text].geoset-filter {
 }
 
 #home-help-buttons > div:nth-child(1)::before {
-	background-image: url(./fa-icons/discord.svg);
+	background-image: url(./fa-icons/bug.svg);
 }
 
 #home-help-buttons > div:nth-child(2)::before {
 	background-image: url(./fa-icons/github.svg);
-}
-
-#home-help-buttons > div:nth-child(3)::before {
-	background-image: url(./fa-icons/patreon.svg);
 }
 
 .home-button-tray > div:hover {

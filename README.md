@@ -75,7 +75,7 @@ So far this has been tested on Windows with Blender 5.2 and 5.3.
 
 The Blender 5.0+ extension and the other changes listed above are by [Tzeentchnet](https://github.com/Tzeentchnet), except where noted.
 
-wow.export is created and maintained by [Kruithne](https://github.com/Kruithne) and its [contributors](https://github.com/Kruithne/wow.export/graphs/contributors). Please only report problems [there](https://github.com/Kruithne/wow.export/issues) if they also happen in the official version.
+wow.export is created and maintained by [Kruithne](https://github.com/Kruithne) and its [contributors](https://github.com/Kruithne/wow.export/graphs/contributors). Please report problems with this fork in [its own issue tracker](https://github.com/Tzeentchnet/WowExport-Blender/issues), and only report them to the [original project](https://github.com/Kruithne/wow.export/issues) if they also happen in the official version.
 
 ## License
 

@@ -3,14 +3,14 @@
 This is an independent fork of [Kruithne/wow.export](https://github.com/Kruithne/wow.export), focused on Blender. It is developed separately from the original project, whose maintainers are not involved in it and do not support it.
 
 ### Where to contribute
-- **Changes to what this fork adds**, such as the Blender 5.0+ extension or `.blend` export, belong here. The [README](README.md#what-this-fork-adds) lists what is different.
+- **Changes to what this fork adds**, such as the Blender 5.0+ extension or `.blend` export, belong here. Report problems and suggest features in the [issue tracker](https://github.com/Tzeentchnet/WowExport-Blender/issues). The [README](README.md#what-this-fork-adds) lists what is different.
 - **Problems that also happen in the official version** are better reported to the [original project](https://github.com/Kruithne/wow.export), so that everyone gets the fix. Follow its own contribution guidelines when doing so.
 - Please don't ask for help with this fork in the original project's issue tracker or Discord.
 
 ### Pull requests
 Pull requests are welcome. Make sure to open them against `Tzeentchnet/WowExport-Blender`, as GitHub may select the original project by default. Describe what was changed and how it was tested, including the Blender version if it affects importing.
 
-For large changes, new third-party libraries or changes to the build process, please discuss the idea first.
+For large changes, new third-party libraries or changes to the build process, please open an issue to discuss the idea first.
 
 ### Licensing
 Contributions are accepted under the license of the code they change:

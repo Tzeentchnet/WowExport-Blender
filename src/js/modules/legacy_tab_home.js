@@ -6,17 +6,13 @@ module.exports = {
 				<div v-html="$core.view.whatsNewHTML"></div>
 			</div>
 			<div id="home-help-buttons">
-				<div data-external="::DISCORD">
+				<div data-external="::ISSUE_TRACKER">
 					<b>Stuck? Need Help?</b>
-					<span>Join our Discord community for support!</span>
+					<span>Ask a question or report a problem on GitHub!</span>
 				</div>
 				<div data-external="::GITHUB">
 					<b>Gnomish Heritage?</b>
 					<span>wow.export is open-source, tinkerers are welcome!</span>
-				</div>
-				<div data-external="::PATREON">
-					<b>Support Us!</b>
-					<span>Support development of wow.export through Patreon!</span>
 				</div>
 			</div>
 		</div>

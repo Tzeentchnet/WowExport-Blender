@@ -56,10 +56,9 @@
 			</div>
 			<div id="footer">
 				<span id="footer-links">
-					<a data-external="::WEBSITE">Website</a> -
-					<a data-external="::DISCORD">Discord</a> -
-					<a data-external="::PATREON">Patreon</a> -
-					<a data-external="::GITHUB">GitHub</a>
+					<a data-external="::GITHUB">GitHub</a> -
+					<a data-external="::ISSUE_TRACKER">Report Issue</a> -
+					<a data-external="::ORIGINAL_PROJECT">Original wow.export</a>
 				</span>
 				<span id="footer-copyright">
 					World of Warcraft and related trademarks are registered trademarks of Blizzard Entertainment whom this application is not affiliated with.
@@ -80,7 +79,6 @@
 				</div>
 				<div class="form-tray">
 					<input type="button" value="Report Issue" data-external="::ISSUE_TRACKER"/>
-					<input type="button" value="Get Help on Discord" data-external="::DISCORD"/>
 					<input type="button" value="Copy Log to Clipboard" onclick="nw.Clipboard.get().set(document.querySelector('#crash-screen-log').value, 'text')"/>
 					<input type="button" value="Restart Application" onclick="chrome.runtime.reload()"/>
 				</div>

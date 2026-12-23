@@ -60,7 +60,7 @@
 				"out": "updater.exe",
 				"metadata": {
 					"title": "wow.export updater",
-					"publisher": "Tamara's Workbench",
+					"publisher": "Tzeentchnet",
 					"description": "Updater for wow.export",
 					"copyright": "Marlamin, Kruithne, Tzeentchnet © {{year}}",
 					"icon": "./resources/icon.ico"
@@ -71,7 +71,7 @@
 				"out": "installer.exe",
 				"metadata": {
 					"title": "wow.export installer",
-					"publisher": "Tamara's Workbench",
+					"publisher": "Tzeentchnet",
 					"description": "Installer for wow.export",
 					"copyright": "Marlamin, Kruithne, Tzeentchnet © {{year}}",
 					"icon": "./resources/icon.ico"
@@ -100,7 +100,7 @@
 				"binary": "wow.export.exe",
 				"icon": "./resources/icon.ico",
 				"version-string": {
-					"CompanyName": "Tamara's Workbench",
+					"CompanyName": "Tzeentchnet",
 					"FileDescription": "Export Toolkit for World of Warcraft",
 					"LegalCopyright": "Marlamin, Kruithne, Tzeentchnet © {{year}}",
 					"ProductName": "wow.export",
