@@ -35,6 +35,7 @@ Nine map tiles around Stormwind (about 16,800 objects) import in under 40 second
 - Cloaks have their textures, and customization choices show the right parts of the model, such as the ears of orcs.
 
 ### Other export fixes
+- glTF exports include transparency and double-sided materials, so leaves, hair and cloth look right in any program that supports glTF ([#409](https://github.com/Kruithne/wow.export/issues/409)). Glowing surfaces are exported as transparent, as glTF has no equivalent.
 - glTF animations work when exporting without the bone prefix.
 - Cancelling an export no longer causes missing textures or doodads in the next one.
 - Textures no longer turn black in the original add-on on newer Blender versions ([#594](https://github.com/Kruithne/wow.export/pull/594) by Wobblucy).
