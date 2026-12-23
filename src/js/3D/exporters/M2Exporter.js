@@ -33,6 +33,60 @@ const get_equipment_name = ({ slot_id, item_id, display_id }) => {
 	return !item_id && display_id ? `${slot_name}_Display${display_id}` : `${slot_name}_Item${item_id}`;
 };
 
+/**
+ * Replace animations of a parent skeleton with those of its child, for example those which
+ * a race has instead of the ones from the race it is based on.
+ * @param {SKELLoader} parent
+ * @param {SKELLoader} child
+ */
+function merge_child_animations(parent, child) {
+	const tracks = ['translation', 'rotation', 'scale'];
+	const bone_count = Math.min(parent.bones.length, child.bones.length);
+
+	for (let i = 0; i < parent.animations.length; i++) {
+		const { id, variationIndex } = parent.animations[i];
+		const child_idx = child.animations.findIndex(e => e.id === id && e.variationIndex === variationIndex);
+
+		// keep the animation of the parent if that of the child could not be loaded
+		if (child_idx < 0 || !child.bones.some(bone => tracks.some(track => bone[track].timestamps[child_idx]?.length > 0)))
+			continue;
+
+		// the duration can be different
+		parent.animations[i] = child.animations[child_idx];
+
+		for (let bi = 0; bi < bone_count; bi++) {
+			for (const track of tracks) {
+				const { timestamps, values } = parent.bones[bi][track];
+				const source = child.bones[bi][track];
+
+				let source_timestamps = source.timestamps[child_idx] ?? [];
+				let source_values = source.values[child_idx] ?? [];
+
+				// bones which are not scaled have the scale of the first animation in the same
+				// skeleton, without this GLTFWriter would use that of the parent
+				if (track === 'scale' && source_timestamps.length === 0 && (source.values[0]?.length > 0 || values[0]?.length > 0)) {
+					source_timestamps = [0];
+					source_values = [source.values[0]?.[0] ?? [1, 1, 1]];
+				}
+
+				if (source_timestamps.length > 0) {
+					// tracks can have less entries than there are animations
+					while (timestamps.length < parent.animations.length) {
+						timestamps.push([]);
+						values.push([]);
+					}
+
+					timestamps[i] = source_timestamps;
+					values[i] = source_values;
+				} else if (i < timestamps.length) {
+					timestamps[i] = [];
+					values[i] = [];
+				}
+			}
+		}
+	}
+}
+
 class M2Exporter {
 	/**
 	 * Construct a new M2Exporter instance.
@@ -296,47 +350,8 @@ class M2Exporter {
 					await parent_skel.loadAnims();
 					await skel.loadAnims();
 
-					// identify which animations come from the child skeleton
-					const child_anim_keys = new Set();
-					if (skel.animFileIDs) {
-						for (const entry of skel.animFileIDs) {
-							if (entry.fileDataID > 0)
-								child_anim_keys.add(`${entry.animID}-${entry.subAnimID}`);
-						}
-					}
-
-					// copy child bone animation data into parent bones for child-specific animations
-					const bone_count = Math.min(parent_skel.bones.length, skel.bones.length);
-					for (let i = 0; i < parent_skel.animations.length; i++) {
-						const anim = parent_skel.animations[i];
-						if (!child_anim_keys.has(`${anim.id}-${anim.variationIndex}`))
-							continue;
-
-						// find matching animation index in child skeleton
-						let child_idx = -1;
-						for (let j = 0; j < skel.animations.length; j++) {
-							if (skel.animations[j].id === anim.id && skel.animations[j].variationIndex === anim.variationIndex) {
-								child_idx = j;
-								break;
-							}
-						}
-
-						if (child_idx < 0)
-							continue;
-
-						// copy decoded keyframe data from child bones into parent bones
-						for (let bi = 0; bi < bone_count; bi++) {
-							const pb = parent_skel.bones[bi];
-							const cb = skel.bones[bi];
-
-							for (const track of ['translation', 'rotation', 'scale']) {
-								if (cb[track].timestamps[child_idx]?.length > 0) {
-									pb[track].timestamps[i] = cb[track].timestamps[child_idx];
-									pb[track].values[i] = cb[track].values[child_idx];
-								}
-							}
-						}
-					}
+					// the child skeleton is authoritative for the animations it contains
+					merge_child_animations(parent_skel, skel);
 
 					gltf.setAnimations(parent_skel.animations);
 				}
