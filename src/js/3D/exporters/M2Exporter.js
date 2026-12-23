@@ -96,9 +96,10 @@ class M2Exporter {
 	 * @param {ExportHelper} helper
 	 * @param {boolean} [fullTexPaths=false]
 	 * @param {boolean} [glbMode=false]
+	 * @param {string} [modelName] - keeps data textures of models in the same directory apart
 	 * @returns {Map<number, string>}
 	 */
-	async exportTextures(out, raw = false, mtl = null, helper, fullTexPaths = false, glbMode = false) {
+	async exportTextures(out, raw = false, mtl = null, helper, fullTexPaths = false, glbMode = false, modelName = '') {
 		const config = core.view.config;
 		const validTextures = new Map();
 		const texture_buffers = new Map();
@@ -117,7 +118,7 @@ class M2Exporter {
 		// Export data textures first.
 		for (const [textureName, dataTexture] of this.dataTextures) {
 			try {
-				let texFile = 'data-' + textureName + '.png';
+				let texFile = (modelName ? modelName + '_' : '') + 'data-' + textureName + '.png';
 				let texPath = path.join(out, texFile);
 				const matName = 'mat_' + textureName;
 				const data = BufferWrapper.fromBase64(dataTexture.replace(/^data[^,]+,/,''));
@@ -369,11 +370,11 @@ class M2Exporter {
 
 		let textureMap;
 		if (format === 'glb') {
-			const result = await this.exportTextures(outDir, false, null, helper, true, true);
+			const result = await this.exportTextures(outDir, false, null, helper, true, true, model_name);
 			textureMap = result.validTextures;
 			gltf.setTextureBuffers(result.texture_buffers);
 		} else {
-			textureMap = await this.exportTextures(outDir, false, null, helper, true, false);
+			textureMap = await this.exportTextures(outDir, false, null, helper, true, false, model_name);
 		}
 
 		gltf.setTextureMap(textureMap);
@@ -829,7 +830,7 @@ class M2Exporter {
 			obj.addUVArray(this.m2.uv2);
 
 		// Textures
-		const validTextures = await this.exportTextures(outDir, false, mtl, helper);
+		const validTextures = await this.exportTextures(outDir, false, mtl, helper, false, false, model_name);
 		for (const [texFileDataID, texInfo] of validTextures)
 			fileManifest?.push({ type: 'PNG', fileDataID: texFileDataID, file: texInfo.matPath });
 
