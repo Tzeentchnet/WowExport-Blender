@@ -74,6 +74,3 @@ jobs:
           file: publish/${{ matrix.platform }}/portable-wow-export-${{ matrix.platform }}-*.*
           file_glob: true
           tag: ${{ github.ref }}
-      - name: Trigger update webhook
-        shell: bash
-        run: 'bun trigger_release.js ${{ secrets.WOW_EXPORT_V2_UPDATE_KEY }} ${{ matrix.platform }} "${{ steps.upload-update.outputs.browser_download_url }}" "${{ steps.upload-manifest.outputs.browser_download_url }}" "${{ steps.upload-package.outputs.browser_download_url }}" "${{ steps.upload-portable.outputs.browser_download_url }}"'
