@@ -62,7 +62,7 @@
 					"title": "wow.export updater",
 					"publisher": "Tamara's Workbench",
 					"description": "Updater for wow.export",
-					"copyright": "Marlamin, Kruithne © {{year}}",
+					"copyright": "Marlamin, Kruithne, Tzeentchnet © {{year}}",
 					"icon": "./resources/icon.ico"
 				}
 			},
@@ -73,7 +73,7 @@
 					"title": "wow.export installer",
 					"publisher": "Tamara's Workbench",
 					"description": "Installer for wow.export",
-					"copyright": "Marlamin, Kruithne © {{year}}",
+					"copyright": "Marlamin, Kruithne, Tzeentchnet © {{year}}",
 					"icon": "./resources/icon.ico"
 				}
 			},
@@ -102,7 +102,7 @@
 				"version-string": {
 					"CompanyName": "Tamara's Workbench",
 					"FileDescription": "Export Toolkit for World of Warcraft",
-					"LegalCopyright": "Marlamin, Kruithne © {{year}}",
+					"LegalCopyright": "Marlamin, Kruithne, Tzeentchnet © {{year}}",
 					"ProductName": "wow.export",
 					"OriginalFilename": "wow.export.exe"
 				}

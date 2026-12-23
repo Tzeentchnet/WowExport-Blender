@@ -1,4 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Tzeentchnet
 # SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Contains code based on wow.export by Kruithne and Marlamin (MIT License), see NOTICE.txt.
 """Shader node materials for M2, WMO, terrain and liquid surfaces.
 
 The combiners mirror src/shaders/m2.fragment.shader and wmo.fragment.shader so

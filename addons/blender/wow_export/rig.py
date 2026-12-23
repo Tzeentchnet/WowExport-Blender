@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Tzeentchnet
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Armatures and Actions from the skins/animations of a wow.export glTF."""
 

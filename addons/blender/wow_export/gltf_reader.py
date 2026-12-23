@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Tzeentchnet
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Minimal glTF/GLB container reader exposing accessors as numpy arrays."""
 

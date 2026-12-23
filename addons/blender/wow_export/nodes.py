@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Tzeentchnet
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Small expression-style wrapper for building shader node trees."""
 
