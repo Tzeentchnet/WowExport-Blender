@@ -14,7 +14,10 @@ For everything else, including official downloads, the full feature list and the
 ### Blender 5.0+ extension
 - Imports OBJ, glTF/GLB and complete map tiles, from the import menu or by dropping files into Blender.
 - Recreates materials from the original shaders, including texture animations and terrain blending.
+- Scatters grass, flowers and pebbles over map tiles using the game's own placement data. Density and the amount shown in the viewport can be changed at any time from the sidebar.
+- Imports water, lava and slime, both on map tiles and inside buildings and dungeons ([#488](https://github.com/Kruithne/wow.export/issues/488)).
 - Turns exported animations into Blender Actions.
+- Uses features of Blender 5.2 where available, such as texture animations without keyframes.
 - Can be installed from the Blender screen in wow.export.
 
 The original add-on is still included for older versions of Blender.
@@ -25,8 +28,13 @@ Models, creatures, decor, characters and maps can be exported straight to `.blen
 ### Faster map imports
 Nine map tiles around Stormwind (about 16,800 objects) import in under 40 seconds, compared with about 13 minutes using the original add-on. This was measured in Blender 5.2.2 on a Ryzen 7 9800X3D; your times will vary.
 
-### Export fixes
-- Weapons, helmets and shoulders are placed correctly in glTF and posed OBJ character exports.
+### Character and NPC fixes
+- Weapons, helmets and shoulders are placed correctly in glTF and posed OBJ character exports, and keep the right size during glTF animations ([#437](https://github.com/Kruithne/wow.export/issues/437)).
+- Nightborne and other allied races use their own animations in glTF exports instead of those of the race they are based on.
+- NPCs export with their helmets, shoulders and weapons, and no longer end up with each other's skin when exported together.
+- Cloaks have their textures, and customization choices show the right parts of the model, such as the ears of orcs.
+
+### Other export fixes
 - glTF animations work when exporting without the bone prefix.
 - Cancelling an export no longer causes missing textures or doodads in the next one.
 - Textures no longer turn black in the original add-on on newer Blender versions ([#594](https://github.com/Kruithne/wow.export/pull/594) by Wobblucy).
@@ -42,6 +50,8 @@ cd WowExport-Blender
 ```
 
 Then follow the build steps in [CONTRIBUTING.md](CONTRIBUTING.md#building-developers-only), skipping the clone and starting from `bun install`. In the finished app, choose **Install Blender Add-on** from the top-right menu.
+
+For plants to show up in Blender, export map tiles with this version and **Export Foliage** turned on. They are not supported yet on terrain with more than four texture layers, which is new in Midnight.
 
 So far this has been tested on Windows with Blender 5.2 and 5.3.
 
