@@ -21,6 +21,11 @@ from .obj_reader import EmptyObjError, ObjError, read_mtl, read_obj
 MAP_HALF = 51200 / 3
 LIQUID_UNIT = 33.33333 / 8
 
+_GLTF_BLEND = {'MASK': materials.Blend.ALPHA_KEY, 'BLEND': materials.Blend.ALPHA}
+
+# pixel shaders of WMOs which are opaque regardless of the blend mode, see wmo.fragment.shader.
+_WMO_OPAQUE_SHADERS = {3, 4, 5, 12, 14}
+
 _WORLD_YAW = Matrix.Rotation(radians(-90), 4, 'Z')
 
 
@@ -314,7 +319,8 @@ class Importer:
             slots = tuple(info.get(slot, 0) for slot in ('texture2', 'texture3', 'color3', 'flags3'))
             return self._cached(('wmo20', slots, tuple(info.get('runtimeData', ()))), create)
 
-        return self._textured_material(name, path, info.get('blendMode', 0), threshold=0.904)
+        blend = 0 if info.get('pixelShader') in _WMO_OPAQUE_SHADERS else info.get('blendMode', 0)
+        return self._textured_material(name, path, blend, threshold=0.904)
 
     # -- placements ----------------------------------------------------------
 
@@ -601,11 +607,12 @@ class Importer:
             return self._m2_material(
                 name, sources, load, info['blend'], info['flags'], info['shader'], info['textureCount'], info.get('transforms', []))
 
-        # exported by a version of wow.export which did not write render state.
+        # a WMO, or exported by a version of wow.export which did not write render state.
         texture = base.get('pbrMetallicRoughness', {}).get('baseColorTexture')
         image = None if texture is None else gltf.json['textures'][texture['index']]['source']
         return self._cached(('gltf', path, primitive.get('material', 0)), lambda: materials.create_textured_material(
-            base['name'], None if image is None else load(image), self.settings))
+            base['name'], None if image is None else load(image), self.settings,
+            _GLTF_BLEND.get(base.get('alphaMode'), 0), key_threshold=base.get('alphaCutoff', 0.5)))
 
 
 def _image_name(root, index):

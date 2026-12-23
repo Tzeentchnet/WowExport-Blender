@@ -198,9 +198,33 @@ class GLTFWriter {
 	 * @param {Array} triangles
 	 * @param {string} matName
 	 * @param {object} [renderState] Game render state, written as glTF extras.
+	 * @param {object} [surface] Transparency and sidedness, see get_surface().
 	 */
-	addMesh(name, triangles, matName, renderState) {
-		this.meshes.push({ name, triangles, matName, renderState });
+	addMesh(name, triangles, matName, renderState, surface) {
+		this.meshes.push({ name, triangles, matName, renderState, surface });
+	}
+
+	/**
+	 * Get the glTF material properties closest to how the game blends a surface.
+	 * There are none for additive and multiplicative blending, which are only transparent.
+	 * @param {number} blend_mode - 0 is opaque and 1 is alpha key, for both M2 and WMO.
+	 * @param {boolean} two_sided
+	 * @param {number} alpha_cutoff - Used by alpha key.
+	 * @returns {object}
+	 */
+	static get_surface(blend_mode, two_sided, alpha_cutoff) {
+		const surface = {};
+		if (blend_mode === 1) {
+			surface.alphaMode = 'MASK';
+			surface.alphaCutoff = alpha_cutoff;
+		} else if (blend_mode > 1) {
+			surface.alphaMode = 'BLEND';
+		}
+
+		if (two_sided)
+			surface.doubleSided = true;
+
+		return surface;
 	}
 
 	/**
@@ -214,7 +238,7 @@ class GLTFWriter {
 	 * @param {Float32Array} equip.uv2 - Secondary UV coordinates (optional)
 	 * @param {Uint8Array} equip.boneIndices - Bone indices (remapped to char skeleton)
 	 * @param {Uint8Array} equip.boneWeights - Bone weights
-	 * @param {Array} equip.meshes - Array of {name, triangles, matName, renderState}
+	 * @param {Array} equip.meshes - Array of {name, triangles, matName, renderState, surface}
 	 * @param {object} [equip.attachment] - Bone index and position of the attachment point (non-skinned equipment)
 	 */
 	addEquipmentModel(equip) {
@@ -979,6 +1003,35 @@ class GLTFWriter {
 			materialMap.set(texFile.matName, materialIndex);
 		}
 
+		// Meshes can use the same texture in different ways, each of which needs its own material.
+		const surface_materials = new Map();
+		const get_material = (mesh) => {
+			const base_index = materialMap.get(mesh.matName);
+			if (base_index === undefined)
+				return 0;
+
+			if (!surface_materials.has(base_index))
+				surface_materials.set(base_index, new Map());
+
+			const surface = mesh.surface ?? {};
+			const key = JSON.stringify(surface);
+			const existing = surface_materials.get(base_index);
+
+			if (!existing.has(key)) {
+				const { name, emissiveFactor, pbrMetallicRoughness } = root.materials[base_index];
+				if (existing.size === 0) {
+					Object.assign(root.materials[base_index], surface);
+					existing.set(key, base_index);
+				} else {
+					const suffix = (surface.alphaMode ?? 'OPAQUE').toLowerCase() + (surface.doubleSided ? '_twosided' : '');
+					existing.set(key, root.materials.length);
+					root.materials.push({ name: name + '_' + suffix, emissiveFactor, pbrMetallicRoughness, ...surface });
+				}
+			}
+
+			return existing.get(key);
+		};
+
 		const mesh_component_meta = Array(this.meshes.length);
 		for (let i = 0, n = this.meshes.length; i < n; i++) {
 			const mesh = this.meshes[i];
@@ -1141,7 +1194,7 @@ class GLTFWriter {
 						attributes: primitive_attributes,
 						indices: accessorIndex,
 						mode: GLTF_TRIANGLES,
-						material: materialMap.get(mesh.matName) ?? 0
+						material: get_material(mesh)
 					}
 				],
 				extras: get_mesh_extras(mesh)
@@ -1428,7 +1481,7 @@ class GLTFWriter {
 						attributes: eq_prim_attribs,
 						indices: accessorIndex,
 						mode: GLTF_TRIANGLES,
-						material: materialMap.get(mesh.matName) ?? 0
+						material: get_material(mesh)
 					}],
 					extras: get_mesh_extras(mesh)
 				});

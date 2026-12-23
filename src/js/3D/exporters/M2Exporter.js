@@ -33,6 +33,20 @@ const get_equipment_name = ({ slot_id, item_id, display_id }) => {
 	return !item_id && display_id ? `${slot_name}_Display${display_id}` : `${slot_name}_Item${item_id}`;
 };
 
+// Same as in M2RendererGL.
+const M2_ALPHA_CUTOFF = 128 / 255;
+
+/**
+ * Get the glTF material properties for a texture unit.
+ * @param {M2Loader} m2
+ * @param {object} texUnit
+ * @returns {object|undefined}
+ */
+const get_gltf_surface = (m2, texUnit) => {
+	const material = m2.materials[texUnit?.materialIndex];
+	return material && GLTFWriter.get_surface(material.blendingMode, (material.flags & 0x4) !== 0, M2_ALPHA_CUTOFF);
+};
+
 /**
  * Replace animations of a parent skeleton with those of its child, for example those which
  * a race has instead of the ones from the race it is based on.
@@ -424,7 +438,7 @@ class M2Exporter {
 				return textureMap.has(dataTextureKey) ? dataTextureKey : this.m2.textures[textureIndex]?.fileDataID;
 			});
 
-			gltf.addMesh(GeosetMapper.getGeosetName(mI, mesh.submeshID), indices, matName, renderState);
+			gltf.addMesh(GeosetMapper.getGeosetName(mI, mesh.submeshID), indices, matName, renderState, get_gltf_surface(this.m2, texUnit));
 		}
 
 		// add equipment models for GLTF export
@@ -618,7 +632,8 @@ class M2Exporter {
 				name: `${mesh_idx++}`,
 				triangles,
 				matName,
-				renderState
+				renderState,
+				surface: get_gltf_surface(m2, texUnit)
 			});
 		}
 

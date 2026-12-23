@@ -26,6 +26,31 @@ const { get_wmo_liquid_type, get_liquid_category } = require('../../wow/LiquidTy
 
 const doodadCache = new Set();
 
+// Same as in wmo.fragment.shader.
+const WMO_ALPHA_CUTOFF = 0.904;
+
+// Pixel shaders which are opaque regardless of the blend mode, also in wmo.fragment.shader.
+const WMO_OPAQUE_SHADERS = new Set([
+	WMOShaderMapper.WMOPixelShader.MapObjEnv,
+	WMOShaderMapper.WMOPixelShader.MapObjOpaque,
+	WMOShaderMapper.WMOPixelShader.MapObjEnvMetal,
+	WMOShaderMapper.WMOPixelShader.MapObjTwoLayerDiffuseOpaque,
+	WMOShaderMapper.WMOPixelShader.MapObjAdditiveMaskedEnvMetal
+]);
+
+/**
+ * Get the glTF material properties for a WMO material.
+ * @param {object} material
+ * @returns {object|undefined}
+ */
+const get_gltf_surface = (material) => {
+	if (!material)
+		return undefined;
+
+	const is_opaque = WMO_OPAQUE_SHADERS.has(WMOShaderMapper.WMOShaderMap[material.shader]?.PixelShader);
+	return GLTFWriter.get_surface(is_opaque ? 0 : material.blendMode, (material.flags & 0x4) !== 0, WMO_ALPHA_CUTOFF);
+};
+
 /**
  * Get the liquid of a WMO group for inclusion in metadata.
  * @param {WMOLoader} wmo
@@ -366,7 +391,7 @@ class WMOExporter {
 					indices[i] = group.indices[batch.firstFace + i] + indOfs;
 
 				const matID = ((batch.flags & 2) === 2) ? batch.possibleBox2[2] : batch.materialID;
-				gltf.addMesh(groupName + bI, indices, texMaps.materialMap.get(matID));
+				gltf.addMesh(groupName + bI, indices, texMaps.materialMap.get(matID), undefined, get_gltf_surface(this.wmo.materials[matID]));
 			}
 
 			indOfs += indCount;
