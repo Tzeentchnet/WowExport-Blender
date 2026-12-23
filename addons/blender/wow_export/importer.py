@@ -411,7 +411,8 @@ class Importer:
                 if image is None:
                     break
 
-                image.colorspace_settings.name = 'Non-Color'
+                # the name of this color space depends on the OpenColorIO configuration.
+                image.colorspace_settings.is_data = True
                 alpha_maps.append(image)
 
             resolved = []
