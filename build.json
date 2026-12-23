@@ -220,7 +220,7 @@
 			},
 			"macos": {
 				"appName": "wow.export",
-				"bundleIdentifier": "net.kruithne.wow-export"
+				"bundleIdentifier": "io.github.tzeentchnet.wowexport-blender"
 			},
 			"filter": {
 				"blacklist": [
@@ -270,7 +270,7 @@
 			},
 			"macos": {
 				"appName": "wow.export",
-				"bundleIdentifier": "net.kruithne.wow-export"
+				"bundleIdentifier": "io.github.tzeentchnet.wowexport-blender"
 			},
 			"filter": {
 				"blacklist": [
