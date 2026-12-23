@@ -34,6 +34,13 @@ Nine map tiles around Stormwind (about 16,800 objects) import in under 40 second
 - NPCs export with their helmets, shoulders and weapons, and no longer end up with each other's skin when exported together.
 - Cloaks have their textures, and customization choices show the right parts of the model, such as the ears of orcs.
 
+### Long geoset lists
+- Lists of geosets, WMO groups and equipment can be filtered and resized. With a filter, enabling or disabling only affects what is shown ([#264](https://github.com/Kruithne/wow.export/issues/264)).
+- **Split Geosets** exports each geoset of a model to its own OBJ file.
+- **Separate Geosets** in the Blender extension keeps geosets as separate objects when importing OBJ files too.
+
+<img src="docs/geosets.png" width="329" alt="Geoset list filtered to hair, with buttons to enable or disable what is shown">
+
 ### Other export fixes
 - glTF exports include transparency and double-sided materials, so leaves, hair and cloth look right in any program that supports glTF ([#409](https://github.com/Kruithne/wow.export/issues/409)). Glowing surfaces are exported as transparent, as glTF has no equivalent.
 - glTF exports can include attachment points, which become empties in Blender for placing weapons, armor and effects ([#223](https://github.com/Kruithne/wow.export/issues/223)).
