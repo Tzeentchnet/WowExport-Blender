@@ -38,6 +38,7 @@ class ImportSettings:
     uv_animations: bool = True
     terrain_blending: bool = True
     import_animations: bool = True
+    import_attachments: bool = True
     separate_geosets: bool = False
     geoset_groups: bool = False
     import_wmo: bool = True
@@ -557,6 +558,9 @@ class Importer:
                 rig.skin_object(obj, skeleton, gltf.accessor(attributes['JOINTS_0'])[used], gltf.accessor(attributes['WEIGHTS_0'])[used])
             elif joint:
                 rig.attach_object(obj, skeleton, *joint)
+
+        if skeleton and skeleton.points and self.settings.import_attachments:
+            rig.create_attachment_points(skeleton, self._child_collection(collection, 'Attachment Points'))
 
         if skeleton and self.settings.import_animations:
             actions = rig.create_actions(gltf, skeleton, name, self.fps)

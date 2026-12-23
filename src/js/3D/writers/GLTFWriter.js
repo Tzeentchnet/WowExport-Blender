@@ -11,6 +11,7 @@ const generics = require('../../generics');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
 const BoneMapper = require('../BoneMapper');
+const AttachmentMapper = require('../AttachmentMapper');
 const AnimMapper = require('../AnimMapper');
 const log = require('../../log');
 
@@ -118,6 +119,8 @@ class GLTFWriter {
 
 		// equipment models to append
 		this.equipment_models = [];
+
+		this.attachments = [];
 	}
 
 	/**
@@ -190,6 +193,47 @@ class GLTFWriter {
 	 */
 	setAnimations(animations) {
 		this.animations = animations;
+	}
+
+	/**
+	 * Set the attachment points for this writer, which are exported as nodes without a mesh.
+	 * @param {Array} attachments - Array of {id, bone, position}, in the space of the model.
+	 */
+	setAttachments(attachments) {
+		this.attachments = attachments;
+	}
+
+	/**
+	 * Get the bones to pose when there are no animations. Points such as the hands are not at
+	 * their position until bones are animated, which are otherwise also what gives equipment its
+	 * size. Bones which affect the model itself are not included, so it remains in its rest pose.
+	 * @returns {Set<number>}
+	 */
+	_get_posed_bones() {
+		const deforming = new Set();
+		for (const { boneIndices, boneWeights } of [this, ...this.equipment_models]) {
+			for (let i = 0; i < (boneWeights?.length ?? 0); i++) {
+				if (boneWeights[i] === 0)
+					continue;
+
+				let index = boneIndices[i];
+				while (this.bones[index] && !deforming.has(index)) {
+					deforming.add(index);
+					index = this.bones[index].parentBone;
+				}
+			}
+		}
+
+		const posed = new Set();
+		for (const attachment of [...this.attachments, ...this.equipment_models.map(e => e.attachment)]) {
+			let index = attachment?.bone ?? -1;
+			while (this.bones[index] && !deforming.has(index)) {
+				posed.add(index);
+				index = this.bones[index].parentBone;
+			}
+		}
+
+		return posed;
 	}
 
 	/**
@@ -479,6 +523,9 @@ class GLTFWriter {
 				}
 			}
 			
+			const posed_bones = core.view.config.modelsExportAnimations ? new Set() : this._get_posed_bones();
+			const stand_index = Math.max(this.animations.findIndex(e => e.id === 0 && e.variationIndex === 0), 0);
+
 			// Add bone nodes.
 			for (let bi = 0; bi < bones.length; bi++) {
 				const nodeIndex = nodes.length;
@@ -515,6 +562,22 @@ class GLTFWriter {
 				// translations replace that of the node, so they need to include it.
 				const joint_index = core.view.config.modelsExportWithBonePrefix ? nodeIndex + 1 : nodeIndex;
 				const rest_translation = node.translation ?? [0, 0, 0];
+
+				if (posed_bones.has(bi)) {
+					const translation = bone.translation.values[stand_index]?.[0];
+					if (translation)
+						node.translation = rest_translation.map((v, i) => v + translation[i]);
+
+					const rotation = bone.rotation.values[stand_index]?.[0];
+					if (rotation) {
+						const length = Math.hypot(...rotation);
+						node.rotation = Array.from(rotation, v => v / length);
+					}
+
+					const scale = get_scale_keyframes(bone, stand_index).values[0];
+					if (scale)
+						node.scale = Array.from(scale);
+				}
 
 				if (core.view.config.modelsExportWithBonePrefix){
 					nodes.push(prefix_node);
@@ -955,6 +1018,20 @@ class GLTFWriter {
 					log.write("Bone " + bi + " has unsupported interpolation type for scale, skipping.");
 				}
 			}
+
+			for (const { id, bone, position } of this.attachments) {
+				const bone_node = bone_lookup_map.get(bone);
+				if (bone_node === undefined)
+					continue;
+
+				bone_node.children ??= [];
+				bone_node.children.push(nodes.length);
+				nodes.push({
+					name: AttachmentMapper.get_attachment_name(id),
+					translation: position.map((v, i) => v - bones[bone].pivot[i]),
+					extras: { wow_export: { attachment: id } }
+				});
+			}
 		}
 
 		if (this.textures.size > 0) {
@@ -1008,7 +1085,7 @@ class GLTFWriter {
 		const get_material = (mesh) => {
 			const base_index = materialMap.get(mesh.matName);
 			if (base_index === undefined)
-				return 0;
+				return root.materials ? 0 : undefined;
 
 			if (!surface_materials.has(base_index))
 				surface_materials.set(base_index, new Map());

@@ -2431,6 +2431,10 @@ module.exports = {
 								<input type="checkbox" v-model="$core.view.config.modelsExportAnimations"/>
 								<span>Export animations</span>
 							</label>
+							<label class="ui-checkbox" v-show="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCharacterFormat)" title="Include points where weapons, armor and effects are attached">
+								<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
+								<span>Export attachment points</span>
+							</label>
 							<label class="ui-checkbox" v-show="$core.view.config.exportCharacterFormat === 'OBJ' || $core.view.config.exportCharacterFormat === 'STL'" title="Apply current animation pose to exported geometry">
 								<input type="checkbox" v-model="$core.view.config.chrExportApplyPose"/>
 								<span>Apply pose</span>

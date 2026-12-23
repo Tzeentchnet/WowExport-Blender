@@ -92,6 +92,7 @@ class ImportOptions:
     uv_animations: BoolProperty(name='Texture Animations', description='Animate scrolling and rotating textures', default=True)
     terrain_blending: BoolProperty(name='Blend Terrain Layers', description='Blend terrain textures using exported alpha maps', default=True)
     import_animations: BoolProperty(name='Animations', description='Create an Action for every exported animation (glTF/GLB)', default=True)
+    import_attachments: BoolProperty(name='Attachment Points', description='Create an empty for every exported attachment point (glTF/GLB)', default=True)
     separate_geosets: BoolProperty(name='Separate Geosets', description='Create one object per geoset rather than joining them (glTF/GLB)', default=False)
     geoset_groups: BoolProperty(name='Geoset Vertex Groups', description='Create a vertex group for each geoset', default=False)
     import_wmo: BoolProperty(name='WMOs', description='Import the buildings placed on map tiles', default=True)
@@ -105,7 +106,7 @@ class ImportOptions:
 
 
 _SECTIONS = (
-    ('Model', ('import_animations', 'separate_geosets', 'geoset_groups')),
+    ('Model', ('import_animations', 'import_attachments', 'separate_geosets', 'geoset_groups')),
     ('Materials', ('import_textures', 'pack_textures', 'use_alpha', 'emissive_materials', 'uv_animations')),
     ('Maps and WMOs', (
         'import_wmo', 'import_wmo_sets', 'set_collections', 'import_m2', 'import_gobj', 'import_liquid',

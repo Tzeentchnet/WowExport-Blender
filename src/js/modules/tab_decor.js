@@ -361,6 +361,10 @@ module.exports = {
 					<input type="checkbox" v-model="$core.view.config.modelsExportAnimations"/>
 					<span>Export animations</span>
 				</label>
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportDecorFormat) && $core.view.decorViewerActiveType === 'm2'" class="ui-checkbox" title="Include points where weapons, armor and effects are attached">
+					<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
+					<span>Export attachment points</span>
+				</label>
 				<template v-if="$core.view.decorViewerActiveType === 'm2'">
 					<span class="header">Geosets</span>
 					<component :is="$components.Checkboxlist" :items="$core.view.decorViewerGeosets"></component>

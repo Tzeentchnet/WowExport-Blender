@@ -7,7 +7,7 @@ from itertools import islice
 
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 from .geometry import to_z_up
 
@@ -28,10 +28,15 @@ class Rig:
     joints: dict  # glTF node index -> bone index
     offsets: list  # translation of each joint node itself
     attachments: dict  # glTF node index of a rigidly attached mesh -> (bone index, rest position)
+    points: list  # (name, attachment ID, bone index, rest position) of each attachment point
+
+
+def _parent_nodes(nodes):
+    return {child: index for index, node in enumerate(nodes) for child in node.get('children', ())}
 
 
 def _joint_parents(nodes, joints):
-    parent_of = {child: index for index, node in enumerate(nodes) for child in node.get('children', ())}
+    parent_of = _parent_nodes(nodes)
     parents = []
 
     for node in joints:
@@ -107,13 +112,72 @@ def create_rig(gltf, name, collection):
     offsets = [np.array(nodes[node].get('translation', (0, 0, 0)), dtype=np.float32) for node in skin['joints']]
 
     attachments = {}
+    points = []
     for index, node in enumerate(skin['joints']):
         for child in nodes[node].get('children', ()):
-            if 'mesh' in nodes[child]:
-                position = to_z_up(np.array([nodes[child].get('translation', (0, 0, 0))], dtype=np.float32))[0]
-                attachments[child] = (index, tuple((heads[index] + position).tolist()))
+            attachment_id = nodes[child].get('extras', {}).get('wow_export', {}).get('attachment')
+            if 'mesh' not in nodes[child] and attachment_id is None:
+                continue
 
-    return Rig(obj, bone_names, joints, offsets, attachments)
+            position = to_z_up(np.array([nodes[child].get('translation', (0, 0, 0))], dtype=np.float32))[0]
+            position = tuple((heads[index] + position).tolist())
+            if attachment_id is None:
+                attachments[child] = (index, position)
+            else:
+                points.append((nodes[child]['name'], attachment_id, index, position))
+
+    _pose_joints(obj, nodes, joints, parents, heads, bone_names)
+    return Rig(obj, bone_names, joints, offsets, attachments, points)
+
+
+def _pose_joints(obj, nodes, joints, parents, heads, bone_names):
+    """Apply the pose of the joints themselves.
+
+    Exports without animations have one for bones which only place equipment and attachment points.
+    """
+    parent_of = _parent_nodes(nodes)
+    for node, index in joints.items():
+        joint = nodes[node]
+        translation = np.zeros(3, dtype=np.float32)
+        while True:
+            translation += nodes[node].get('translation', (0, 0, 0))
+            node = parent_of.get(node)
+            if node is None or node in joints:
+                break
+
+        rest = heads[index] - (heads[parents[index]] if parents[index] >= 0 else 0)
+        location = to_z_up(translation[None])[0] - rest
+
+        bone = obj.pose.bones[bone_names[index]]
+        if np.abs(location).max() > 1e-4:
+            bone.location = location.tolist()
+
+        for path in ('rotation', 'scale'):
+            if path in joint:
+                values = np.array([joint[path]], dtype=np.float32)
+                setattr(bone, _PATHS[path], _convert(path, values)[0].tolist())
+
+
+def create_attachment_points(rig, collection):
+    """Create empties which follow the bones, for the user to attach their own objects to."""
+    bones = rig.object.data.bones
+    heads = np.empty(len(bones) * 3, dtype=np.float32)
+    bones.foreach_get('head_local', heads)
+    size = max(float(np.ptp(heads.reshape(-1, 3), axis=0).max()) * 0.03, 0.01)
+
+    for name, attachment_id, index, position in rig.points:
+        empty = bpy.data.objects.new(name, None)
+        empty.empty_display_type = 'ARROWS'
+        empty.empty_display_size = size
+        empty['wow_attachment_id'] = attachment_id
+
+        bone = bones[rig.bone_names[index]]
+        empty.parent = rig.object
+        empty.parent_type = 'BONE'
+        empty.parent_bone = bone.name
+        # children of bones are relative to the tail. Bones are not rotated, see create_rig().
+        empty.location = Vector(position) - bone.tail_local
+        collection.objects.link(empty)
 
 
 def attach_object(obj, rig, bone, position):

@@ -48,6 +48,29 @@ const get_gltf_surface = (m2, texUnit) => {
 };
 
 /**
+ * Convert the position of an attachment point from the coordinates of the game.
+ * @param {number[]} position
+ * @returns {number[]}
+ */
+const convert_attachment_position = ([x, y, z]) => [x, z, -y];
+
+/**
+ * Get the attachment points of a model. Like in the preview, the ones in the model itself have
+ * priority over those in its skeleton.
+ * @param {M2Loader} m2
+ * @param {SKELLoader} [skel]
+ * @returns {Array<{ id: number, bone: number, position: number[] }>}
+ */
+const get_attachments = (m2, skel) => {
+	const ids = new Set([...(m2.attachments ?? []), ...(skel?.attachments ?? [])].map(e => e.id));
+
+	return [...ids].sort((a, b) => a - b)
+		.map(id => m2.getAttachmentById(id) ?? skel?.getAttachmentById(id))
+		.filter(e => e)
+		.map(({ id, bone, position }) => ({ id, bone, position: convert_attachment_position(position) }));
+};
+
+/**
  * Replace animations of a parent skeleton with those of its child, for example those which
  * a race has instead of the ones from the race it is based on.
  * @param {SKELLoader} parent
@@ -347,15 +370,16 @@ class M2Exporter {
 		const gltf = new GLTFWriter(out, model_name);
 		log.write('Exporting M2 model %s as %s: %s', model_name, format.toUpperCase(), outGLTF);
 
+		let attachment_skel;
 		if (this.m2.skeletonFileID) {
 			const skel_file = await core.view.casc.getFile(this.m2.skeletonFileID);
-			const skel = new SKELLoader(skel_file);
+			const skel = attachment_skel = new SKELLoader(skel_file);
 
 			await skel.load();
 
 			if (skel.parent_skel_file_id > 0) {
 				const parent_skel_file = await core.view.casc.getFile(skel.parent_skel_file_id);
-				const parent_skel = new SKELLoader(parent_skel_file);
+				const parent_skel = attachment_skel = new SKELLoader(parent_skel_file);
 				await parent_skel.load();
 
 				if (core.view.config.modelsExportAnimations) {
@@ -363,31 +387,31 @@ class M2Exporter {
 					// each skeleton's bone offsets match its own .anim data
 					await parent_skel.loadAnims();
 					await skel.loadAnims();
-
-					// the child skeleton is authoritative for the animations it contains
-					merge_child_animations(parent_skel, skel);
-
-					gltf.setAnimations(parent_skel.animations);
 				}
 
+				// the child skeleton is authoritative for the animations it contains
+				merge_child_animations(parent_skel, skel);
+
+				gltf.setAnimations(parent_skel.animations);
 				gltf.setBonesArray(parent_skel.bones);
 			} else {
-				if (core.view.config.modelsExportAnimations) {
+				if (core.view.config.modelsExportAnimations)
 					await skel.loadAnims();
-					gltf.setAnimations(skel.animations);
-				}
 
+				gltf.setAnimations(skel.animations);
 				gltf.setBonesArray(skel.bones);
 			}
 
 		} else {
-			if (core.view.config.modelsExportAnimations) {
+			if (core.view.config.modelsExportAnimations)
 				await this.m2.loadAnims();
-				gltf.setAnimations(this.m2.animations);
-			}
 
+			gltf.setAnimations(this.m2.animations);
 			gltf.setBonesArray(this.m2.bones);
 		}
+
+		if (core.view.config.modelsExportAttachments)
+			gltf.setAttachments(get_attachments(this.m2, attachment_skel));
 
 		gltf.setVerticesArray(this.m2.vertices);
 		gltf.setNormalArray(this.m2.normals);
@@ -648,7 +672,7 @@ class M2Exporter {
 			boneWeights: is_collection_style ? boneWeights : null,
 			attachment: attachment ? {
 				bone: attachment.bone,
-				position: [attachment.position[0], attachment.position[2], -attachment.position[1]]
+				position: convert_attachment_position(attachment.position)
 			} : null,
 			meshes
 		});
