@@ -93,11 +93,16 @@ def _convert(job, files):
 
     # everything goes in a collection, so that it can be appended to other files as one.
     if scene.collection.objects:
+        children = list(scene.collection.children)
         collection = bpy.data.collections.new(os.path.splitext(os.path.basename(job['out']))[0])
         scene.collection.children.link(collection)
         for obj in list(scene.collection.objects):
             collection.objects.link(obj)
             scene.collection.objects.unlink(obj)
+
+        for child in children:
+            collection.children.link(child)
+            scene.collection.children.unlink(child)
 
     _set_frame_range(root)
     _set_up_views()
