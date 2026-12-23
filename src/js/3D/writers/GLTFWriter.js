@@ -74,6 +74,25 @@ function get_mesh_extras(mesh) {
 	return mesh.renderState ? { wow_export: mesh.renderState } : undefined;
 }
 
+/**
+ * Get the scale keyframes of a bone. Animations which do not scale the bone themselves use
+ * its scale from the first animation, which is what sizes attached equipment correctly.
+ * @param {object} bone
+ * @param {number} animation_index
+ * @returns {{ timestamps: number[], values: Array<number[]> }}
+ */
+function get_scale_keyframes(bone, animation_index) {
+	const { timestamps, values } = bone.scale;
+	if (timestamps[animation_index]?.length > 0)
+		return { timestamps: timestamps[animation_index], values: values[animation_index] };
+
+	const fallback = values[0]?.[0];
+	if (fallback === undefined || fallback.every(v => v === 1))
+		return { timestamps: [], values: [] };
+
+	return { timestamps: [0], values: [fallback] };
+}
+
 class GLTFWriter {
 	/**
 	 * Construct a new GLTF writer instance.
@@ -360,6 +379,11 @@ class GLTFWriter {
 
 			const animation_buffer_lookup_map = new Map();
 
+			// Animations without any keyframes (such as aliases) are left empty.
+			const has_keyframes = this.animations.map((_, i) => bones.some(bone =>
+				[bone.translation, bone.rotation, bone.scale].some(track => track.timestamps[i]?.length > 0)
+			));
+
 			if (core.view.config.modelsExportAnimations) {
 				for (var animationIndex = 0; animationIndex < this.animations.length; animationIndex++) {
 					var requiredBufferSize = 0;
@@ -379,24 +403,14 @@ class GLTFWriter {
 							}
 						}
 
-						for (let i = 0; i < bone.scale.timestamps.length; i++) {
-							if (i == animationIndex && bone.scale.interpolation < 2) {
-								requiredBufferSize += bone.scale.timestamps[i].length * 4;
-								break;
-							}
-						}
+						// Scale timestamps, with a Vector3 value for each.
+						if (has_keyframes[animationIndex] && bone.scale.interpolation < 2)
+							requiredBufferSize += get_scale_keyframes(bone, animationIndex).timestamps.length * (4 + 3 * 4);
 
 						// Vector3 values
 						for (let i = 0; i < bone.translation.values.length; i++) {
 							if (i == animationIndex && bone.translation.interpolation < 2) {
 								requiredBufferSize += bone.translation.values[i].length * 3 * 4;
-								break;
-							}
-						}
-
-						for (let i = 0; i < bone.scale.values.length; i++) {
-							if (i == animationIndex && bone.scale.interpolation < 2) {
-								requiredBufferSize += bone.scale.values[i].length * 3 * 4;
 								break;
 							}
 						}
@@ -785,8 +799,12 @@ class GLTFWriter {
 
 				if (bone.scale.interpolation < 2) {
 					// SCALING
-					for (let i = 0; i < bone.scale.timestamps.length; i++) {
-						if (bone.scale.timestamps[i].length == 0)
+					for (let i = 0; i < this.animations.length; i++) {
+						if (!has_keyframes[i])
+							continue;
+
+						const { timestamps, values } = get_scale_keyframes(bone, i);
+						if (timestamps.length == 0)
 							continue;
 
 						const animName = this.animations[i].id + "-" + this.animations[i].variationIndex;
@@ -795,8 +813,8 @@ class GLTFWriter {
 						// pair timestamps with values and sort to maintain gltf 2.0 spec compliance
 						const anim_duration = this.animations[i].duration;
 						const paired = [];
-						for (let j = 0; j < bone.scale.timestamps[i].length; j++) {
-							const raw_ts = bone.scale.timestamps[i][j];
+						for (let j = 0; j < timestamps.length; j++) {
+							const raw_ts = timestamps[j];
 							let norm_ts = raw_ts;
 							if (anim_duration > 0) {
 								norm_ts = raw_ts % anim_duration;
@@ -805,7 +823,7 @@ class GLTFWriter {
 									norm_ts = anim_duration;
 							}
 							const time = norm_ts / 1000;
-							paired.push({ time, value: bone.scale.values[i][j] });
+							paired.push({ time, value: values[j] });
 						}
 
 						// sort by time to ensure strictly increasing timestamps (required by gltf 2.0 spec)
@@ -897,7 +915,7 @@ class GLTFWriter {
 
 						root.animations[i].samplers[root.animations[i].samplers.length - 1].output = root.accessors.length - 1;
 
-						root.accessors[root.accessors.length - 1].count = bone.scale.values[i].length;
+						root.accessors[root.accessors.length - 1].count = paired.length;
 
 						root.animations[i].channels.push(
 							{	
