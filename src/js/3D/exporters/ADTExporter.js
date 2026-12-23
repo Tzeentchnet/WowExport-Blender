@@ -27,6 +27,7 @@ const db2 = require('../../casc/db2');
 const ExportHelper = require('../../casc/export-helper');
 const M2Exporter = require('../../3D/exporters/M2Exporter');
 const WMOExporter = require('../../3D/exporters/WMOExporter');
+const { get_liquid_category } = require('../../wow/LiquidTypes');
 const CSVWriter = require('../../3D/writers/CSVWriter');
 const JSONWriter = require('../../3D/writers/JSONWriter');
 
@@ -1501,6 +1502,12 @@ class ADTExporter {
 			const liquidFile = path.join(dir, 'liquid_' + this.tileID + '.json');
 			log.write('Exporting liquid data to %s', liquidFile);
 
+			const categories = new Map();
+			for (const { liquidType } of rootAdt.liquidChunks.flatMap(chunk => chunk?.instances ?? []).filter(e => e)) {
+				if (!categories.has(liquidType))
+					categories.set(liquidType, await get_liquid_category(liquidType));
+			}
+
 			const enhancedLiquidChunks = rootAdt.liquidChunks.map((chunk, chunkIndex) => {
 				if (!chunk || !chunk.instances)
 					return chunk;
@@ -1522,6 +1529,7 @@ class ADTExporter {
 
 					return {
 						...instance,
+						category: categories.get(instance.liquidType),
 						worldPosition: [worldX, worldY, worldZ],
 						terrainChunkPosition: [chunkX, chunkY, chunkZ]
 					};

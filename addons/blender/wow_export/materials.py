@@ -639,23 +639,29 @@ def create_terrain_material(name, alpha_maps, layers, settings):
     return _finish(material, b, blend.outputs['color'], None, None, Blend.OPAQUE, settings)
 
 
-# liquid type: (colour, alpha, transmission, emission strength)
+# category: (colour, alpha, transmission, emission strength)
 _LIQUIDS = {
-    1: ((0.1, 0.3, 0.6), 0.8, 1.0, 0.0),
-    2: ((0.1, 0.4, 0.7), 0.85, 1.0, 0.0),
-    3: ((0.3, 0.8, 0.2), 0.8, 0.0, 0.0),
-    4: ((0.2, 0.5, 0.8), 0.7, 1.0, 0.0),
-    6: ((1.0, 0.3, 0.1), 0.9, 0.0, 0.5),
+    'water': ((0.1, 0.3, 0.6), 0.8, 1.0, 0.0),
+    'ocean': ((0.1, 0.4, 0.7), 0.85, 1.0, 0.0),
+    'magma': ((1.0, 0.3, 0.1), 0.9, 0.0, 0.5),
+    'slime': ((0.3, 0.8, 0.2), 0.8, 0.0, 0.0),
+}
+
+# LiquidType IDs, for exports which do not include the category.
+_LIQUID_CATEGORIES = {
+    1: 'water', 2: 'ocean', 3: 'magma', 4: 'slime', 5: 'water', 6: 'ocean', 7: 'magma', 8: 'slime',
+    13: 'water', 14: 'ocean', 15: 'magma', 17: 'water', 19: 'magma', 20: 'slime',
 }
 
 
-def liquid_material(liquid_type):
+def liquid_material(liquid_type, category=None):
     name = f'Liquid_Type_{liquid_type}'
     material = bpy.data.materials.get(name)
     if material is not None:
         return material
 
-    color, alpha, transmission, emission = _LIQUIDS.get(liquid_type, ((0.3, 0.6, 0.9), 0.6, 0.8, 0.0))
+    category = category or _LIQUID_CATEGORIES.get(liquid_type, 'water')
+    color, alpha, transmission, emission = _LIQUIDS[category]
     material, b = _new_material(name)
     node = b.new('ShaderNodeBsdfPrincipled')
     b.set(node.inputs['Base Color'], color)

@@ -98,7 +98,7 @@ class ImportOptions:
     import_wmo_sets: BoolProperty(name='WMO Doodads', description='Import the doodads placed inside WMOs', default=True)
     import_m2: BoolProperty(name='Doodads', description='Import the doodads placed on map tiles', default=True)
     import_gobj: BoolProperty(name='Game Objects', description='Import the game objects placed on map tiles', default=True)
-    import_liquid: BoolProperty(name='Liquids', description='Import water, lava and slime on map tiles', default=True)
+    import_liquid: BoolProperty(name='Liquids', description='Import the water, lava and slime of map tiles and WMOs', default=True)
     set_collections: BoolProperty(name='Collection per Doodad Set', description='Sort the doodads of a WMO into one collection per doodad set', default=False)
     allow_duplicates: BoolProperty(name='Allow Duplicates', description='Import objects again if they are listed by several map tiles', default=False)
 

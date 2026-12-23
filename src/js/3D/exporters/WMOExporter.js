@@ -22,8 +22,23 @@ const M2Exporter = require('./M2Exporter');
 const M3Exporter = require('./M3Exporter');
 const constants = require('../../constants');
 const WMOShaderMapper = require('../WMOShaderMapper');
+const { get_wmo_liquid_type, get_liquid_category } = require('../../wow/LiquidTypes');
 
 const doodadCache = new Set();
+
+/**
+ * Get the liquid of a WMO group for inclusion in metadata.
+ * @param {WMOLoader} wmo
+ * @param {WMOLoader} group
+ * @returns {Promise<object|undefined>}
+ */
+const get_liquid_meta = async (wmo, group) => {
+	if (!group.liquid)
+		return undefined;
+
+	const type_id = get_wmo_liquid_type(wmo.flags, group);
+	return { ...group.liquid, typeID: type_id, category: await get_liquid_category(type_id) };
+};
 
 // Textures already fetched, decoded and written during the current export.
 // A large WMO (or a map of many WMOs) references the same textures repeatedly;
@@ -714,7 +729,7 @@ class WMOExporter {
 					renderBatches: group.renderBatches,
 					vertexColours: group.vertexColours,
 					colors2: group.colors2,
-					liquid: group.liquid
+					liquid: await get_liquid_meta(wmo, group)
 				};
 			}
 
@@ -1177,7 +1192,7 @@ class WMOExporter {
 					renderBatches: group.renderBatches,
 					vertexColours: group.vertexColours,
 					colors2: group.colors2,
-					liquid: group.liquid
+					liquid: await get_liquid_meta(wmo, group)
 				};
 			}
 

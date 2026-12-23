@@ -203,6 +203,9 @@ class Importer:
         if self.settings.import_wmo_sets and not name.startswith('adt_') and self.files.exists(csv_path):
             model.children = self._read_doodads(csv_path, base_dir)
 
+        if self.settings.import_liquid and meta.get('fileType') == 'wmo':
+            model.children.extend(self._read_wmo_liquids(name, meta))
+
         return model
 
     def _group_materials(self, model_name, groups, meta, textures, base_dir):
@@ -434,23 +437,48 @@ class Importer:
             for instance in (chunk or {}).get('instances') or ():
                 if instance and instance['width'] > 0 and instance['height'] > 0 and instance.get('worldPosition'):
                     surface = _liquid_surface(instance)
-                    surfaces.setdefault(instance.get('liquidType', 2), []).append(surface)
+                    key = instance.get('liquidType', 2), instance.get('category')
+                    surfaces.setdefault(key, []).append(surface)
 
         if not surfaces:
             return
 
         collection = self._child_collection(root, 'Liquids')
-        for liquid_type, pieces in surfaces.items():
-            offsets = np.cumsum([0] + [len(positions) for positions, _ in pieces[:-1]])
-            positions = np.concatenate([p for p, _ in pieces])
-            triangles = np.concatenate([t + offset for (_, t), offset in zip(pieces, offsets)])
-            material = materials.liquid_material(liquid_type) if self.settings.import_textures else None
-
-            mesh, _ = build_mesh(f'Liquid_Type_{liquid_type}', positions, None, (), [(triangles, material)])
-            mesh.shade_smooth()
+        for (liquid_type, category), pieces in surfaces.items():
+            mesh, _ = self._liquid_mesh(f'Liquid_Type_{liquid_type}', liquid_type, category, pieces)
             obj = bpy.data.objects.new(mesh.name, mesh)
             obj.parent = tile
             collection.objects.link(obj)
+
+    def _read_wmo_liquids(self, name, meta):
+        surfaces = {}
+        for group in meta.get('groups') or ():
+            liquid = (group or {}).get('liquid')
+            if not liquid or not group.get('enabled', True):
+                continue
+
+            surface = _wmo_liquid_surface(liquid)
+            if len(surface[1]):
+                surfaces.setdefault((liquid.get('typeID', 13), liquid.get('category')), []).append(surface)
+
+        placements = []
+        for (liquid_type, category), pieces in surfaces.items():
+            liquid_name = f'{name}_Liquid_{liquid_type}'
+            mesh, used = self._liquid_mesh(liquid_name, liquid_type, category, pieces)
+            placements.append(Placement(Model(liquid_name, mesh, used, []), Matrix.Identity(4)))
+
+        return placements
+
+    def _liquid_mesh(self, name, liquid_type, category, pieces):
+        """Join surfaces, given as (positions, triangles), of the same type of liquid."""
+        offsets = np.cumsum([0] + [len(positions) for positions, _ in pieces[:-1]])
+        positions = np.concatenate([p for p, _ in pieces])
+        triangles = np.concatenate([t + offset for (_, t), offset in zip(pieces, offsets)])
+        material = materials.liquid_material(liquid_type, category) if self.settings.import_textures else None
+
+        mesh, used = build_mesh(name, positions, None, (), [(triangles, material)])
+        mesh.shade_smooth()
+        return mesh, used
 
     # -- glTF ----------------------------------------------------------------
 
@@ -648,7 +676,26 @@ def _liquid_surface(instance):
         visible[:len(bits)] = bits[:len(corner)].astype(bool)
         corner = corner[visible]
 
-    row = width + 1
+    return positions, _grid_triangles(corner, width + 1)
+
+
+def _wmo_liquid_surface(liquid):
+    """Liquid of a WMO group, which uses the same coordinates as the WMO itself."""
+    columns, rows = liquid['vertX'], liquid['vertY']
+    x, y = np.meshgrid(np.arange(columns), np.arange(rows))
+
+    positions = np.empty((x.size, 3), dtype=np.float32)
+    positions[:, 0] = liquid['corner'][0] + x.ravel() * LIQUID_UNIT
+    positions[:, 1] = liquid['corner'][1] + y.ravel() * LIQUID_UNIT
+    positions[:, 2] = [vertex['height'] for vertex in liquid['vertices']]
+
+    tiles = np.array(liquid['tiles'], dtype=np.uint8)
+    corner = (y[:-1, :-1] * columns + x[:-1, :-1]).ravel()
+    return positions, _grid_triangles(corner[(tiles & 0xF) != 0xF], columns)
+
+
+def _grid_triangles(corner, row):
+    """Two triangles for each tile, given the index of its first vertex and the vertices per row."""
     first = np.stack((corner, corner + 1, corner + row + 1), axis=1)
     second = np.stack((corner, corner + row + 1, corner + row), axis=1)
-    return positions, np.concatenate((first, second)).astype(np.int32)
+    return np.concatenate((first, second)).astype(np.int32)
