@@ -10,8 +10,9 @@
 // be removed as dead-code during compile.
 BUILD_RELEASE = process.env.BUILD_RELEASE === 'true';
 
-// check for --disable-auto-update flag
-const DISABLE_AUTO_UPDATE = nw.App.argv.includes('--disable-auto-update');
+// auto-update is opt-in for this fork: the update server hosts official wow.export
+// releases, so updating would overwrite this build. pass --enable-auto-update to allow it.
+const ENABLE_AUTO_UPDATE = nw.App.argv.includes('--enable-auto-update');
 
 /**
  * crash() is used to inform the user that the application has exploded.
@@ -619,7 +620,7 @@ document.addEventListener('click', function(e) {
 	tactKeys.load();
 
 	// Check for updates.
-	if (BUILD_RELEASE && !DISABLE_AUTO_UPDATE) {
+	if (BUILD_RELEASE && ENABLE_AUTO_UPDATE) {
 		core.showLoadingScreen(1, 'Checking for updates...');
 
 		updater.checkForUpdates().then(updateAvailable => {
@@ -634,7 +635,7 @@ document.addEventListener('click', function(e) {
 			}
 		});
 	} else {
-		// debug mode or auto-update disabled, skip to blender add-on check
+		// debug mode or auto-update not enabled, skip to blender add-on check
 		modules.tab_blender.checkLocalVersion();
 	}
 
