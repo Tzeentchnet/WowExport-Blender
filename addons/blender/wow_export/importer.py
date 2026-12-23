@@ -12,7 +12,7 @@ import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Quaternion
 
-from . import materials, rig
+from . import foliage, materials, rig
 from .files import DiskFiles
 from .geometry import add_vertex_groups, build_mesh, to_z_up
 from .gltf_reader import Gltf
@@ -40,6 +40,7 @@ class ImportSettings:
     import_m2: bool = True
     import_gobj: bool = True
     import_liquid: bool = True
+    import_foliage: bool = True
     set_collections: bool = False
     allow_duplicates: bool = False
 
@@ -75,6 +76,7 @@ class Importer:
         self.models = {}
         self.materials = {}
         self.images = {}
+        self.plants = {}
         self.placed_ids = set()
         self.warnings = []
         self.objects = []
@@ -358,6 +360,9 @@ class Importer:
         if settings.import_liquid:
             self._import_liquid(os.path.join(base_dir, name.replace('adt_', 'liquid_', 1) + '.json'), tile, root)
 
+        if settings.import_foliage:
+            self._import_foliage(os.path.join(base_dir, name.replace('adt_', 'foliage_', 1) + '.json'), base_dir, tile, root)
+
         csv_path = os.path.join(base_dir, name + '_ModelPlacementInformation.csv')
         if not self.files.exists(csv_path):
             return tile
@@ -430,6 +435,24 @@ class Importer:
             return materials.create_terrain_material(name, alpha_maps, resolved, self.settings)
 
         return self._cached(('terrain', path), create)
+
+    def _import_foliage(self, path, base_dir, tile, root):
+        info = self._read_json(path)
+        if not info.get('effects'):
+            return
+
+        missing = set()
+
+        def load_source(file):
+            file = _join(base_dir, file)
+            if file not in self.plants:
+                model = self._placed_model(file, missing)
+                # only used for its instances, so it is not in the scene itself.
+                self.plants[file] = model and bpy.data.objects.new(model.name, model.mesh)
+
+            return self.plants[file]
+
+        foliage.scatter(tile, info, load_source, self._child_collection(root, 'Foliage'))
 
     def _import_liquid(self, path, tile, root):
         surfaces = {}

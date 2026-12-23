@@ -9,7 +9,7 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
 
-from . import rig
+from . import foliage, rig
 from .importer import Importer, ImportSettings
 
 
@@ -99,6 +99,7 @@ class ImportOptions:
     import_m2: BoolProperty(name='Doodads', description='Import the doodads placed on map tiles', default=True)
     import_gobj: BoolProperty(name='Game Objects', description='Import the game objects placed on map tiles', default=True)
     import_liquid: BoolProperty(name='Liquids', description='Import the water, lava and slime of map tiles and WMOs', default=True)
+    import_foliage: BoolProperty(name='Foliage', description='Scatter grass and other small plants over map tiles', default=True)
     set_collections: BoolProperty(name='Collection per Doodad Set', description='Sort the doodads of a WMO into one collection per doodad set', default=False)
     allow_duplicates: BoolProperty(name='Allow Duplicates', description='Import objects again if they are listed by several map tiles', default=False)
 
@@ -108,7 +109,7 @@ _SECTIONS = (
     ('Materials', ('import_textures', 'pack_textures', 'use_alpha', 'emissive_materials', 'uv_animations')),
     ('Maps and WMOs', (
         'import_wmo', 'import_wmo_sets', 'set_collections', 'import_m2', 'import_gobj', 'import_liquid',
-        'terrain_blending', 'allow_duplicates',
+        'import_foliage', 'terrain_blending', 'allow_duplicates',
     )),
 )
 
@@ -238,6 +239,14 @@ class WOWEXPORT_PT_sidebar(bpy.types.Panel):
             layout.label(text='Animation')
             name = armature.animation_data.action.name.removeprefix(f'{armature.data.name}_')
             layout.operator(WOWEXPORT_OT_play_action.bl_idname, text=name, icon='ACTION')
+
+        group = foliage.find_group(context.object)
+        if group and group.users:
+            layout.separator()
+            layout.label(text='Foliage')
+            for name in (foliage.DENSITY_NODE, foliage.VIEWPORT_NODE):
+                if name in group.nodes:
+                    layout.prop(group.nodes[name].outputs[0], 'default_value', text=name)
 
 
 class WOWEXPORT_FH_import(bpy.types.FileHandler):

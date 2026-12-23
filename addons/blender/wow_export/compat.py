@@ -19,3 +19,12 @@ def set_anisotropic_filter(scene, level):
     """Keep textures sharp at shallow angles, which used to be a user preference only (5.2)."""
     if hasattr(scene.render, 'anisotropic_filter'):
         scene.render.anisotropic_filter = level
+
+
+def set_modifier_input(modifier, name, value):
+    """Set an input of a geometry nodes modifier, which are actual properties since 5.2."""
+    item = next(item for item in modifier.node_group.interface.items_tree if item.name == name and item.in_out == 'INPUT')
+    if hasattr(modifier, 'properties'):
+        getattr(modifier.properties.inputs, item.identifier).value = value
+    else:
+        modifier[item.identifier] = value

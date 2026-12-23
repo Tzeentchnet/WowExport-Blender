@@ -170,6 +170,32 @@ const loadFoliageTables = async () => {
 };
 
 /**
+ * Get the name of the file that a foliage model is exported from.
+ * @param {number} fileDataID
+ * @returns {string}
+ */
+const getFoliageFileName = fileDataID => path.basename(listfile.getByIDOrUnknown(fileDataID, '.m2'));
+
+/**
+ * Get the ground effect of each of the 8x8 cells in a chunk, 0 for those without.
+ * @param {object} chunk Root chunk.
+ * @param {Array} [layers] Texture layers of the chunk.
+ * @returns {number[]}
+ */
+const getFoliageCells = (chunk, layers) => {
+	const cells = new Array(64);
+	for (let i = 0; i < 64; i++) {
+		const isDisabled = (chunk.noEffectDoodad >> BigInt(i)) & 1n;
+
+		// Two bits for each cell, which layer is the most visible there.
+		const layerIndex = (chunk.lowQualityTextureMap[i >> 3] >> ((i & 7) * 2)) & 3;
+		cells[i] = isDisabled ? 0 : layers?.[layerIndex]?.effectID ?? 0;
+	}
+
+	return cells;
+};
+
+/**
  * Bind an alpha layer to the GL context.
  * @param {Array} layer 
  */
@@ -1554,6 +1580,7 @@ class ADTExporter {
 		if (config.mapsIncludeFoliage && isFoliageAvailable) {
 			const foliageExportCache = new Set();
 			const foliageEffectCache = new Set();
+			const foliageEffects = {};
 			const foliageDir = path.join(dir, 'foliage');
 			
 			log.write('Exporting foliage to %s', foliageDir);
@@ -1582,7 +1609,8 @@ class ADTExporter {
 					}
 
 					const doodadModelIDs = {};
-					for (const doodadEntryID of groundEffectTexture.DoodadID) {
+					const doodads = [];
+					for (const [doodadIndex, doodadEntryID] of groundEffectTexture.DoodadID.entries()) {
 						// Skip empty fields.
 						if (!doodadEntryID)
 							continue;
@@ -1591,28 +1619,52 @@ class ADTExporter {
 						if (groundEffectDoodad) {
 							const modelID = groundEffectDoodad.ModelFileID;
 							doodadModelIDs[doodadEntryID] = { fileDataID: modelID };
-							if (!modelID || foliageExportCache.has(modelID))
+							if (!modelID)
+								continue;
+
+							doodads.push({
+								file: 'foliage/' + ExportHelper.replaceExtension(getFoliageFileName(modelID), '.obj'),
+								fileDataID: modelID,
+								weight: groundEffectTexture.DoodadWeight?.[doodadIndex] ?? 1,
+								followSlope: (groundEffectDoodad.Flags & 0x1) === 0x1,
+								scaleMin: groundEffectDoodad.Size_variation_min ?? 1,
+								scaleMax: groundEffectDoodad.Size_variation_max ?? 1,
+								rotationMin: groundEffectDoodad.Rotation_variation_min ?? 0,
+								rotationMax: groundEffectDoodad.Rotation_variation_max ?? 360
+							});
+
+							if (foliageExportCache.has(modelID))
 								continue;
 
 							foliageExportCache.add(modelID);
 						}
 					}
 
+					if (doodads.length > 0 && groundEffectTexture.Density > 0)
+						foliageEffects[layer.effectID] = { density: groundEffectTexture.Density, doodads };
+
 					if (foliageJSON) {
 						// Map fileDataID to the exported OBJ file names.
 						for (const entry of Object.values(doodadModelIDs)) {
-							const fileName = listfile.getByID(entry.fileDataID);
-
-							if (isRawExport)
-								entry.fileName = path.basename(fileName);
-							else
-								entry.fileName = ExportHelper.replaceExtension(path.basename(fileName), '.obj');
+							const fileName = getFoliageFileName(entry.fileDataID);
+							entry.fileName = isRawExport ? fileName : ExportHelper.replaceExtension(fileName, '.obj');
 						}
 
 						foliageJSON.addProperty('DoodadModelIDs', doodadModelIDs);
 						await foliageJSON.write();
 					}
 				}
+			}
+
+			if (!isRawExport) {
+				// The effect used by each cell of the tile, in the same order as the terrain mesh.
+				const cells = rootAdt.chunks.flatMap((chunk, i) => getFoliageCells(chunk, texAdt.texChunks[i].layers))
+					.map(effectID => foliageEffects[effectID] ? effectID : 0);
+
+				const json = new JSONWriter(path.join(dir, 'foliage_' + this.tileID + '.json'));
+				json.addProperty('effects', foliageEffects);
+				json.addProperty('cells', cells);
+				await json.write();
 			}
 
 			helper.setCurrentTaskName('Tile ' + this.tileID + ', foliage doodads');
@@ -1623,7 +1675,7 @@ class ADTExporter {
 			for (const modelID of foliageExportCache) {
 				helper.setCurrentTaskValue(foliageIndex++);
 				
-				const modelName = path.basename(listfile.getByID(modelID));
+				const modelName = getFoliageFileName(modelID);
 				
 				const data = await casc.getFile(modelID);
 				const m2 = new M2Exporter(data, undefined, modelID);
