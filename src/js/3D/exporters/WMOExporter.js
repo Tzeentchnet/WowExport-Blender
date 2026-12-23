@@ -38,6 +38,21 @@ const WMO_OPAQUE_SHADERS = new Set([
 	WMOShaderMapper.WMOPixelShader.MapObjAdditiveMaskedEnvMetal
 ]);
 
+const GROUP_FLAG_UNREACHABLE = 0x80;
+
+const TRIANGLE_FLAG_DETAIL = 0x4;
+const TRIANGLE_FLAG_COLLISION = 0x8;
+const TRIANGLE_FLAG_RENDER = 0x20;
+
+/**
+ * Check if a triangle has collision. Everything visible does unless it is marked as detail, as
+ * well as some triangles which are not visible.
+ * @param {{ flags: number }} info
+ * @returns {boolean}
+ */
+const is_collidable = ({ flags }) => (flags & TRIANGLE_FLAG_COLLISION) !== 0 ||
+	(flags & (TRIANGLE_FLAG_RENDER | TRIANGLE_FLAG_DETAIL)) === TRIANGLE_FLAG_RENDER;
+
 /**
  * Get the glTF material properties for a WMO material.
  * @param {object} material
@@ -269,6 +284,56 @@ class WMOExporter {
 	}
 
 	/**
+	 * Export the collision of groups, if enabled. Nothing is written if they have none.
+	 * @param {OBJWriter|STLWriter} writer
+	 * @param {Array<WMOLoader>} groups
+	 * @param {string} type - Type of the file in the manifest.
+	 * @param {Array} [fileManifest]
+	 */
+	async exportCollision(writer, groups, type, fileManifest) {
+		if (!core.view.config.modelsExportCollision)
+			return;
+
+		const vertices = [];
+		const normals = [];
+
+		for (const group of groups) {
+			// the game has no collision for these, regardless of their triangles.
+			if (!group.materialInfo || (group.flags & GROUP_FLAG_UNREACHABLE) !== 0)
+				continue;
+
+			const ofs = vertices.length / 3;
+			const indices = [];
+
+			for (let i = 0, n = group.materialInfo.length; i < n; i++) {
+				if (is_collidable(group.materialInfo[i])) {
+					for (let j = i * 3; j < i * 3 + 3; j++)
+						indices.push(group.indices[j] + ofs);
+				}
+			}
+
+			if (indices.length === 0)
+				continue;
+
+			for (let i = 0, n = group.vertices.length; i < n; i++) {
+				vertices.push(group.vertices[i]);
+				normals.push(group.normals[i]);
+			}
+
+			writer.addMesh(this.wmo.groupNames[group.nameOfs], indices);
+		}
+
+		if (vertices.length === 0)
+			return;
+
+		writer.setVertArray(vertices);
+		writer.setNormalArray(normals);
+
+		await writer.write(core.view.config.overwriteFiles);
+		fileManifest?.push({ type, fileDataID: this.wmo.fileDataID, file: writer.out });
+	}
+
+	/**
 	 * Export the WMO model as a GLTF file.
 	 * @param {string} out 
 	 * @param {ExportHelper} helper 
@@ -406,6 +471,7 @@ class WMOExporter {
 		// TODO: Add support for exporting doodads inside a GLTF WMO.
 
 		await gltf.write(core.view.config.overwriteFiles, format);
+		await this.exportCollision(new OBJWriter(ExportHelper.replaceExtension(out, '.phys.obj')), groups, 'PHYS_OBJ');
 	}
 
 	/**
@@ -702,6 +768,8 @@ class WMOExporter {
 		await mtl.write(config.overwriteFiles);
 		fileManifest?.push({ type: 'MTL', fileDataID: this.wmo.fileDataID, file: mtl.out });
 
+		await this.exportCollision(new OBJWriter(ExportHelper.replaceExtension(out, '.phys.obj')), groups, 'PHYS_OBJ', fileManifest);
+
 		if (core.view.config.exportWMOMeta || ExportHelper.stagingDirectory !== null) {
 			helper.clearCurrentTask();
 			helper.setCurrentTaskName(wmoName + ', writing meta data');
@@ -910,6 +978,8 @@ class WMOExporter {
 
 		await stl.write(config.overwriteFiles);
 		fileManifest?.push({ type: 'STL', fileDataID: this.wmo.fileDataID, file: stl.out });
+
+		await this.exportCollision(new STLWriter(ExportHelper.replaceExtension(out, '.phys.stl')), groups, 'PHYS_STL', fileManifest);
 	}
 
 	/**
@@ -1053,6 +1123,8 @@ class WMOExporter {
 
 			await obj.write(config.overwriteFiles);
 			fileManifest?.push({ type: 'OBJ', fileDataID: this.wmo.fileDataID, file: obj.out });
+
+			await this.exportCollision(new OBJWriter(ExportHelper.replaceExtension(groupOut, '.phys.obj')), [group], 'PHYS_OBJ', fileManifest);
 		}
 
 		// write shared mtl

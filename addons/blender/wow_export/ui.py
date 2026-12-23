@@ -10,7 +10,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProp
 from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
 
 from . import foliage, rig
-from .importer import Importer, ImportSettings
+from .importer import Importer, ImportSettings, collision_path
 
 
 def last_export_path():
@@ -53,6 +53,11 @@ def _import_files(operator, context, paths, settings):
 
     bpy.ops.object.select_all(action='DESELECT')
 
+    if settings.import_collision:
+        # collision is imported along with its model, if that has also been chosen.
+        with_model = {collision_path(path) for path in paths}
+        paths = [path for path in paths if path not in with_model]
+
     importer = Importer(settings)
     started = time.perf_counter()
     imported = 0
@@ -93,6 +98,7 @@ class ImportOptions:
     terrain_blending: BoolProperty(name='Blend Terrain Layers', description='Blend terrain textures using exported alpha maps', default=True)
     import_animations: BoolProperty(name='Animations', description='Create an Action for every exported animation (glTF/GLB)', default=True)
     import_attachments: BoolProperty(name='Attachment Points', description='Create an empty for every exported attachment point (glTF/GLB)', default=True)
+    import_collision: BoolProperty(name='Collision', description='Import the collision of models if it was exported, as a wireframe which is not rendered', default=True)
     separate_geosets: BoolProperty(name='Separate Geosets', description='Create one object per geoset rather than joining them (glTF/GLB)', default=False)
     geoset_groups: BoolProperty(name='Geoset Vertex Groups', description='Create a vertex group for each geoset', default=False)
     import_wmo: BoolProperty(name='WMOs', description='Import the buildings placed on map tiles', default=True)
@@ -106,7 +112,7 @@ class ImportOptions:
 
 
 _SECTIONS = (
-    ('Model', ('import_animations', 'import_attachments', 'separate_geosets', 'geoset_groups')),
+    ('Model', ('import_animations', 'import_attachments', 'import_collision', 'separate_geosets', 'geoset_groups')),
     ('Materials', ('import_textures', 'pack_textures', 'use_alpha', 'emissive_materials', 'uv_animations')),
     ('Maps and WMOs', (
         'import_wmo', 'import_wmo_sets', 'set_collections', 'import_m2', 'import_gobj', 'import_liquid',

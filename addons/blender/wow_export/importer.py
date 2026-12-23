@@ -39,6 +39,7 @@ class ImportSettings:
     terrain_blending: bool = True
     import_animations: bool = True
     import_attachments: bool = True
+    import_collision: bool = True
     separate_geosets: bool = False
     geoset_groups: bool = False
     import_wmo: bool = True
@@ -70,6 +71,11 @@ class Model:
     used: np.ndarray
     groups: list
     children: list = field(default_factory=list)
+
+
+def collision_path(path):
+    """Where the collision of a model is exported to."""
+    return os.path.splitext(path)[0] + '.phys.obj'
 
 
 class Importer:
@@ -110,7 +116,9 @@ class Importer:
         if model.children:
             collection = self._child_collection(collection, model.name)
 
-        return self._place(model, Matrix.Identity(4), None, collection, self.settings.set_collections)
+        root = self._place(model, Matrix.Identity(4), None, collection, self.settings.set_collections)
+        self._import_collision(path, model.name, root, collection)
+        return root
 
     # -- shared helpers -----------------------------------------------------
 
@@ -172,6 +180,33 @@ class Importer:
             self._place(child.model, child.matrix, obj, target)
 
         return obj
+
+    def _import_collision(self, model_path, name, root, collection):
+        path = collision_path(model_path)
+        if not self.settings.import_collision or not self.files.exists(path):
+            return
+
+        try:
+            source = read_obj(self.files.read(path))
+        except EmptyObjError:
+            return
+        except ValueError as error:
+            self.warn(f'could not read {os.path.basename(path)}: {error}')
+            return
+
+        name = f'{name}_Collision'
+        parts = [(group.triangles, None) for group in source.groups]
+        mesh, used = build_mesh(name, to_z_up(source.positions), None, (), parts)
+        mesh.materials.clear()
+
+        obj = bpy.data.objects.new(name, mesh)
+        obj.parent = root
+        obj.display_type = 'WIRE'
+        obj.hide_render = True
+        collection.objects.link(obj)
+
+        if self.settings.geoset_groups:
+            add_vertex_groups(obj, used, [(group.name, group.triangles) for group in source.groups])
 
     # -- OBJ ----------------------------------------------------------------
 
@@ -570,6 +605,7 @@ class Importer:
 
         if root is not None:
             self.objects.append(root)
+            self._import_collision(path, name, root, collection)
 
         return root
 
