@@ -274,6 +274,16 @@ class OBJWriter {
 			}
 		}
 
+		const get_point = (index) => {
+			const point = String(vertMap.get(index) + 1);
+			const uv = hasUV ? uvMap.get(index) + 1 : '';
+
+			if (normals.length > 0)
+				return point + '/' + uv + '/' + (normalMap.get(index) + 1);
+
+			return hasUV ? point + '/' + uv : point;
+		};
+
 		// Write meshes.
 		for (const mesh of this.meshes) {
 			await writer.writeLine('g ' + mesh.name);
@@ -290,11 +300,7 @@ class OBJWriter {
 				const idxB = triangles[i + 1] + offset;
 				const idxC = triangles[i + 2] + offset;
 
-				const pointA = (vertMap.get(idxA) + 1) + '/' + (hasUV ? uvMap.get(idxA) + 1 : '') + '/' + (normalMap.get(idxA) + 1);
-				const pointB = (vertMap.get(idxB) + 1) + '/' + (hasUV ? uvMap.get(idxB) + 1 : '') + '/' + (normalMap.get(idxB) + 1);
-				const pointC = (vertMap.get(idxC) + 1) + '/' + (hasUV ? uvMap.get(idxC) + 1 : '') + '/' + (normalMap.get(idxC) + 1);
-
-				await writer.writeLine('f ' + pointA + ' ' + pointB + ' ' + pointC);
+				await writer.writeLine('f ' + get_point(idxA) + ' ' + get_point(idxB) + ' ' + get_point(idxC));
 			}
 		}
 

@@ -1030,8 +1030,8 @@ class M2Exporter {
 
 		if (exportCollision) {
 			const phys = new OBJWriter(ExportHelper.replaceExtension(out, '.phys.obj'));
+			// normals are left out, as they are for triangles rather than vertices.
 			phys.setVertArray(this.m2.collisionPositions);
-			phys.setNormalArray(this.m2.collisionNormals);
 			phys.addMesh('Collision', this.m2.collisionIndices);
 
 			await phys.write(config.overwriteFiles);
@@ -1095,8 +1095,8 @@ class M2Exporter {
 
 		if (exportCollision) {
 			const phys = new STLWriter(ExportHelper.replaceExtension(out, '.phys.stl'));
+			// normals are left out, as they are for triangles rather than vertices.
 			phys.setVertArray(this.m2.collisionPositions);
-			phys.setNormalArray(this.m2.collisionNormals);
 			phys.addMesh('Collision', this.m2.collisionIndices);
 
 			await phys.write(config.overwriteFiles);
