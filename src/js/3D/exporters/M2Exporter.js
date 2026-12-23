@@ -21,6 +21,17 @@ const GLTFWriter = require('../writers/GLTFWriter');
 const GeosetMapper = require('../GeosetMapper');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
+const { get_slot_name } = require('../../wow/EquipmentSlots');
+
+/**
+ * Get the name of an equipment model. NPC armor has a display, but no item.
+ * @param {{ slot_id: number, item_id?: number, display_id?: number }} equip
+ * @returns {string}
+ */
+const get_equipment_name = ({ slot_id, item_id, display_id }) => {
+	const slot_name = get_slot_name(slot_id) || `Slot${slot_id}`;
+	return !item_id && display_id ? `${slot_name}_Display${display_id}` : `${slot_name}_Item${item_id}`;
+};
 
 class M2Exporter {
 	/**
@@ -471,7 +482,7 @@ class M2Exporter {
 		if (!skin)
 			return;
 
-		const slot_name = require('../../wow/EquipmentSlots').get_slot_name(slot_id) || `Slot${slot_id}`;
+		const equip_name = get_equipment_name(equip);
 
 		// export equipment textures and build material map
 		const config = core.view.config;
@@ -597,7 +608,7 @@ class M2Exporter {
 
 		// add equipment to GLTF
 		gltf.addEquipmentModel({
-			name: `${slot_name}_Item${item_id}`,
+			name: equip_name,
 			vertices: vertices,
 			normals: normals,
 			uv: uv,
@@ -699,7 +710,7 @@ class M2Exporter {
 		}
 
 		// add equipment meshes
-		const slot_name = require('../../wow/EquipmentSlots').get_slot_name(slot_id) || `Slot${slot_id}`;
+		const equip_name = get_equipment_name(equip);
 		let mesh_idx = 0;
 
 		for (let mI = 0; mI < skin.subMeshes.length; mI++) {
@@ -734,7 +745,7 @@ class M2Exporter {
 				}
 			}
 
-			const meshName = `${slot_name}_Item${item_id}_${mesh_idx++}`;
+			const meshName = `${equip_name}_${mesh_idx++}`;
 			obj.addMesh(meshName, verts, matName);
 		}
 
@@ -762,7 +773,7 @@ class M2Exporter {
 		stl.appendGeometry(vertices, normals);
 
 		// add equipment meshes
-		const slot_name = require('../../wow/EquipmentSlots').get_slot_name(slot_id) || `Slot${slot_id}`;
+		const equip_name = get_equipment_name(equip);
 		let mesh_idx = 0;
 
 		for (let mI = 0; mI < skin.subMeshes.length; mI++) {
@@ -775,7 +786,7 @@ class M2Exporter {
 			for (let vI = 0; vI < mesh.triangleCount; vI++)
 				verts[vI] = skin.indices[skin.triangles[mesh.triangleStart + vI]];
 
-			const meshName = `${slot_name}_Item${item_id}_${mesh_idx++}`;
+			const meshName = `${equip_name}_${mesh_idx++}`;
 			stl.addMesh(meshName, verts);
 		}
 

@@ -1721,6 +1721,8 @@ class M2RendererGL {
 	 * @param {object} displays
 	 */
 	async applyReplaceableTextures(displays) {
+		this.replaceable_textures = displays.textures;
+
 		for (let i = 0; i < this.m2.textureTypes.length; i++) {
 			const textureType = this.m2.textureTypes[i];
 			if (textureType >= 11 && textureType < 14)
