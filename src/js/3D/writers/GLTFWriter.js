@@ -11,6 +11,7 @@ const generics = require('../../generics');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
 const BoneMapper = require('../BoneMapper');
+const AttachmentMapper = require('../AttachmentMapper');
 const AnimMapper = require('../AnimMapper');
 const log = require('../../log');
 
@@ -64,6 +65,35 @@ function vec3_to_mat4x4(v) {
 	];
 }
 
+/**
+ * glTF has no equivalent for most of the game's blend modes and shaders, so they
+ * are attached to meshes as application-specific data (used by the Blender extension).
+ * @param {object} mesh
+ * @returns {object|undefined}
+ */
+function get_mesh_extras(mesh) {
+	return mesh.renderState ? { wow_export: mesh.renderState } : undefined;
+}
+
+/**
+ * Get the scale keyframes of a bone. Animations which do not scale the bone themselves use
+ * its scale from the first animation, which is what sizes attached equipment correctly.
+ * @param {object} bone
+ * @param {number} animation_index
+ * @returns {{ timestamps: number[], values: Array<number[]> }}
+ */
+function get_scale_keyframes(bone, animation_index) {
+	const { timestamps, values } = bone.scale;
+	if (timestamps[animation_index]?.length > 0)
+		return { timestamps: timestamps[animation_index], values: values[animation_index] };
+
+	const fallback = values[0]?.[0];
+	if (fallback === undefined || fallback.every(v => v === 1))
+		return { timestamps: [], values: [] };
+
+	return { timestamps: [0], values: [fallback] };
+}
+
 class GLTFWriter {
 	/**
 	 * Construct a new GLTF writer instance.
@@ -89,6 +119,8 @@ class GLTFWriter {
 
 		// equipment models to append
 		this.equipment_models = [];
+
+		this.attachments = [];
 	}
 
 	/**
@@ -164,13 +196,79 @@ class GLTFWriter {
 	}
 
 	/**
+	 * Set the attachment points for this writer, which are exported as nodes without a mesh.
+	 * @param {Array} attachments - Array of {id, bone, position}, in the space of the model.
+	 */
+	setAttachments(attachments) {
+		this.attachments = attachments;
+	}
+
+	/**
+	 * Get the bones to pose when there are no animations. Points such as the hands are not at
+	 * their position until bones are animated, which are otherwise also what gives equipment its
+	 * size. Bones which affect the model itself are not included, so it remains in its rest pose.
+	 * @returns {Set<number>}
+	 */
+	_get_posed_bones() {
+		const deforming = new Set();
+		for (const { boneIndices, boneWeights } of [this, ...this.equipment_models]) {
+			for (let i = 0; i < (boneWeights?.length ?? 0); i++) {
+				if (boneWeights[i] === 0)
+					continue;
+
+				let index = boneIndices[i];
+				while (this.bones[index] && !deforming.has(index)) {
+					deforming.add(index);
+					index = this.bones[index].parentBone;
+				}
+			}
+		}
+
+		const posed = new Set();
+		for (const attachment of [...this.attachments, ...this.equipment_models.map(e => e.attachment)]) {
+			let index = attachment?.bone ?? -1;
+			while (this.bones[index] && !deforming.has(index)) {
+				posed.add(index);
+				index = this.bones[index].parentBone;
+			}
+		}
+
+		return posed;
+	}
+
+	/**
 	 * Add a mesh to this writer.
 	 * @param {string} name
 	 * @param {Array} triangles
 	 * @param {string} matName
+	 * @param {object} [renderState] Game render state, written as glTF extras.
+	 * @param {object} [surface] Transparency and sidedness, see get_surface().
 	 */
-	addMesh(name, triangles, matName) {
-		this.meshes.push({ name, triangles, matName });
+	addMesh(name, triangles, matName, renderState, surface) {
+		this.meshes.push({ name, triangles, matName, renderState, surface });
+	}
+
+	/**
+	 * Get the glTF material properties closest to how the game blends a surface.
+	 * There are none for additive and multiplicative blending, which are only transparent.
+	 * @param {number} blend_mode - 0 is opaque and 1 is alpha key, for both M2 and WMO.
+	 * @param {boolean} two_sided
+	 * @param {number} alpha_cutoff - Used by alpha key.
+	 * @returns {object}
+	 */
+	static get_surface(blend_mode, two_sided, alpha_cutoff) {
+		const surface = {};
+		if (blend_mode === 1) {
+			surface.alphaMode = 'MASK';
+			surface.alphaCutoff = alpha_cutoff;
+		} else if (blend_mode > 1) {
+			surface.alphaMode = 'BLEND';
+		}
+
+		if (two_sided)
+			surface.doubleSided = true;
+
+		return surface;
 	}
 
 	/**
@@ -184,8 +282,8 @@ class GLTFWriter {
 	 * @param {Float32Array} equip.uv2 - Secondary UV coordinates (optional)
 	 * @param {Uint8Array} equip.boneIndices - Bone indices (remapped to char skeleton)
 	 * @param {Uint8Array} equip.boneWeights - Bone weights
-	 * @param {Array} equip.meshes - Array of {name, triangles, matName}
-	 * @param {number} [equip.attachment_bone] - Bone index for attachment (non-skinned equipment)
+	 * @param {Array} equip.meshes - Array of {name, triangles, matName, renderState, surface}
+	 * @param {object} [equip.attachment] - Bone index and position of the attachment point (non-skinned equipment)
 	 */
 	addEquipmentModel(equip) {
 		this.equipment_models.push(equip);
@@ -297,6 +395,7 @@ class GLTFWriter {
 
 		const nodes = root.nodes;
 		const bones = this.bones;
+		const bone_lookup_map = new Map();
 
 		let idx_inv_bind = -1;
 		let idx_bone_joints = -1
@@ -346,9 +445,12 @@ class GLTFWriter {
 				children: []
 			});
 
-			const bone_lookup_map = new Map();
-
 			const animation_buffer_lookup_map = new Map();
+
+			// Animations without any keyframes (such as aliases) are left empty.
+			const has_keyframes = this.animations.map((_, i) => bones.some(bone =>
+				[bone.translation, bone.rotation, bone.scale].some(track => track.timestamps[i]?.length > 0)
+			));
 
 			if (core.view.config.modelsExportAnimations) {
 				for (var animationIndex = 0; animationIndex < this.animations.length; animationIndex++) {
@@ -369,24 +471,14 @@ class GLTFWriter {
 							}
 						}
 
-						for (let i = 0; i < bone.scale.timestamps.length; i++) {
-							if (i == animationIndex && bone.scale.interpolation < 2) {
-								requiredBufferSize += bone.scale.timestamps[i].length * 4;
-								break;
-							}
-						}
+						// Scale timestamps, with a Vector3 value for each.
+						if (has_keyframes[animationIndex] && bone.scale.interpolation < 2)
+							requiredBufferSize += get_scale_keyframes(bone, animationIndex).timestamps.length * (4 + 3 * 4);
 
 						// Vector3 values
 						for (let i = 0; i < bone.translation.values.length; i++) {
 							if (i == animationIndex && bone.translation.interpolation < 2) {
 								requiredBufferSize += bone.translation.values[i].length * 3 * 4;
-								break;
-							}
-						}
-
-						for (let i = 0; i < bone.scale.values.length; i++) {
-							if (i == animationIndex && bone.scale.interpolation < 2) {
-								requiredBufferSize += bone.scale.values[i].length * 3 * 4;
 								break;
 							}
 						}
@@ -431,6 +523,9 @@ class GLTFWriter {
 				}
 			}
 			
+			const posed_bones = core.view.config.modelsExportAnimations ? new Set() : this._get_posed_bones();
+			const stand_index = Math.max(this.animations.findIndex(e => e.id === 0 && e.variationIndex === 0), 0);
+
 			// Add bone nodes.
 			for (let bi = 0; bi < bones.length; bi++) {
 				const nodeIndex = nodes.length;
@@ -462,6 +557,27 @@ class GLTFWriter {
 				{ name: bone_name, translation: bone.pivot.map((v, i) => v - parent_pos[i])};
 				
 				bone_lookup_map.set(bi, node);
+
+				// Without a prefix node, the bone itself carries the pivot offset. Animated
+				// translations replace that of the node, so they need to include it.
+				const joint_index = core.view.config.modelsExportWithBonePrefix ? nodeIndex + 1 : nodeIndex;
+				const rest_translation = node.translation ?? [0, 0, 0];
+
+				if (posed_bones.has(bi)) {
+					const translation = bone.translation.values[stand_index]?.[0];
+					if (translation)
+						node.translation = rest_translation.map((v, i) => v + translation[i]);
+
+					const rotation = bone.rotation.values[stand_index]?.[0];
+					if (rotation) {
+						const length = Math.hypot(...rotation);
+						node.rotation = Array.from(rotation, v => v / length);
+					}
+
+					const scale = get_scale_keyframes(bone, stand_index).values[0];
+					if (scale)
+						node.scale = Array.from(scale);
+				}
 
 				if (core.view.config.modelsExportWithBonePrefix){
 					nodes.push(prefix_node);
@@ -522,7 +638,7 @@ class GLTFWriter {
 									norm_ts = anim_duration;
 							}
 							const time = norm_ts / 1000;
-							paired.push({ time, value: bone.translation.values[i][j] });
+							paired.push({ time, value: bone.translation.values[i][j].map((v, axis) => v + rest_translation[axis]) });
 						}
 
 						// sort by time to ensure strictly increasing timestamps (required by gltf 2.0 spec)
@@ -621,7 +737,7 @@ class GLTFWriter {
 							{	
 								"sampler": root.animations[i].samplers.length - 1, 
 								"target": {
-									"node": nodeIndex + 1,
+									"node": joint_index,
 									"path": "translation"
 								}
 							}
@@ -758,7 +874,7 @@ class GLTFWriter {
 							{	
 								"sampler": root.animations[i].samplers.length - 1, 
 								"target": {
-									"node": nodeIndex + 1,
+									"node": joint_index,
 									"path": "rotation"
 								}
 							}
@@ -770,8 +886,12 @@ class GLTFWriter {
 
 				if (bone.scale.interpolation < 2) {
 					// SCALING
-					for (let i = 0; i < bone.scale.timestamps.length; i++) {
-						if (bone.scale.timestamps[i].length == 0)
+					for (let i = 0; i < this.animations.length; i++) {
+						if (!has_keyframes[i])
+							continue;
+
+						const { timestamps, values } = get_scale_keyframes(bone, i);
+						if (timestamps.length == 0)
 							continue;
 
 						const animName = this.animations[i].id + "-" + this.animations[i].variationIndex;
@@ -780,8 +900,8 @@ class GLTFWriter {
 						// pair timestamps with values and sort to maintain gltf 2.0 spec compliance
 						const anim_duration = this.animations[i].duration;
 						const paired = [];
-						for (let j = 0; j < bone.scale.timestamps[i].length; j++) {
-							const raw_ts = bone.scale.timestamps[i][j];
+						for (let j = 0; j < timestamps.length; j++) {
+							const raw_ts = timestamps[j];
 							let norm_ts = raw_ts;
 							if (anim_duration > 0) {
 								norm_ts = raw_ts % anim_duration;
@@ -790,7 +910,7 @@ class GLTFWriter {
 									norm_ts = anim_duration;
 							}
 							const time = norm_ts / 1000;
-							paired.push({ time, value: bone.scale.values[i][j] });
+							paired.push({ time, value: values[j] });
 						}
 
 						// sort by time to ensure strictly increasing timestamps (required by gltf 2.0 spec)
@@ -882,13 +1002,13 @@ class GLTFWriter {
 
 						root.animations[i].samplers[root.animations[i].samplers.length - 1].output = root.accessors.length - 1;
 
-						root.accessors[root.accessors.length - 1].count = bone.scale.values[i].length;
+						root.accessors[root.accessors.length - 1].count = paired.length;
 
 						root.animations[i].channels.push(
 							{	
 								"sampler": root.animations[i].samplers.length - 1, 
 								"target": {
-									"node": nodeIndex + 1,
+									"node": joint_index,
 									"path": "scale"
 								}
 							}
@@ -897,6 +1017,20 @@ class GLTFWriter {
 				} else { 
 					log.write("Bone " + bi + " has unsupported interpolation type for scale, skipping.");
 				}
+			}
+
+			for (const { id, bone, position } of this.attachments) {
+				const bone_node = bone_lookup_map.get(bone);
+				if (bone_node === undefined)
+					continue;
+
+				bone_node.children ??= [];
+				bone_node.children.push(nodes.length);
+				nodes.push({
+					name: AttachmentMapper.get_attachment_name(id),
+					translation: position.map((v, i) => v - bones[bone].pivot[i]),
+					extras: { wow_export: { attachment: id } }
+				});
 			}
 		}
 
@@ -916,10 +1050,11 @@ class GLTFWriter {
 
 			if (format === 'glb' && this.texture_buffers.has(fileDataID)) {
 				// glb mode with embedded textures: use bufferView reference
-				texture_buffer_views.push({ fileDataID, buffer: this.texture_buffers.get(fileDataID) });
+				const buffer = this.texture_buffers.get(fileDataID);
+				texture_buffer_views.push({ fileDataID, buffer });
 				root.images.push({
 					bufferView: -1,
-					mimeType: 'image/png'
+					mimeType: buffer.raw.toString('latin1', 0, 4) === 'DDS ' ? 'image/vnd-ms.dds' : 'image/png'
 				});
 			} else {
 				// gltf mode or no buffer: use uri reference
@@ -944,6 +1079,35 @@ class GLTFWriter {
 
 			materialMap.set(texFile.matName, materialIndex);
 		}
+
+		// Meshes can use the same texture in different ways, each of which needs its own material.
+		const surface_materials = new Map();
+		const get_material = (mesh) => {
+			const base_index = materialMap.get(mesh.matName);
+			if (base_index === undefined)
+				return root.materials ? 0 : undefined;
+
+			if (!surface_materials.has(base_index))
+				surface_materials.set(base_index, new Map());
+
+			const surface = mesh.surface ?? {};
+			const key = JSON.stringify(surface);
+			const existing = surface_materials.get(base_index);
+
+			if (!existing.has(key)) {
+				const { name, emissiveFactor, pbrMetallicRoughness } = root.materials[base_index];
+				if (existing.size === 0) {
+					Object.assign(root.materials[base_index], surface);
+					existing.set(key, base_index);
+				} else {
+					const suffix = (surface.alphaMode ?? 'OPAQUE').toLowerCase() + (surface.doubleSided ? '_twosided' : '');
+					existing.set(key, root.materials.length);
+					root.materials.push({ name: name + '_' + suffix, emissiveFactor, pbrMetallicRoughness, ...surface });
+				}
+			}
+
+			return existing.get(key);
+		};
 
 		const mesh_component_meta = Array(this.meshes.length);
 		for (let i = 0, n = this.meshes.length; i < n; i++) {
@@ -1107,9 +1271,10 @@ class GLTFWriter {
 						attributes: primitive_attributes,
 						indices: accessorIndex,
 						mode: GLTF_TRIANGLES,
-						material: materialMap.get(mesh.matName) ?? 0
+						material: get_material(mesh)
 					}
-				]
+				],
+				extras: get_mesh_extras(mesh)
 			});
 
 			const node = { name: `${this.name}_${mesh.name}`, mesh: meshIndex };
@@ -1393,8 +1558,9 @@ class GLTFWriter {
 						attributes: eq_prim_attribs,
 						indices: accessorIndex,
 						mode: GLTF_TRIANGLES,
-						material: materialMap.get(mesh.matName) ?? 0
-					}]
+						material: get_material(mesh)
+					}],
+					extras: get_mesh_extras(mesh)
 				});
 
 				const node = { name: `${equip.name}_${mesh.name}`, mesh: meshIndex };
@@ -1402,10 +1568,19 @@ class GLTFWriter {
 				// apply skin or parent to attachment bone
 				if (eq_has_skin)
 					node.skin = 0;
-				else if (equip.attachment_bone !== undefined && equip.attachment_bone >= 0)
-					node.parent_bone = equip.attachment_bone;
 
-				add_scene_node(node);
+				const attachment_node = eq_has_skin ? undefined : bone_lookup_map.get(equip.attachment?.bone);
+				if (attachment_node !== undefined) {
+					const pivot = bones[equip.attachment.bone].pivot;
+					node.translation = equip.attachment.position.map((v, i) => v - pivot[i]);
+
+					attachment_node.children ??= [];
+					attachment_node.children.push(nodes.length);
+					nodes.push(node);
+				} else {
+					add_scene_node(node);
+				}
+
 				bins.push(buffer);
 			}
 		}

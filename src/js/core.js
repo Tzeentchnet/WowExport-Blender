@@ -249,6 +249,7 @@ const makeNewView = () => {
 		chrCustChoiceSelection: [], // Selected character customization choice.
 		chrCustActiveChoices: [], // Active character customization choices.
 		chrCustGeosets: [], // Character customization model geoset control.
+		chrCustGeosetFilter: '', // Text to filter the character geoset control by.
 		chrCustTab: 'models', // Active tab for character customization.
 		chrCustRightTab: 'geosets', // Active right tab for character customization.
 		chrModelLoading: false,
@@ -304,6 +305,7 @@ const makeNewView = () => {
 		],
 		menuButtonMapExport: [
 			{ label: 'Export OBJ', value: 'OBJ' },
+			{ label: 'Export Blend', value: 'BLEND' },
 			{ label: 'Export PNG', value: 'PNG' },
 			{ label: 'Export Minimap Tiles', value: 'MINIMAP' },
 			{ label: 'Export Raw', value: 'RAW' },
@@ -338,6 +340,7 @@ const makeNewView = () => {
 			{ label: 'Export STL', value: 'STL' },
 			{ label: 'Export glTF', value: 'GLTF' },
 			{ label: 'Export GLB', value: 'GLB' },
+			{ label: 'Export Blend', value: 'BLEND' },
 			{ label: 'Export M2 / WMO (Raw)', value: 'RAW' },
 			{ label: 'Export PNG (3D Preview)', value: 'PNG' },
 			{ label: 'Copy to Clipboard (3D Preview)', value: 'CLIPBOARD' },
@@ -354,6 +357,7 @@ const makeNewView = () => {
 			{ label: 'Export STL', value: 'STL' },
 			{ label: 'Export glTF', value: 'GLTF' },
 			{ label: 'Export GLB', value: 'GLB' },
+			{ label: 'Export Blend', value: 'BLEND' },
 			{ label: 'Export M2 / WMO (Raw)', value: 'RAW' },
 			{ label: 'Export PNG (3D Preview)', value: 'PNG' },
 			{ label: 'Copy to Clipboard (3D Preview)', value: 'CLIPBOARD' },
@@ -363,6 +367,7 @@ const makeNewView = () => {
 			{ label: 'Export STL', value: 'STL' },
 			{ label: 'Export glTF', value: 'GLTF' },
 			{ label: 'Export GLB', value: 'GLB' },
+			{ label: 'Export Blend', value: 'BLEND' },
 			{ label: 'Export M2 / WMO (Raw)', value: 'RAW' },
 			{ label: 'Export PNG (3D Preview)', value: 'PNG' },
 			{ label: 'Copy to Clipboard (3D Preview)', value: 'CLIPBOARD' },
@@ -370,6 +375,7 @@ const makeNewView = () => {
 		menuButtonCharacterExport: [
 			{ label: 'Export glTF', value: 'GLTF' },
 			{ label: 'Export GLB', value: 'GLB' },
+			{ label: 'Export Blend', value: 'BLEND' },
 			{ label: 'Export OBJ (Posed)', value: 'OBJ' },
 			{ label: 'Export STL (Posed)', value: 'STL' },
 			{ label: 'Export PNG (3D Preview)', value: 'PNG' },

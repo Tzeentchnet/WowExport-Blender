@@ -22,8 +22,69 @@ const M2Exporter = require('./M2Exporter');
 const M3Exporter = require('./M3Exporter');
 const constants = require('../../constants');
 const WMOShaderMapper = require('../WMOShaderMapper');
+const { get_wmo_liquid_type, get_liquid_category } = require('../../wow/LiquidTypes');
 
 const doodadCache = new Set();
+
+// Same as in wmo.fragment.shader.
+const WMO_ALPHA_CUTOFF = 0.904;
+
+// Pixel shaders which are opaque regardless of the blend mode, also in wmo.fragment.shader.
+const WMO_OPAQUE_SHADERS = new Set([
+	WMOShaderMapper.WMOPixelShader.MapObjEnv,
+	WMOShaderMapper.WMOPixelShader.MapObjOpaque,
+	WMOShaderMapper.WMOPixelShader.MapObjEnvMetal,
+	WMOShaderMapper.WMOPixelShader.MapObjTwoLayerDiffuseOpaque,
+	WMOShaderMapper.WMOPixelShader.MapObjAdditiveMaskedEnvMetal
+]);
+
+const GROUP_FLAG_UNREACHABLE = 0x80;
+
+const TRIANGLE_FLAG_DETAIL = 0x4;
+const TRIANGLE_FLAG_COLLISION = 0x8;
+const TRIANGLE_FLAG_RENDER = 0x20;
+
+/**
+ * Check if a triangle has collision. Everything visible does unless it is marked as detail, as
+ * well as some triangles which are not visible.
+ * @param {{ flags: number }} info
+ * @returns {boolean}
+ */
+const is_collidable = ({ flags }) => (flags & TRIANGLE_FLAG_COLLISION) !== 0 ||
+	(flags & (TRIANGLE_FLAG_RENDER | TRIANGLE_FLAG_DETAIL)) === TRIANGLE_FLAG_RENDER;
+
+/**
+ * Get the glTF material properties for a WMO material.
+ * @param {object} material
+ * @returns {object|undefined}
+ */
+const get_gltf_surface = (material) => {
+	if (!material)
+		return undefined;
+
+	const is_opaque = WMO_OPAQUE_SHADERS.has(WMOShaderMapper.WMOShaderMap[material.shader]?.PixelShader);
+	return GLTFWriter.get_surface(is_opaque ? 0 : material.blendMode, (material.flags & 0x4) !== 0, WMO_ALPHA_CUTOFF);
+};
+
+/**
+ * Get the liquid of a WMO group for inclusion in metadata.
+ * @param {WMOLoader} wmo
+ * @param {WMOLoader} group
+ * @returns {Promise<object|undefined>}
+ */
+const get_liquid_meta = async (wmo, group) => {
+	if (!group.liquid)
+		return undefined;
+
+	const type_id = get_wmo_liquid_type(wmo.flags, group);
+	return { ...group.liquid, typeID: type_id, category: await get_liquid_category(type_id) };
+};
+
+// Textures already fetched, decoded and written during the current export.
+// A large WMO (or a map of many WMOs) references the same textures repeatedly;
+// without this each reference re-fetches and re-decodes the BLP. Cleared by
+// clearCache() at the start of an export, alongside doodadCache.
+const textureExportCache = new Set();
 
 class WMOExporter {
 	/**
@@ -165,17 +226,30 @@ class WMOExporter {
 
 					const file_existed = await generics.fileExists(texPath);
 
+					// A texture referenced by many materials (or shared across the
+					// WMOs of a map) otherwise gets fetched and decoded once per
+					// reference. Decoding it once per export is enough - a large
+					// raid can reference the same handful of textures thousands of
+					// times, and the fetch+BLP decode dominates the export time.
+					// Keyed on the destination too: with shared textures disabled
+					// the same fileDataID legitimately lands in several folders,
+					// and skipping those writes would leave dangling MTL entries.
+					const texture_cache_key = fileDataID + '>' + texPath;
+					const already_written = textureExportCache.has(texture_cache_key);
+
 					if (glbMode && !raw) {
 						// glb mode: convert to PNG buffer without writing
-						const data = await casc.getFile(fileDataID);
-						const blp = new BLPFile(data);
-						const png_buffer = blp.toPNG(useAlpha ? 0b1111 : 0b0111);
-						texture_buffers.set(fileDataID, png_buffer);
-						log.write('Buffering WMO texture %d for GLB embedding', fileDataID);
+						if (!texture_buffers.has(fileDataID)) {
+							const data = await casc.getFile(fileDataID);
+							const blp = new BLPFile(data);
+							const png_buffer = blp.toModelTexture(useAlpha ? 0b1111 : 0b0111);
+							texture_buffers.set(fileDataID, png_buffer);
+							log.write('Buffering WMO texture %d for GLB embedding', fileDataID);
 
-						if (!file_existed)
-							files_to_cleanup.push(texPath);
-					} else if (config.overwriteFiles || !file_existed) {
+							if (!file_existed)
+								files_to_cleanup.push(texPath);
+						}
+					} else if (!already_written && (config.overwriteFiles || !file_existed)) {
 						const data = await casc.getFile(fileDataID);
 
 						log.write('Exporting WMO texture %d -> %s', fileDataID, texPath);
@@ -183,10 +257,11 @@ class WMOExporter {
 							await data.writeToFile(texPath);
 						} else {
 							const blp = new BLPFile(data);
-							await blp.saveToPNG(texPath, useAlpha ? 0b1111 : 0b0111);
+							await blp.toModelTexture(useAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
 						}
+						textureExportCache.add(texture_cache_key);
 					} else {
-						log.write('Skipping WMO texture export %s (file exists, overwrite disabled)', texPath);
+						log.write('Skipping WMO texture export %s (already exported this run or exists)', texPath);
 					}
 
 					if (usePosix)
@@ -206,6 +281,56 @@ class WMOExporter {
 		}
 
 		return { textureMap, materialMap, texture_buffers, files_to_cleanup };
+	}
+
+	/**
+	 * Export the collision of groups, if enabled. Nothing is written if they have none.
+	 * @param {OBJWriter|STLWriter} writer
+	 * @param {Array<WMOLoader>} groups
+	 * @param {string} type - Type of the file in the manifest.
+	 * @param {Array} [fileManifest]
+	 */
+	async exportCollision(writer, groups, type, fileManifest) {
+		if (!core.view.config.modelsExportCollision)
+			return;
+
+		const vertices = [];
+		const normals = [];
+
+		for (const group of groups) {
+			// the game has no collision for these, regardless of their triangles.
+			if (!group.materialInfo || (group.flags & GROUP_FLAG_UNREACHABLE) !== 0)
+				continue;
+
+			const ofs = vertices.length / 3;
+			const indices = [];
+
+			for (let i = 0, n = group.materialInfo.length; i < n; i++) {
+				if (is_collidable(group.materialInfo[i])) {
+					for (let j = i * 3; j < i * 3 + 3; j++)
+						indices.push(group.indices[j] + ofs);
+				}
+			}
+
+			if (indices.length === 0)
+				continue;
+
+			for (let i = 0, n = group.vertices.length; i < n; i++) {
+				vertices.push(group.vertices[i]);
+				normals.push(group.normals[i]);
+			}
+
+			writer.addMesh(this.wmo.groupNames[group.nameOfs], indices);
+		}
+
+		if (vertices.length === 0)
+			return;
+
+		writer.setVertArray(vertices);
+		writer.setNormalArray(normals);
+
+		await writer.write(core.view.config.overwriteFiles);
+		fileManifest?.push({ type, fileDataID: this.wmo.fileDataID, file: writer.out });
 	}
 
 	/**
@@ -331,7 +456,7 @@ class WMOExporter {
 					indices[i] = group.indices[batch.firstFace + i] + indOfs;
 
 				const matID = ((batch.flags & 2) === 2) ? batch.possibleBox2[2] : batch.materialID;
-				gltf.addMesh(groupName + bI, indices, texMaps.materialMap.get(matID));
+				gltf.addMesh(groupName + bI, indices, texMaps.materialMap.get(matID), undefined, get_gltf_surface(this.wmo.materials[matID]));
 			}
 
 			indOfs += indCount;
@@ -346,6 +471,7 @@ class WMOExporter {
 		// TODO: Add support for exporting doodads inside a GLTF WMO.
 
 		await gltf.write(core.view.config.overwriteFiles, format);
+		await this.exportCollision(new OBJWriter(ExportHelper.replaceExtension(out, '.phys.obj')), groups, 'PHYS_OBJ');
 	}
 
 	/**
@@ -440,7 +566,7 @@ class WMOExporter {
 		}
 
 		// Restrict to first UV layer if additional UV layers are not enabled.
-		if (!core.view.config.modelsExportUV2)
+		if (!core.view.config.modelsExportUV2 && ExportHelper.stagingDirectory === null)
 			maxLayerCount = Math.min(maxLayerCount, 1);
 
 		const vertsArray = new Array(nInd * 3);
@@ -642,7 +768,9 @@ class WMOExporter {
 		await mtl.write(config.overwriteFiles);
 		fileManifest?.push({ type: 'MTL', fileDataID: this.wmo.fileDataID, file: mtl.out });
 
-		if (core.view.config.exportWMOMeta) {
+		await this.exportCollision(new OBJWriter(ExportHelper.replaceExtension(out, '.phys.obj')), groups, 'PHYS_OBJ', fileManifest);
+
+		if (core.view.config.exportWMOMeta || ExportHelper.stagingDirectory !== null) {
 			helper.clearCurrentTask();
 			helper.setCurrentTaskName(wmoName + ', writing meta data');
 
@@ -694,7 +822,7 @@ class WMOExporter {
 					renderBatches: group.renderBatches,
 					vertexColours: group.vertexColours,
 					colors2: group.colors2,
-					liquid: group.liquid
+					liquid: await get_liquid_meta(wmo, group)
 				};
 			}
 
@@ -850,6 +978,8 @@ class WMOExporter {
 
 		await stl.write(config.overwriteFiles);
 		fileManifest?.push({ type: 'STL', fileDataID: this.wmo.fileDataID, file: stl.out });
+
+		await this.exportCollision(new STLWriter(ExportHelper.replaceExtension(out, '.phys.stl')), groups, 'PHYS_STL', fileManifest);
 	}
 
 	/**
@@ -993,6 +1123,8 @@ class WMOExporter {
 
 			await obj.write(config.overwriteFiles);
 			fileManifest?.push({ type: 'OBJ', fileDataID: this.wmo.fileDataID, file: obj.out });
+
+			await this.exportCollision(new OBJWriter(ExportHelper.replaceExtension(groupOut, '.phys.obj')), [group], 'PHYS_OBJ', fileManifest);
 		}
 
 		// write shared mtl
@@ -1157,7 +1289,7 @@ class WMOExporter {
 					renderBatches: group.renderBatches,
 					vertexColours: group.vertexColours,
 					colors2: group.colors2,
-					liquid: group.liquid
+					liquid: await get_liquid_meta(wmo, group)
 				};
 			}
 
@@ -1364,10 +1496,12 @@ class WMOExporter {
 	}
 
 	/**
-	 * Clear the WMO exporting cache.
+	 * Clear the WMO exporting cache. This needs to be called before every export: files
+	 * in the cache are not written again, but those of an earlier export may be gone.
 	 */
 	static clearCache() {
 		doodadCache.clear();
+		textureExportCache.clear();
 	}
 }
 

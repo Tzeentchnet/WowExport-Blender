@@ -1,0 +1,713 @@
+# SPDX-FileCopyrightText: 2026 Tzeentchnet
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Contains code based on wow.export by Kruithne and Marlamin (MIT License), see NOTICE.txt.
+"""Shader node materials for M2, WMO, terrain and liquid surfaces.
+
+The combiners mirror src/shaders/m2.fragment.shader and wmo.fragment.shader so
+that materials match what the wow.export model viewer shows.
+"""
+
+from math import atan2, tau
+from dataclasses import dataclass, field
+from enum import IntEnum
+
+import bpy
+
+from . import compat
+from .nodes import NodeBuilder
+
+
+class Blend(IntEnum):
+    OPAQUE = 0
+    ALPHA_KEY = 1
+    ALPHA = 2
+    ADD = 3
+    MOD = 4
+    MOD2X = 5
+    NO_ALPHA_ADD = 10
+    BLEND_ADD = 13
+
+
+# M2 files number their blend modes differently to WMOs.
+M2_BLEND = (Blend.OPAQUE, Blend.ALPHA_KEY, Blend.ALPHA, Blend.NO_ALPHA_ADD, Blend.ADD, Blend.MOD, Blend.MOD2X, Blend.BLEND_ADD)
+
+M2_FLAG_UNLIT = 0x1
+M2_FLAG_TWO_SIDED = 0x4
+
+# (pixel shader, vertex shader), matches SHADER_ARRAY in src/js/3D/ShaderMapper.js
+_M2_SHADERS = (
+    ('Opaque_Mod2xNA_Alpha', 'T1_Env'),
+    ('Opaque_AddAlpha', 'T1_Env'),
+    ('Opaque_AddAlpha_Alpha', 'T1_Env'),
+    ('Opaque_Mod2xNA_Alpha_Add', 'T1_Env_T1'),
+    ('Mod_AddAlpha', 'T1_Env'),
+    ('Opaque_AddAlpha', 'T1_T1'),
+    ('Mod_AddAlpha', 'T1_T1'),
+    ('Mod_AddAlpha_Alpha', 'T1_Env'),
+    ('Opaque_Alpha_Alpha', 'T1_Env'),
+    ('Opaque_Mod2xNA_Alpha_3s', 'T1_Env_T1'),
+    ('Opaque_AddAlpha', 'T1_T1'),  # Wgt
+    ('Mod_Add_Alpha', 'T1_Env'),
+    ('Opaque_ModNA_Alpha', 'T1_Env'),
+    ('Mod_AddAlpha', 'T1_Env'),  # Wgt
+    ('Mod_AddAlpha', 'T1_T1'),  # Wgt
+    ('Opaque_AddAlpha', 'T1_T2'),  # Wgt
+    ('Opaque_Mod_Add_Wgt', 'T1_Env'),
+    ('Opaque_Mod2xNA_Alpha_UnshAlpha', 'T1_Env_T1'),
+    ('Mod', 'T1'),  # Dual_Crossfade, driven by animated weights
+    ('Mod', 'EdgeFade_T1'),  # Depth
+    ('Opaque_Mod2xNA_Alpha_Alpha', 'T1_T1_T1'),
+    ('Mod_Mod', 'EdgeFade_T1_T2'),
+    ('Mod', 'T1_T2'),  # Masked_Dual_Crossfade, driven by animated weights
+    ('Opaque_Alpha', 'T1_T1'),
+    ('Opaque_Mod2xNA_Alpha_UnshAlpha', 'T1_Env_T2'),
+    ('Mod', 'EdgeFade_Env'),  # Depth
+    ('Guild', 'T1_T2_T1'),
+    ('Guild_NoBorder', 'T1_T2'),
+    ('Guild_Opaque', 'T1_T2_T1'),
+    ('Mod', 'T1_T1'),  # Illum
+    ('Mod_Mod_Mod_Const', 'T1_T2_T3'),
+    ('Mod_Mod_Mod_Const', 'T1_T2_T3'),
+    ('Opaque', 'T1'),
+    ('Mod_Mod2x', 'EdgeFade_T1_T2'),
+    ('Mod', 'EdgeFade_T1'),
+    ('Mod_Mod', 'EdgeFade_T1_T2'),  # Depth
+)
+
+
+def m2_shader_names(shader_id, texture_count):
+    """Port of getPixelShader/getVertexShader in src/js/3D/ShaderMapper.js."""
+    if shader_id & 0x8000:
+        index = shader_id & 0x7FFF
+        return _M2_SHADERS[index] if index < len(_M2_SHADERS) else ('Mod', 'T1')
+
+    if texture_count <= 1:
+        pixel = 'Mod' if shader_id & 0x70 else 'Opaque'
+        vertex = 'Env' if shader_id & 0x80 else 'T2' if shader_id & 0x4000 else 'T1'
+        return pixel, vertex
+
+    if shader_id & 0x70:
+        pixel = {3: 'Mod_Add', 4: 'Mod_Mod2x', 6: 'Mod_Mod2xNA', 7: 'Mod_AddNA'}.get(shader_id & 7, 'Mod_Mod')
+    else:
+        pixel = {
+            0: 'Opaque_Opaque', 3: 'Opaque_AddAlpha', 4: 'Opaque_Mod2x', 6: 'Opaque_Mod2xNA', 7: 'Opaque_AddAlpha',
+        }.get(shader_id & 7, 'Opaque_Mod')
+
+    if shader_id & 0x80:
+        vertex = 'Env_Env' if shader_id & 0x8 else 'Env_T1'
+    elif shader_id & 0x8:
+        vertex = 'T1_Env'
+    else:
+        vertex = 'T1_T2' if shader_id & 0x4000 else 'T1_T1'
+
+    return pixel, vertex
+
+
+@dataclass
+class M2Surface:
+    """A texture unit resolved to actual images and render state."""
+    textures: list  # bpy images, None where a texture is missing
+    blend: int = 0
+    flags: int = 0
+    shader: int = 0
+    texture_count: int = 1
+    transforms: list = field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# surface output
+
+
+def _new_material(name):
+    material = bpy.data.materials.new(name)
+    return material, NodeBuilder(material.node_tree)
+
+
+def _principled(b, color, alpha=None, emission=None):
+    node = b.new('ShaderNodeBsdfPrincipled')
+    node.inputs['Specular IOR Level'].default_value = 0.0
+    b.set(node.inputs['Base Color'], color)
+    b.set(node.inputs['Alpha'], alpha)
+    if emission is not None:
+        b.set(node.inputs['Emission Color'], emission)
+        node.inputs['Emission Strength'].default_value = 1.0
+
+    return node.outputs[0]
+
+
+def _emission(b, color, strength=1.0):
+    node = b.new('ShaderNodeEmission')
+    b.set(node.inputs['Color'], color)
+    b.set(node.inputs['Strength'], strength)
+    return node.outputs[0]
+
+
+def _transparent(b, color=(1.0, 1.0, 1.0)):
+    node = b.new('ShaderNodeBsdfTransparent')
+    b.set(node.inputs['Color'], color)
+    return node.outputs[0]
+
+
+def _shader_pair(b, kind, first, second, factor=None):
+    node = b.new(kind)
+    if factor is not None:
+        b.set(node.inputs[0], factor)
+        first_input = 1
+    else:
+        first_input = 0
+
+    b.set(node.inputs[first_input], first)
+    b.set(node.inputs[first_input + 1], second)
+    return node.outputs[0]
+
+
+def _finish(material, b, color, alpha, extra, blend, settings, unlit=False, key_threshold=0.5):
+    """Attach the output for a blend mode.
+
+    alpha may be None for shaders which do not output any, extra is light added on
+    top of the lit colour (environment maps and glows).
+    """
+    if not settings.use_alpha:
+        blend, alpha = Blend.OPAQUE, None
+
+    if blend == Blend.OPAQUE:
+        alpha = None
+    elif blend == Blend.ALPHA_KEY and alpha is not None:
+        alpha = b.math('GREATER_THAN', alpha, key_threshold)
+
+    additive = blend in {Blend.ADD, Blend.NO_ALPHA_ADD, Blend.BLEND_ADD}
+
+    if settings.emissive_materials and additive:
+        strength = 1.0 if blend == Blend.NO_ALPHA_ADD or alpha is None else alpha
+        behind = (1.0, 1.0, 1.0)
+        if blend == Blend.BLEND_ADD:
+            # source is premultiplied: result = source + destination * (1 - alpha)
+            strength = 1.0
+            if alpha is not None:
+                behind = b.scale((1.0, 1.0, 1.0), b.invert(alpha))
+
+        shader = _shader_pair(b, 'ShaderNodeAddShader', _transparent(b, behind), _emission(b, color, strength))
+    elif settings.emissive_materials and blend in {Blend.MOD, Blend.MOD2X}:
+        # these multiply whatever is behind them.
+        tint = b.scale(color, 2.0) if blend == Blend.MOD2X else color
+        shader = _transparent(b, tint)
+    elif settings.emissive_materials and unlit:
+        shader = _emission(b, color)
+        if extra is not None:
+            shader = _shader_pair(b, 'ShaderNodeAddShader', shader, _emission(b, extra))
+        if alpha is not None:
+            shader = _shader_pair(b, 'ShaderNodeMixShader', _transparent(b), shader, alpha)
+    else:
+        shader = _principled(b, color, alpha, extra)
+
+    output = b.new('ShaderNodeOutputMaterial')
+    b.set(output.inputs['Surface'], shader)
+
+    material.surface_render_method = 'BLENDED' if blend not in {Blend.OPAQUE, Blend.ALPHA_KEY} else 'DITHERED'
+    b.layout()
+    return material
+
+
+# ---------------------------------------------------------------------------
+# texture sampling
+
+
+def _sample(b, image, vector=None, extension='REPEAT', interpolation='Linear'):
+    node = b.new('ShaderNodeTexImage', image=image, extension=extension, interpolation=interpolation)
+    b.set(node.inputs['Vector'], vector)
+    return node.outputs['Color'], node.outputs['Alpha']
+
+
+def _environment_uv(b):
+    """Sphere map coordinates, equivalent to calc_env_coord() in m2.vertex.shader."""
+    normal = b.new('ShaderNodeNewGeometry').outputs['Normal']
+    transform = b.new('ShaderNodeVectorTransform', vector_type='NORMAL', convert_from='WORLD', convert_to='CAMERA')
+    b.set(transform.inputs[0], normal)
+    return b.vector('ADD', b.scale(transform.outputs[0], 0.5), (0.5, 0.5, 0.0))
+
+
+def _edge_fade(b):
+    geometry = b.new('ShaderNodeNewGeometry')
+    facing = b.vector('DOT_PRODUCT', geometry.outputs['Normal'], geometry.outputs['Incoming'])
+    return b.mul(facing, facing)
+
+
+def _track_keys(track):
+    """First populated timeline of an M2Track: (times in ms, values)."""
+    if track:
+        for times, values in zip(track.get('timestamps') or (), track.get('values') or ()):
+            if times and len(times) == len(values):
+                return times, values
+
+    return (), ()
+
+
+def _uv_animation(transform):
+    """Reduce a texture transform to {(input, axis): (times, values)} for a Mapping node.
+
+    V runs downwards in WoW, so translation and rotation change sign.
+    """
+    curves = {}
+    times, values = _track_keys(transform.get('translation'))
+    if times:
+        curves['Location', 0] = times, [v[0] + 0.5 for v in values]
+        curves['Location', 1] = times, [-v[1] + 0.5 for v in values]
+
+    times, values = _track_keys(transform.get('rotation'))
+    if times:
+        angles = []
+        for x, y, z, w in values:
+            angle = -2.0 * atan2(z, w)
+            if angles:
+                # keep turning the same way instead of jumping back at +-180 degrees.
+                angle += round((angles[-1] - angle) / tau) * tau
+            angles.append(angle)
+        curves['Rotation', 2] = times, angles
+
+    times, values = _track_keys(transform.get('scaling'))
+    if times:
+        curves['Scale', 0] = times, [v[0] for v in values]
+        curves['Scale', 1] = times, [v[1] for v in values]
+
+    return curves
+
+
+def _is_moving(times, values):
+    return len(times) > 1 and max(values) - min(values) >= 1e-6
+
+
+def _is_steady(times, values):
+    """Whether values change at a constant rate, so that only the first and last key matter."""
+    duration, change = times[-1] - times[0], values[-1] - values[0]
+    if duration <= 0:
+        return False
+
+    return all(
+        abs(values[0] + change * (time - times[0]) / duration - value) <= abs(change) * 1e-3
+        for time, value in zip(times, values)
+    )
+
+
+def _steady_value(b, seconds, times, values):
+    """Loop from the first to the last value, without the need for keyframes."""
+    start, duration = times[0] / 1000.0, (times[-1] - times[0]) / 1000.0
+    elapsed = b.sub(seconds, start) if start else seconds
+    progress = b.math('FRACT', b.math('DIVIDE', elapsed, duration))
+    return b.add(b.mul(progress, values[-1] - values[0]), values[0])
+
+
+def _animated_uv(b, uv, transform, fps):
+    """Apply a texture transform; anything that moves is looped.
+
+    Movement at a constant rate follows the scene time where materials have access to it,
+    everything else gets keyframes.
+    """
+    curves = _uv_animation(transform)
+    if not curves:
+        return uv
+
+    # rotation and scale pivot around the centre of the texture.
+    centred = b.vector('SUBTRACT', uv, (0.5, 0.5, 0.0))
+    mapping = b.new('ShaderNodeMapping')
+    mapping.inputs['Location'].default_value = (0.5, 0.5, 0.0)
+    b.set(mapping.inputs['Vector'], centred)
+
+    moving = {}
+    for (name, axis), (times, values) in curves.items():
+        mapping.inputs[name].default_value[axis] = values[0]
+        if _is_moving(times, values):
+            moving.setdefault(name, {})[axis] = times, values
+
+    seconds = None
+    for name, axes in moving.items():
+        socket = mapping.inputs[name]
+
+        # keyframes have no effect on a linked input, so its axes have to use the same method.
+        if compat.SHADER_TIME_NODE and all(_is_steady(*keys) for keys in axes.values()):
+            if seconds is None:
+                seconds = b.new('GeometryNodeInputSceneTime').outputs['Seconds']
+
+            combine = b.new('ShaderNodeCombineXYZ')
+            for axis, value in enumerate(socket.default_value):
+                b.set(combine.inputs[axis], _steady_value(b, seconds, *axes[axis]) if axis in axes else value)
+
+            b.set(socket, combine.outputs[0])
+            continue
+
+        for axis, (times, values) in axes.items():
+            _keyframe_socket(b, socket, axis, times, values, fps)
+
+    return mapping.outputs['Vector']
+
+
+def _keyframe_socket(b, socket, axis, times, values, fps):
+    socket.keyframe_insert('default_value', index=axis, frame=0)
+    curve = _socket_curve(b.tree, socket, axis)
+    points = curve.keyframe_points
+    points.clear()
+    points.add(len(times))
+    for point, time, value in zip(points, times, values):
+        point.co = (time / 1000.0 * fps, value)
+        point.interpolation = 'LINEAR'
+
+    curve.modifiers.new('CYCLES')
+    curve.update()
+
+
+def _socket_curve(tree, socket, axis):
+    path = socket.path_from_id('default_value')
+    animation = tree.animation_data
+    channelbag = animation.action.layers[0].strips[0].channelbag(animation.action_slot)
+    return channelbag.fcurves.find(path, index=axis)
+
+
+# ---------------------------------------------------------------------------
+# M2
+
+
+def _m2_combine(b, shader, t):
+    """Return (colour, alpha or None, additive light or None)."""
+    c1, a1 = t[0]
+    if len(t) > 1:
+        c2, a2 = t[1]
+    if len(t) > 2:
+        c3, a3 = t[2]
+
+    def lit2x():
+        return b.scale(b.modulate(c1, c2), 2.0)
+
+    match shader:
+        case 'Opaque_Mod':
+            return b.modulate(c1, c2), a2, None
+        case 'Opaque_Mod2x':
+            return lit2x(), b.mul(a2, 2.0), None
+        case 'Opaque_Mod2xNA':
+            return lit2x(), None, None
+        case 'Opaque_Opaque':
+            return b.modulate(c1, c2), None, None
+        case 'Mod_Mod':
+            return b.modulate(c1, c2), b.mul(a1, a2), None
+        case 'Mod_Mod2x':
+            return lit2x(), b.mul(b.mul(a1, a2), 2.0), None
+        case 'Mod_Add':
+            return c1, b.add(a1, a2), c2
+        case 'Mod_Mod2xNA':
+            return lit2x(), a1, None
+        case 'Mod_AddNA':
+            return c1, a1, c2
+        case 'Opaque_Mod2xNA_Alpha':
+            return b.mix(lit2x(), c1, a1), None, None
+        case 'Opaque_AddAlpha':
+            return c1, None, b.scale(c2, a2)
+        case 'Opaque_AddAlpha_Alpha':
+            return c1, None, b.scale(c2, b.mul(a2, b.invert(a1)))
+        case 'Opaque_Mod2xNA_Alpha_Add':
+            return b.mix(lit2x(), c1, a1), None, b.scale(c3, a3)
+        case 'Mod_AddAlpha':
+            return c1, a1, b.scale(c2, a2)
+        case 'Mod_AddAlpha_Alpha':
+            luminance = b.vector('DOT_PRODUCT', c2, (0.3, 0.59, 0.11))
+            return c1, b.add(a1, b.mul(a2, luminance)), b.scale(c2, b.mul(a2, b.invert(a1)))
+        case 'Opaque_Alpha_Alpha':
+            return b.mix(b.mix(c1, c2, a2), c1, a1), None, None
+        case 'Opaque_Mod2xNA_Alpha_3s':
+            return b.mix(lit2x(), c3, a3), None, None
+        case 'Mod_Add_Alpha':
+            return c1, b.add(a1, a2), b.scale(c2, b.invert(a1))
+        case 'Opaque_ModNA_Alpha':
+            return b.mix(b.modulate(c1, c2), c1, a1), None, None
+        case 'Opaque_Mod_Add_Wgt':
+            return b.mix(c1, c2, a2), None, b.scale(c1, a1)
+        case 'Opaque_Mod2xNA_Alpha_UnshAlpha':
+            return b.scale(b.mix(lit2x(), c1, a1), b.invert(a3)), None, b.scale(c3, a3)
+        case 'Opaque_Mod2xNA_Alpha_Alpha':
+            return b.mix(b.mix(lit2x(), c3, a3), c1, a1), None, None
+        case 'Opaque_Alpha':
+            return b.mix(c1, c2, a2), None, None
+        case 'Guild' | 'Guild_Opaque':
+            color = b.mix(b.modulate(c1, b.mix((1.0, 1.0, 1.0), c2, a2)), c3, a3)
+            return color, a1 if shader == 'Guild' else None, None
+        case 'Guild_NoBorder':
+            return b.modulate(c1, b.mix((1.0, 1.0, 1.0), c2, a2)), a1, None
+        case 'Mod_Mod_Mod_Const':
+            return b.modulate(b.modulate(c1, c2), c3), b.mul(b.mul(a1, a2), a3), None
+        case 'Mod':
+            return c1, a1, None
+
+    return c1, None, None
+
+
+_THREE_TEXTURES = {
+    'Opaque_Mod2xNA_Alpha_Add', 'Opaque_Mod2xNA_Alpha_3s', 'Opaque_Mod2xNA_Alpha_UnshAlpha',
+    'Opaque_Mod2xNA_Alpha_Alpha', 'Guild', 'Guild_Opaque', 'Mod_Mod_Mod_Const',
+}
+
+
+def _textures_used(shader):
+    if shader in _THREE_TEXTURES:
+        return 3
+
+    return 1 if shader in {'Opaque', 'Mod'} else 2
+
+
+def create_m2_material(name, surface, settings, fps):
+    material, b = _new_material(name)
+    pixel, vertex = m2_shader_names(surface.shader, surface.texture_count)
+
+    needed = _textures_used(pixel)
+    if any(image is None for image in surface.textures[:needed]) or len(surface.textures) < needed:
+        # a layer was not exported; the first texture alone is the closest match.
+        pixel = 'Mod' if pixel.startswith(('Mod', 'Guild')) and pixel != 'Guild_Opaque' else 'Opaque'
+        needed = 1
+
+    slots = vertex.split('_')
+    faded = slots[0] == 'EdgeFade'
+    if faded:
+        slots = slots[1:]
+
+    coordinates = {}
+
+    def coordinate(slot):
+        if slot not in coordinates:
+            if slot == 'Env':
+                coordinates[slot] = _environment_uv(b)
+            else:
+                index = int(slot[1:]) - 1
+                uv = b.new('ShaderNodeUVMap', uv_map='UVMap' if index == 0 else f'UV{index + 1}Map').outputs['UV']
+                transform = surface.transforms[index] if index < len(surface.transforms) else None
+                if transform and settings.uv_animations:
+                    uv = _animated_uv(b, uv, transform, fps)
+
+                coordinates[slot] = uv
+
+        return coordinates[slot]
+
+    samples = []
+    for index in range(needed):
+        image = surface.textures[index] if index < len(surface.textures) else None
+        slot = slots[index] if index < len(slots) else 'T1'
+        if image is None:
+            samples.append(((1.0, 1.0, 1.0), 1.0))
+        else:
+            samples.append(_sample(b, image, coordinate(slot)))
+
+    color, alpha, extra = _m2_combine(b, pixel, samples)
+    if faded:
+        alpha = _edge_fade(b) if alpha is None else b.mul(alpha, _edge_fade(b))
+
+    blend = M2_BLEND[surface.blend] if surface.blend < len(M2_BLEND) else Blend.OPAQUE
+    material.use_backface_culling = not surface.flags & M2_FLAG_TWO_SIDED
+    return _finish(material, b, color, alpha, extra, blend, settings, unlit=bool(surface.flags & M2_FLAG_UNLIT))
+
+
+# ---------------------------------------------------------------------------
+# textured (no metadata) and WMO
+
+
+def create_textured_material(name, image, settings, blend=Blend.OPAQUE, extension='REPEAT', key_threshold=0.5):
+    material, b = _new_material(name)
+    if image is None:
+        color, alpha = (0.8, 0.8, 0.8), None
+    else:
+        color, alpha = _sample(b, image, extension=extension)
+
+    try:
+        blend = Blend(blend)
+    except ValueError:
+        blend = Blend.ALPHA
+
+    return _finish(material, b, color, alpha, None, blend, settings, key_threshold=key_threshold)
+
+
+def _height_blend_group(layers, name, minimum):
+    """Node group that blends layers by weight * height, as terrain and WMO shader 20 do.
+
+    Sockets are created per layer count, so a chunk only pays for the layers it has.
+    """
+    name = f'{name} ({layers})'
+    group = bpy.data.node_groups.get(name)
+    if group is not None:
+        return group
+
+    group = bpy.data.node_groups.new(name, 'ShaderNodeTree')
+    b = NodeBuilder(group)
+
+    for index in range(layers):
+        group.interface.new_socket(f'color_{index}', in_out='INPUT', socket_type='NodeSocketColor')
+        height = group.interface.new_socket(f'height_{index}', in_out='INPUT', socket_type='NodeSocketFloat')
+        height.default_value = 1.0
+        group.interface.new_socket(f'weight_{index}', in_out='INPUT', socket_type='NodeSocketFloat')
+
+    group.interface.new_socket('color', in_out='OUTPUT', socket_type='NodeSocketColor')
+
+    source = b.new('NodeGroupInput').outputs
+    amounts = []
+    for index in range(layers):
+        height = source[f'height_{index}']
+        if minimum:
+            height = b.math('MAXIMUM', height, minimum)
+
+        amounts.append(b.mul(source[f'weight_{index}'], height))
+
+    highest = b.maximum(amounts)
+    # amount * (1 - clamp(highest - amount))
+    amounts = [b.mul(amount, b.invert(b.math('SUBTRACT', highest, amount, clamp=True))) for amount in amounts]
+    total = b.math('MAXIMUM', b.total(amounts), 1e-6)
+
+    result = None
+    for index, amount in enumerate(amounts):
+        layer = b.scale(source[f'color_{index}'], b.math('DIVIDE', amount, total))
+        result = layer if result is None else b.vector('ADD', result, layer)
+
+    output = b.new('NodeGroupOutput')
+    b.set(output.inputs['color'], result)
+    b.layout()
+    return group
+
+
+def create_wmo_blend_material(name, diffuse, heights, settings):
+    """WMO pixel shader 20: four layers weighted by the second vertex colour."""
+    material, b = _new_material(name)
+    weights = b.new('ShaderNodeAttribute', attribute_name='wmo_colors2')
+    split = b.new('ShaderNodeSeparateColor')
+    b.set(split.inputs[0], weights.outputs['Color'])
+
+    channels = list(split.outputs[:3])
+    channels.append(b.math('SUBTRACT', 1.0, b.total(channels), clamp=True))
+
+    inputs = {}
+    for index in range(4):
+        uv = b.new('ShaderNodeUVMap', uv_map='UVMap' if index == 0 else f'UV{index + 1}Map').outputs['UV']
+        inputs[f'weight_{index}'] = channels[index]
+
+        if diffuse[index] is not None:
+            inputs[f'color_{index}'], alpha = _sample(b, diffuse[index], uv)
+
+        if heights[index] is not None:
+            # heights are stored in the alpha channel, often of the diffuse itself.
+            shared = heights[index] == diffuse[index]
+            inputs[f'height_{index}'] = alpha if shared else _sample(b, heights[index], uv)[1]
+
+    blend = b.group(_height_blend_group(4, 'WoW WMO Blend', 0.004), **inputs)
+    color = b.mix(blend.outputs['color'], (0.0, 0.0, 0.0), weights.outputs['Alpha'])
+    return _finish(material, b, color, None, None, Blend.OPAQUE, settings)
+
+
+# ---------------------------------------------------------------------------
+# terrain and liquid
+
+
+def create_terrain_material(name, alpha_maps, layers, settings):
+    """Blend terrain layers using exported alpha maps.
+
+    layers is a list of (image, height image or None, layer metadata); alpha_maps
+    each hold the weights of four layers, starting with layer 1.
+    """
+    material, b = _new_material(name)
+    uv = b.new('ShaderNodeUVMap', uv_map='UVMap').outputs['UV']
+
+    weights = [None]
+    for image in alpha_maps:
+        color, alpha = _sample(b, image, uv, extension='EXTEND', interpolation='Cubic')
+        split = b.new('ShaderNodeSeparateColor')
+        b.set(split.inputs[0], color)
+        weights.extend((*split.outputs[:3], alpha))
+
+    layers = layers[:min(8, len(weights))]
+    painted = weights[1:len(layers)]
+    weights[0] = b.math('SUBTRACT', 1.0, b.total(painted), clamp=True) if painted else 1.0
+
+    inputs = {}
+    for index, (image, height_image, info) in enumerate(layers):
+        mapping = b.new('ShaderNodeMapping')
+        repeat = 8.0 / (info.get('scale') or 1)
+        mapping.inputs['Scale'].default_value = (repeat, repeat, repeat)
+        b.set(mapping.inputs['Vector'], uv)
+        vector = mapping.outputs['Vector']
+
+        if image is not None:
+            inputs[f'color_{index}'] = _sample(b, image, vector)[0]
+
+        inputs[f'weight_{index}'] = weights[index]
+
+        scale, offset = info.get('heightScale', 0.0), info.get('heightOffset', 1.0)
+        if height_image is not None and scale:
+            height = _sample(b, height_image, vector)[1]
+            inputs[f'height_{index}'] = b.add(b.mul(height, scale), offset)
+        else:
+            inputs[f'height_{index}'] = scale + offset
+
+    blend = b.group(_height_blend_group(len(layers), 'WoW Terrain Blend', 0.0), **inputs)
+    return _finish(material, b, blend.outputs['color'], None, None, Blend.OPAQUE, settings)
+
+
+# category: (colour, alpha, transmission, emission strength)
+_LIQUIDS = {
+    'water': ((0.1, 0.3, 0.6), 0.8, 1.0, 0.0),
+    'ocean': ((0.1, 0.4, 0.7), 0.85, 1.0, 0.0),
+    'magma': ((1.0, 0.3, 0.1), 0.9, 0.0, 0.5),
+    'slime': ((0.3, 0.8, 0.2), 0.8, 0.0, 0.0),
+}
+
+# LiquidType IDs, for exports which do not include the category.
+_LIQUID_CATEGORIES = {
+    1: 'water', 2: 'ocean', 3: 'magma', 4: 'slime', 5: 'water', 6: 'ocean', 7: 'magma', 8: 'slime',
+    13: 'water', 14: 'ocean', 15: 'magma', 17: 'water', 19: 'magma', 20: 'slime',
+}
+
+
+def liquid_material(liquid_type, category=None):
+    name = f'Liquid_Type_{liquid_type}'
+    material = bpy.data.materials.get(name)
+    if material is not None:
+        return material
+
+    category = category or _LIQUID_CATEGORIES.get(liquid_type, 'water')
+    color, alpha, transmission, emission = _LIQUIDS[category]
+    material, b = _new_material(name)
+    node = b.new('ShaderNodeBsdfPrincipled')
+    b.set(node.inputs['Base Color'], color)
+    b.set(node.inputs['Emission Color'], color)
+    node.inputs['Emission Strength'].default_value = emission
+    node.inputs['Alpha'].default_value = alpha
+    node.inputs['Transmission Weight'].default_value = transmission
+    node.inputs['Roughness'].default_value = 0.1
+    # liquids are flat, without this Cycles refracts what is below as if they were solid.
+    compat.set_thin_wall(node)
+
+    output = b.new('ShaderNodeOutputMaterial')
+    b.set(output.inputs['Surface'], node.outputs[0])
+    material.surface_render_method = 'BLENDED'
+    b.layout()
+    return material
+
+
+# ---------------------------------------------------------------------------
+# images
+
+
+def load_image(path, pack):
+    """Load a texture from disk."""
+    image = bpy.data.images.load(path, check_existing=True)
+    return _prepare_image(image, pack)
+
+
+def embedded_image(name, data):
+    """Create an image straight from encoded bytes, without a temporary file."""
+    extension = '.dds' if data[:4] == b'DDS ' else '.png'
+    image = bpy.data.images.new(name + extension, 8, 8)
+    image.pack(data=data, data_len=len(data))
+    image.source = 'FILE'
+    # only used if the texture is unpacked.
+    image.filepath_raw = f'//textures/{name}{extension}'
+    return _prepare_image(image, False)
+
+
+def _prepare_image(image, pack):
+    # game textures keep unrelated data in alpha; straight alpha would blacken them.
+    image.alpha_mode = 'CHANNEL_PACKED'
+    if pack and not image.packed_file:
+        image.pack()
+
+    return image

@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "wow_export"
+version = "1.0.0"
+name = "wow.export"
+tagline = "Import World of Warcraft models and maps from wow.export"
+maintainer = "Tzeentchnet"
+type = "add-on"
+website = "https://github.com/Tzeentchnet/WowExport-Blender"
+tags = ["Import-Export", "Animation", "Material"]
+blender_version_min = "5.0.0"
+license = ["SPDX:GPL-2.0-or-later"]
+copyright = ["2026 Tzeentchnet"]
+
+[permissions]
+files = "Import models, textures and maps exported by wow.export"

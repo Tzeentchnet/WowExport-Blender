@@ -16,6 +16,7 @@ const M2Exporter = require('../3D/exporters/M2Exporter');
 const CharacterExporter = require('../3D/exporters/CharacterExporter');
 const db2 = require('../casc/db2');
 const ExportHelper = require('../casc/export-helper');
+const BlendExporter = require('../3D/exporters/BlendExporter');
 const listfile = require('../casc/listfile');
 const realmlist = require('../casc/realmlist');
 const { wmv_parse } = require('../wmv');
@@ -28,6 +29,7 @@ const DBItems = require('../db/caches/DBItems');
 const DBItemCharTextures = require('../db/caches/DBItemCharTextures');
 const DBItemGeosets = require('../db/caches/DBItemGeosets');
 const DBItemModels = require('../db/caches/DBItemModels');
+const DBItemDisplayInfoModelMatRes = require('../db/caches/DBItemDisplayInfoModelMatRes');
 const DBItemList = require('../db/caches/DBItemList');
 const DBGuildTabard = require('../db/caches/DBGuildTabard');
 const DBCharacterCustomization = require('../db/caches/DBCharacterCustomization');
@@ -416,6 +418,18 @@ function hide_skinned_model_base_geosets(core, geosets) {
 }
 
 /**
+ * Get the texture of the equipped cloak, which is a geoset of the character model.
+ * @returns {number|undefined}
+ */
+function get_cloak_texture(core) {
+	const item_id = core.view.chrEquippedItems?.[15];
+	if (!item_id)
+		return undefined;
+
+	return DBItemDisplayInfoModelMatRes.getCloakTexture(DBItemModels.getDisplayId(item_id, core.view.chrEquippedItemSkins?.[15]));
+}
+
+/**
  * Updates all character textures based on baked NPC texture, customization, and equipment.
  * Order: 1) Reset materials, 2) Baked NPC texture, 3) Customization, 4) Equipment, 5) Upload to GPU
  */
@@ -588,6 +602,11 @@ async function update_textures(core) {
 
 	// step 5: upload all textures to GPU
 	await character_appearance.upload_textures_to_gpu(active_renderer, chr_materials);
+
+	// step 6: cloaks have their own texture rather than being part of the skin
+	const cloak_texture = get_cloak_texture(core);
+	if (cloak_texture)
+		await active_renderer.overrideTextureType(DBItemDisplayInfoModelMatRes.CLOAK_TEXTURE_TYPE, cloak_texture);
 }
 
 /**
@@ -1962,6 +1981,12 @@ const export_char_model = async (core) => {
 		return;
 	}
 
+	const blend = format === 'BLEND' ? await BlendExporter.open() : null;
+	if (format === 'BLEND' && blend === null) {
+		export_paths?.close();
+		return;
+	}
+
 	const helper = new ExportHelper(1, 'model');
 	helper.start();
 
@@ -1985,7 +2010,7 @@ const export_char_model = async (core) => {
 
 			const casc = core.view.casc;
 			const data = await casc.getFile(file_data_id);
-			const exporter = new M2Exporter(data, [], file_data_id);
+			const exporter = new M2Exporter(data, [get_cloak_texture(core)], file_data_id);
 
 			for (const [chr_model_texture_target, chr_material] of chr_materials)
 				exporter.addURITexture(chr_model_texture_target, chr_material.getURI());
@@ -2047,9 +2072,9 @@ const export_char_model = async (core) => {
 		} else {
 			const casc = core.view.casc;
 			const data = await casc.getFile(file_data_id);
-			const mark_file_name = ExportHelper.replaceExtension(file_name, '.gltf');
+			const mark_file_name = ExportHelper.replaceExtension(file_name, format === 'BLEND' ? '.blend' : '.gltf');
 			const export_path = ExportHelper.getExportPath(mark_file_name);
-			const exporter = new M2Exporter(data, [], file_data_id);
+			const exporter = new M2Exporter(data, [get_cloak_texture(core)], file_data_id);
 
 			for (const [chr_model_texture_target, chr_material] of chr_materials)
 				exporter.addURITexture(chr_model_texture_target, chr_material.getURI());
@@ -2084,6 +2109,7 @@ const export_char_model = async (core) => {
 						boneIndices: geom.boneIndices,
 						boneWeights: geom.boneWeights,
 						textures,
+						attachment: geom.attachment,
 						is_collection_style: geom.is_collection_style
 					});
 				}
@@ -2092,8 +2118,11 @@ const export_char_model = async (core) => {
 				log.write('Exporting GLTF character with %d equipment models', equipment_data.length);
 			}
 
-			const format_lower = format.toLowerCase();
-			await exporter.exportAsGLTF(export_path, helper, format_lower);
+			if (format === 'BLEND')
+				await blend.export(export_path, '.glb', helper, staged_path => exporter.exportAsGLTF(staged_path, helper, 'glb'));
+			else
+				await exporter.exportAsGLTF(export_path, helper, format.toLowerCase());
+
 			await export_paths?.writeLine('M2_' + format + ':' + export_path);
 
 			if (helper.isCancelled())
@@ -2103,6 +2132,8 @@ const export_char_model = async (core) => {
 		}
 	} catch (e) {
 		helper.mark(file_name, false, e.message, e.stack);
+	} finally {
+		await blend?.close();
 	}
 
 	helper.finish();
@@ -2366,14 +2397,15 @@ module.exports = {
 					</label>
 					</template>
 					<template v-else>
+						<input type="text" class="geoset-filter" v-model="$core.view.chrCustGeosetFilter" placeholder="Filter..."/>
 						<div class="geoset-checkboxes">
-							<label v-for="geoset in $core.view.chrCustGeosets" :key="geoset.id" class="geoset-checkbox-item" v-show="geoset.id !== 0">
+							<label v-for="geoset in $core.view.chrCustGeosets" :key="geoset.id" class="geoset-checkbox-item" v-show="geoset.id !== 0 && is_geoset_shown(geoset)">
 								<span class="geoset-prefix">{{ geoset.label }}:</span>
 								<input type="checkbox" v-model="geoset.checked"/>
 							</label>
 						</div>
 						<div class="geoset-toggles">
-							<a @click="set_all_geosets(true)">Enable All</a> / <a @click="set_all_geosets(false)">Disable All</a>
+							<a @click="set_all_geosets(true)">{{ $core.view.chrCustGeosetFilter.trim() ? 'Enable' : 'Enable All' }}</a> / <a @click="set_all_geosets(false)">{{ $core.view.chrCustGeosetFilter.trim() ? 'Disable Shown' : 'Disable All' }}</a>
 						</div>
 					</template>
 				</div>
@@ -2396,9 +2428,13 @@ module.exports = {
 				<div class="character-export-container">
 					<div class="character-export-controls">
 						<div class="character-export-menu" v-show="$core.view.chrExportMenu == 'export'">
-							<label class="ui-checkbox" v-show="$core.view.config.exportCharacterFormat === 'GLTF' || $core.view.config.exportCharacterFormat === 'GLB'" title="Include Animations in Export">
+							<label class="ui-checkbox" v-show="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCharacterFormat)" title="Include Animations in Export">
 								<input type="checkbox" v-model="$core.view.config.modelsExportAnimations"/>
 								<span>Export animations</span>
+							</label>
+							<label class="ui-checkbox" v-show="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCharacterFormat)" title="Include points where weapons, armor and effects are attached">
+								<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
+								<span>Export attachment points</span>
 							</label>
 							<label class="ui-checkbox" v-show="$core.view.config.exportCharacterFormat === 'OBJ' || $core.view.config.exportCharacterFormat === 'STL'" title="Apply current animation pose to exported geometry">
 								<input type="checkbox" v-model="$core.view.config.chrExportApplyPose"/>
@@ -2580,8 +2616,12 @@ module.exports = {
 			randomize_customization(this.$core);
 		},
 
+		is_geoset_shown(geoset) {
+			return String(geoset.label).toLowerCase().includes(this.$core.view.chrCustGeosetFilter.trim().toLowerCase());
+		},
+
 		set_all_geosets(state) {
-			this.$core.view.setAllGeosets(state, this.$core.view.chrCustGeosets);
+			this.$core.view.setAllGeosets(state, this.$core.view.chrCustGeosets.filter(this.is_geoset_shown));
 		},
 
 		toggle_color_picker(option_id, event) {

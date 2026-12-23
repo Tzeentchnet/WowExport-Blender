@@ -2,6 +2,7 @@ const log = require('../log');
 const util = require('util');
 const path = require('path');
 const ExportHelper = require('../casc/export-helper');
+const BlendExporter = require('../3D/exporters/BlendExporter');
 const listfile = require('../casc/listfile');
 const EncryptionError = require('../casc/blte-reader').EncryptionError;
 const InstallType = require('../install-type');
@@ -11,6 +12,7 @@ const CharMaterialRenderer = require('../3D/renderers/CharMaterialRenderer');
 const BLPFile = require('../casc/blp');
 const M2RendererGL = require('../3D/renderers/M2RendererGL');
 const M2Exporter = require('../3D/exporters/M2Exporter');
+const CharacterExporter = require('../3D/exporters/CharacterExporter');
 
 const DBModelFileData = require('../db/caches/DBModelFileData');
 const DBCreatures = require('../db/caches/DBCreatures');
@@ -19,10 +21,12 @@ const DBCharacterCustomization = require('../db/caches/DBCharacterCustomization'
 const DBCreatureDisplayExtra = require('../db/caches/DBCreatureDisplayExtra');
 const DBNpcEquipment = require('../db/caches/DBNpcEquipment');
 const DBItemModels = require('../db/caches/DBItemModels');
+const DBComponentModelFileData = require('../db/caches/DBComponentModelFileData');
+const DBItemDisplayInfoModelMatRes = require('../db/caches/DBItemDisplayInfoModelMatRes');
 const DBItemGeosets = require('../db/caches/DBItemGeosets');
 const DBItemCharTextures = require('../db/caches/DBItemCharTextures');
 const DBItems = require('../db/caches/DBItems');
-const { get_slot_name, get_attachment_ids_for_slot, get_slot_layer, ATTACHMENT_ID } = require('../wow/EquipmentSlots');
+const { get_slot_name, get_attachment_ids_for_slot, get_slot_layer, ATTACHMENT_ID, SHOULDER_SLOT_L } = require('../wow/EquipmentSlots');
 
 const textureRibbon = require('../ui/texture-ribbon');
 const textureExporter = require('../ui/texture-exporter');
@@ -134,23 +138,24 @@ const get_enabled_equipment = () => {
 };
 
 /**
- * Apply equipment geosets to creature character model.
+ * Get the texture of the equipped cloak, which is a geoset of the character model.
+ * @param {Map<number, { display_id: number }>|null} equipment
+ * @returns {number|undefined}
  */
-const apply_creature_equipment_geosets = (core) => {
-	if (!active_renderer || !is_character_model)
-		return;
+const get_cloak_texture = (equipment) => {
+	return DBItemDisplayInfoModelMatRes.getCloakTexture(equipment?.get(15)?.display_id);
+};
 
-	const geosets = core.view.creatureViewerGeosets;
-	if (!geosets || geosets.length === 0)
-		return;
-
-	const enabled = get_enabled_equipment();
-	if (!enabled)
-		return;
-
+/**
+ * Apply equipment geosets to the geosets of a character model.
+ * @param {Array<{ id: number, checked: boolean }>} geosets
+ * @param {Map<number, { display_id: number }>} equipment
+ * @param {object} extra - extended display info of the creature
+ */
+const apply_equipment_geosets = (geosets, equipment, extra) => {
 	// build display-id-based slot map for armor
 	const slot_display_map = new Map();
-	for (const [slot_id, entry] of enabled) {
+	for (const [slot_id, entry] of equipment) {
 		if (slot_id <= 19)
 			slot_display_map.set(slot_id, entry.display_id);
 	}
@@ -182,12 +187,12 @@ const apply_creature_equipment_geosets = (core) => {
 	}
 
 	// helmet hide geosets
-	const head_entry = enabled.get(1);
-	if (head_entry && creature_extra_info) {
+	const head_entry = equipment.get(1);
+	if (head_entry && extra) {
 		const hide_groups = DBItemGeosets.getHelmetHideGeosetsByDisplayId(
 			head_entry.display_id,
-			creature_extra_info.DisplayRaceID,
-			creature_extra_info.DisplaySexID
+			extra.DisplayRaceID,
+			extra.DisplaySexID
 		);
 
 		for (const char_geoset of hide_groups) {
@@ -201,22 +206,36 @@ const apply_creature_equipment_geosets = (core) => {
 			}
 		}
 	}
+};
 
+/**
+ * Apply equipment geosets to creature character model.
+ */
+const apply_creature_equipment_geosets = (core) => {
+	if (!active_renderer || !is_character_model)
+		return;
+
+	const geosets = core.view.creatureViewerGeosets;
+	if (!geosets || geosets.length === 0)
+		return;
+
+	const enabled = get_enabled_equipment();
+	if (!enabled)
+		return;
+
+	apply_equipment_geosets(geosets, enabled, creature_extra_info);
 	active_renderer.updateGeosets();
 };
 
 /**
- * Apply equipment textures to creature character model.
+ * Draw the textures of equipment onto the skin of a character model.
+ * @param {Map<number, { display_id: number, item_id?: number }>} equipment
+ * @param {object} extra - extended display info of the creature
+ * @param {number} layout_id
+ * @param {Map<number, CharMaterialRenderer>} chr_materials - materials by texture type (mutated)
  */
-const apply_creature_equipment_textures = async (core) => {
-	if (!active_renderer || !is_character_model)
-		return;
-
-	const enabled = get_enabled_equipment();
-	if (!enabled || creature_layout_id === 0)
-		return;
-
-	const sections = DBCharacterCustomization.get_texture_sections(creature_layout_id);
+const apply_equipment_textures = async (equipment, extra, layout_id, chr_materials) => {
+	const sections = DBCharacterCustomization.get_texture_sections(layout_id);
 	if (!sections)
 		return;
 
@@ -227,7 +246,7 @@ const apply_creature_equipment_textures = async (core) => {
 	const texture_layer_map = DBCharacterCustomization.get_model_texture_layer_map();
 	let base_layer = null;
 	for (const [key, layer] of texture_layer_map) {
-		if (!key.startsWith(creature_layout_id + '-'))
+		if (!key.startsWith(layout_id + '-'))
 			continue;
 
 		if (layer.TextureSectionTypeBitMask === -1 && layer.TextureType === 1) {
@@ -238,7 +257,7 @@ const apply_creature_equipment_textures = async (core) => {
 
 	const layers_by_section = new Map();
 	for (const [key, layer] of texture_layer_map) {
-		if (!key.startsWith(creature_layout_id + '-'))
+		if (!key.startsWith(layout_id + '-'))
 			continue;
 
 		if (layer.TextureSectionTypeBitMask === -1)
@@ -259,11 +278,11 @@ const apply_creature_equipment_textures = async (core) => {
 		}
 	}
 
-	for (const [slot_id, entry] of enabled) {
+	for (const [slot_id, entry] of equipment) {
 		// use display-ID-based lookup for armor, item-ID-based for weapons
 		const item_textures = entry.item_id
-			? DBItemCharTextures.getItemTextures(entry.item_id, creature_extra_info?.DisplayRaceID, creature_extra_info?.DisplaySexID, undefined, creature_extra_info?.DisplayClassID)
-			: DBItemCharTextures.getTexturesByDisplayId(entry.display_id, creature_extra_info?.DisplayRaceID, creature_extra_info?.DisplaySexID, creature_extra_info?.DisplayClassID);
+			? DBItemCharTextures.getItemTextures(entry.item_id, extra?.DisplayRaceID, extra?.DisplaySexID, undefined, extra?.DisplayClassID)
+			: DBItemCharTextures.getTexturesByDisplayId(entry.display_id, extra?.DisplayRaceID, extra?.DisplaySexID, extra?.DisplayClassID);
 
 		if (!item_textures)
 			continue;
@@ -282,17 +301,17 @@ const apply_creature_equipment_textures = async (core) => {
 			// so force alpha compositing for those layers
 			const item_layer = (layer.BlendMode === 0 || layer.BlendMode === 1) ? { ...layer, BlendMode: 15 } : layer;
 
-			const chr_model_material = DBCharacterCustomization.get_model_material(creature_layout_id, layer.TextureType);
+			const chr_model_material = DBCharacterCustomization.get_model_material(layout_id, layer.TextureType);
 			if (!chr_model_material)
 				continue;
 
 			let chr_material;
-			if (!creature_chr_materials.has(chr_model_material.TextureType)) {
+			if (!chr_materials.has(chr_model_material.TextureType)) {
 				chr_material = new CharMaterialRenderer(chr_model_material.TextureType, chr_model_material.Width, chr_model_material.Height);
-				creature_chr_materials.set(chr_model_material.TextureType, chr_material);
+				chr_materials.set(chr_model_material.TextureType, chr_material);
 				await chr_material.init();
 			} else {
-				chr_material = creature_chr_materials.get(chr_model_material.TextureType);
+				chr_material = chr_materials.get(chr_model_material.TextureType);
 			}
 
 			const slot_layer = get_slot_layer(slot_id);
@@ -307,14 +326,107 @@ const apply_creature_equipment_textures = async (core) => {
 };
 
 /**
+ * Apply equipment textures to creature character model.
+ */
+const apply_creature_equipment_textures = async (core) => {
+	if (!active_renderer || !is_character_model)
+		return;
+
+	const enabled = get_enabled_equipment();
+	if (!enabled)
+		return;
+
+	// cloaks have their own texture rather than being part of the skin
+	const cloak_texture = get_cloak_texture(enabled);
+	if (cloak_texture)
+		await active_renderer.overrideTextureType(DBItemDisplayInfoModelMatRes.CLOAK_TEXTURE_TYPE, cloak_texture);
+
+	if (creature_layout_id !== 0)
+		await apply_equipment_textures(enabled, creature_extra_info, creature_layout_id, creature_chr_materials);
+};
+
+/**
+ * Load the 3D models of an equipped item.
+ * Attachment models follow a single bone, collection models share the character skeleton.
+ * @param {object} core
+ * @param {number} slot_id
+ * @param {{ display_id: number, item_id?: number }} entry
+ * @param {object} extra - extended display info of the creature
+ * @param {Array} bones - bones of the character model
+ * @returns {Promise<{ attachments: Array<{ renderer: M2RendererGL, attachment_id: number }>, collections: M2RendererGL[] }>}
+ */
+const load_equipment_models = async (core, slot_id, entry, extra, bones) => {
+	const attachments = [];
+	const collections = [];
+
+	// use item-ID-based lookup for weapons, display-ID-based for armor
+	const display = entry.item_id
+		? DBItemModels.getItemDisplay(entry.item_id, extra?.DisplayRaceID, extra?.DisplaySexID)
+		: DBItemModels.getDisplayData(entry.display_id, extra?.DisplayRaceID, extra?.DisplaySexID);
+
+	const gl_context = core.view.creatureViewerContext?.gl_context;
+	if (!gl_context || !display?.models)
+		return { attachments, collections };
+
+	let attachment_ids = get_attachment_ids_for_slot(slot_id) || [];
+	if (slot_id === SHOULDER_SLOT_L) {
+		// NPCs have a single shoulder slot, which holds the models of both sides
+		attachment_ids = display.models.map(file_data_id => {
+			const is_right = DBComponentModelFileData.getInfo(file_data_id)?.positionIndex === 1;
+			return is_right ? ATTACHMENT_ID.SHOULDER_RIGHT : ATTACHMENT_ID.SHOULDER_LEFT;
+		});
+	} else if (slot_id === 16 && entry.item_id && DBItems.isItemBow(entry.item_id)) {
+		// bows held in left hand
+		attachment_ids = [ATTACHMENT_ID.HAND_LEFT];
+	}
+
+	for (let i = 0; i < display.models.length; i++) {
+		const file_data_id = display.models[i];
+		const is_attachment = i < attachment_ids.length;
+
+		try {
+			const file = await core.view.casc.getFile(file_data_id);
+			const renderer = new M2RendererGL(file, gl_context, false, false);
+			await renderer.load();
+
+			if (!is_attachment) {
+				if (bones)
+					renderer.buildBoneRemapTable(bones);
+
+				const slot_geosets = SLOT_TO_GEOSET_GROUPS[slot_id];
+				if (slot_geosets && display.attachmentGeosetGroup) {
+					renderer.hideAllGeosets();
+					for (const mapping of slot_geosets) {
+						const value = display.attachmentGeosetGroup[mapping.group_index];
+						if (value !== undefined)
+							renderer.setGeosetGroupDisplay(mapping.char_geoset, 1 + value);
+					}
+				}
+			}
+
+			const texture = display.textures?.[i] ?? display.textures?.[0];
+			if (texture)
+				await renderer.applyReplaceableTextures({ textures: [texture] });
+
+			if (is_attachment)
+				attachments.push({ renderer, attachment_id: attachment_ids[i] });
+			else
+				collections.push(renderer);
+
+			log.write('Loaded creature %s model %d for slot %d', is_attachment ? 'attachment' : 'collection', file_data_id, slot_id);
+		} catch (e) {
+			log.write('Failed to load creature equipment model %d: %s', file_data_id, e.message);
+		}
+	}
+
+	return { attachments, collections };
+};
+
+/**
  * Apply equipment 3D models (weapons, shoulders, helmets, capes, etc.).
  */
 const apply_creature_equipment_models = async (core) => {
 	if (!active_renderer || !is_character_model)
-		return;
-
-	const gl_context = core.view.creatureViewerContext?.gl_context;
-	if (!gl_context)
 		return;
 
 	const enabled = get_enabled_equipment();
@@ -343,9 +455,6 @@ const apply_creature_equipment_models = async (core) => {
 	if (!enabled)
 		return;
 
-	const race_id = creature_extra_info?.DisplayRaceID;
-	const gender_index = creature_extra_info?.DisplaySexID;
-
 	for (const [slot_id, entry] of enabled) {
 		const existing_equip = equipment_model_renderers.get(slot_id);
 		const existing_coll = collection_model_renderers.get(slot_id);
@@ -367,88 +476,13 @@ const apply_creature_equipment_models = async (core) => {
 			collection_model_renderers.delete(slot_id);
 		}
 
-		// use item-ID-based lookup for weapons, display-ID-based for armor
-		const display = entry.item_id
-			? DBItemModels.getItemDisplay(entry.item_id, race_id, gender_index)
-			: DBItemModels.getDisplayData(entry.display_id, race_id, gender_index);
+		const { attachments, collections } = await load_equipment_models(core, slot_id, entry, creature_extra_info, active_renderer.bones);
 
-		if (!display?.models || display.models.length === 0)
-			continue;
+		if (attachments.length > 0)
+			equipment_model_renderers.set(slot_id, { renderers: attachments, display_id: entry.display_id });
 
-		// bows held in left hand
-		let attachment_ids = get_attachment_ids_for_slot(slot_id) || [];
-		if (slot_id === 16 && entry.item_id && DBItems.isItemBow(entry.item_id))
-			attachment_ids = [ATTACHMENT_ID.HAND_LEFT];
-
-		const attachment_model_count = Math.min(display.models.length, attachment_ids.length);
-		const collection_start_index = attachment_model_count;
-
-		// attachment models
-		if (attachment_model_count > 0) {
-			const renderers = [];
-			for (let i = 0; i < attachment_model_count; i++) {
-				const file_data_id = display.models[i];
-				const attachment_id = attachment_ids[i];
-
-				try {
-					const file = await core.view.casc.getFile(file_data_id);
-					const renderer = new M2RendererGL(file, gl_context, false, false);
-					await renderer.load();
-
-					if (display.textures && display.textures.length > i)
-						await renderer.applyReplaceableTextures({ textures: [display.textures[i]] });
-
-					renderers.push({ renderer, attachment_id });
-					log.write('Loaded creature attachment model %d for slot %d', file_data_id, slot_id);
-				} catch (e) {
-					log.write('Failed to load creature attachment model %d: %s', file_data_id, e.message);
-				}
-			}
-
-			if (renderers.length > 0)
-				equipment_model_renderers.set(slot_id, { renderers, display_id: entry.display_id });
-		}
-
-		// collection models
-		if (display.models.length > collection_start_index) {
-			const renderers = [];
-			for (let i = collection_start_index; i < display.models.length; i++) {
-				const file_data_id = display.models[i];
-
-				try {
-					const file = await core.view.casc.getFile(file_data_id);
-					const renderer = new M2RendererGL(file, gl_context, false, false);
-					await renderer.load();
-
-					if (active_renderer?.bones)
-						renderer.buildBoneRemapTable(active_renderer.bones);
-
-					const slot_geosets = SLOT_TO_GEOSET_GROUPS[slot_id];
-					if (slot_geosets && display.attachmentGeosetGroup) {
-						renderer.hideAllGeosets();
-						for (const mapping of slot_geosets) {
-							const value = display.attachmentGeosetGroup[mapping.group_index];
-							if (value !== undefined)
-								renderer.setGeosetGroupDisplay(mapping.char_geoset, 1 + value);
-						}
-					}
-
-					const texture_idx = i < display.textures?.length ? i : 0;
-					const texture_fdid = display.textures?.[texture_idx];
-
-					if (texture_fdid)
-						await renderer.applyReplaceableTextures({ textures: [texture_fdid] });
-
-					renderers.push(renderer);
-					log.write('Loaded creature collection model %d for slot %d', file_data_id, slot_id);
-				} catch (e) {
-					log.write('Failed to load creature collection model %d: %s', file_data_id, e.message);
-				}
-			}
-
-			if (renderers.length > 0)
-				collection_model_renderers.set(slot_id, { renderers, display_id: entry.display_id });
-		}
+		if (collections.length > 0)
+			collection_model_renderers.set(slot_id, { renderers: collections, display_id: entry.display_id });
 	}
 };
 
@@ -607,6 +641,7 @@ const preview_creature = async (core, creature) => {
 			);
 			// load and apply equipment
 			equipment_refresh_lock = true;
+			is_character_model = true;
 			creature_extra_info = extra;
 			creature_layout_id = layout_id;
 			creature_equipment = build_creature_equipment(display_info.extendedDisplayInfoID, creature);
@@ -625,14 +660,11 @@ const preview_creature = async (core, creature) => {
 			if (creature_equipment)
 				await apply_creature_equipment_models(core);
 
-			equipment_refresh_lock = false;
-
 			core.view.creatureViewerAnims = modelViewerUtils.extract_animations(active_renderer);
 			core.view.creatureViewerAnimSelection = 'none';
 
 			active_file_data_id = file_data_id;
 			active_creature = creature;
-			is_character_model = true;
 		} else {
 			// standard creature model
 			const file_data_id = DBCreatures.getFileDataIDByDisplayID(creature.displayID);
@@ -733,7 +765,98 @@ const preview_creature = async (core, creature) => {
 			core.setToast('error', 'Unable to preview creature ' + creature.name, { 'View Log': () => log.openRuntimeLog() }, -1);
 			log.write('Failed to open CASC file: %s', e.message);
 		}
+	} finally {
+		equipment_refresh_lock = false;
 	}
+};
+
+/**
+ * Load a character-model creature that is not being previewed, so that it can be
+ * exported with the same geosets and equipment models that a preview would have.
+ * @param {object} core
+ * @param {number} file_data_id
+ * @param {object} extra - extended display info of the creature
+ * @param {Array} customization_choices
+ * @param {Map<number, { display_id: number, item_id?: number }>|null} equipment
+ */
+const load_export_character = async (core, file_data_id, extra, customization_choices, equipment) => {
+	const character = { renderer: null, geosets: [], equipment_renderers: new Map(), collection_renderers: new Map() };
+	const gl_context = core.view.creatureViewerContext.gl_context;
+
+	character.renderer = new M2RendererGL(await core.view.casc.getFile(file_data_id), gl_context, false, false);
+	await character.renderer.load();
+
+	const skin = await character.renderer.m2.getSkin(0);
+	character.geosets = skin.subMeshes.map(mesh => ({ id: mesh.submeshID, checked: true }));
+	character_appearance.apply_customization_geosets(character.geosets, customization_choices);
+
+	if (equipment) {
+		apply_equipment_geosets(character.geosets, equipment, extra);
+
+		for (const [slot_id, entry] of equipment) {
+			const { attachments, collections } = await load_equipment_models(core, slot_id, entry, extra, character.renderer.bones);
+			character.equipment_renderers.set(slot_id, { renderers: attachments, display_id: entry.display_id });
+			character.collection_renderers.set(slot_id, { renderers: collections, display_id: entry.display_id });
+		}
+	}
+
+	return character;
+};
+
+const dispose_export_character = (character) => {
+	character.renderer?.dispose();
+
+	for (const entry of character.equipment_renderers.values()) {
+		for (const { renderer } of entry.renderers)
+			renderer.dispose();
+	}
+
+	for (const entry of character.collection_renderers.values()) {
+		for (const renderer of entry.renderers)
+			renderer.dispose();
+	}
+};
+
+/**
+ * Add the 3D models of the equipment to an export.
+ * @param {M2Exporter} exporter
+ * @param {string} format
+ * @param {{ renderer: M2RendererGL, equipment_renderers: Map, collection_renderers: Map }} character
+ * @param {Map<number, { display_id: number, item_id?: number }>|null} equipment
+ * @param {boolean} apply_pose - whether the character is exported in its current pose
+ */
+const add_equipment_to_export = (exporter, format, character, equipment, apply_pose) => {
+	const char_exporter = new CharacterExporter(character.renderer, character.equipment_renderers, character.collection_renderers);
+	const is_rigged = format !== 'OBJ' && format !== 'STL';
+
+	const models = char_exporter.get_equipment_geometry(apply_pose).map(geom => ({
+		...geom,
+		item_id: equipment?.get(geom.slot_id)?.item_id,
+		display_id: equipment?.get(geom.slot_id)?.display_id,
+		textures: geom.renderer.replaceable_textures ?? []
+	}));
+
+	if (is_rigged) {
+		exporter.setEquipmentModelsGLTF(models);
+		return;
+	}
+
+	// without a skeleton or pose, attached models still have to be moved to where they are worn
+	if (!apply_pose) {
+		for (const { vertices, attachment } of models) {
+			if (!attachment)
+				continue;
+
+			const [x, y, z] = attachment.position;
+			for (let i = 0; i < vertices.length; i += 3) {
+				vertices[i] += x;
+				vertices[i + 1] += z;
+				vertices[i + 2] -= y;
+			}
+		}
+	}
+
+	exporter.setEquipmentModels(models);
 };
 
 const export_files = async (core, entries) => {
@@ -749,6 +872,12 @@ const export_files = async (core, entries) => {
 			core.setToast('error', 'The selected export option only works for model previews. Preview something first!', null, -1);
 		}
 
+		export_paths?.close();
+		return;
+	}
+
+	const blend = format === 'BLEND' ? await BlendExporter.open() : null;
+	if (format === 'BLEND' && blend === null) {
 		export_paths?.close();
 		return;
 	}
@@ -790,7 +919,8 @@ const export_files = async (core, entries) => {
 				const file_name = listfile.getByID(file_data_id) ?? listfile.formatUnknownFile(file_data_id, '.m2');
 				const export_path = ExportHelper.getExportPath('creatures/' + creature_name + '.m2');
 
-				const is_active = file_data_id === active_file_data_id && is_character_model;
+				// creatures can share a model, but not their appearance
+				const is_active = is_character_model && active_creature?.id === creature.id;
 
 				if (format === 'RAW') {
 					const exporter = new M2Exporter(data, [], file_data_id);
@@ -800,7 +930,11 @@ const export_files = async (core, entries) => {
 				} else {
 					const ext = modelViewerUtils.EXPORT_EXTENSIONS[format] ?? '.gltf';
 					const final_path = ExportHelper.replaceExtension(export_path, ext);
-					const exporter = new M2Exporter(data, [], file_data_id);
+					const equipment = is_active ? get_enabled_equipment() : build_creature_equipment(display_info.extendedDisplayInfoID, creature);
+					const exporter = new M2Exporter(data, [get_cloak_texture(equipment)], file_data_id);
+
+					let export_character = null;
+					let apply_pose = false;
 
 					// apply character textures if this is the active preview
 					if (is_active) {
@@ -813,6 +947,9 @@ const export_files = async (core, entries) => {
 							const baked = active_renderer.getBakedGeometry();
 							if (baked)
 								exporter.setPosedGeometry(baked.vertices, baked.normals);
+
+							// geometry is only posed while an animation is selected
+							apply_pose = active_renderer.current_animation !== null;
 						}
 					} else {
 						// build textures for export
@@ -837,87 +974,8 @@ const export_files = async (core, entries) => {
 						await character_appearance.apply_customization_textures(null, customization_choices, layout_id, export_materials, baked_npc_blp);
 
 						// apply equipment textures for export
-						const export_equipment = build_creature_equipment(display_info.extendedDisplayInfoID, creature);
-						if (export_equipment) {
-							const sections = DBCharacterCustomization.get_texture_sections(layout_id);
-							if (sections) {
-								const section_by_type = new Map();
-								for (const section of sections)
-									section_by_type.set(section.SectionType, section);
-
-								const texture_layer_map = DBCharacterCustomization.get_model_texture_layer_map();
-								let base_layer = null;
-								const layers_by_section = new Map();
-
-								for (const [key, layer] of texture_layer_map) {
-									if (!key.startsWith(layout_id + '-'))
-										continue;
-
-									if (layer.TextureSectionTypeBitMask === -1 && layer.TextureType === 1)
-										base_layer = layer;
-									else if (layer.TextureSectionTypeBitMask !== -1) {
-										for (let st = 0; st < 9; st++) {
-											if ((1 << st) & layer.TextureSectionTypeBitMask) {
-												if (!layers_by_section.has(st))
-													layers_by_section.set(st, layer);
-											}
-										}
-									}
-								}
-
-								if (base_layer) {
-									for (let st = 0; st < 9; st++) {
-										if (!layers_by_section.has(st))
-											layers_by_section.set(st, base_layer);
-									}
-								}
-
-								for (const [slot_id, entry] of export_equipment) {
-									const item_textures = entry.item_id
-										? DBItemCharTextures.getItemTextures(entry.item_id, creature_extra_info?.DisplayRaceID, creature_extra_info?.DisplaySexID, undefined, creature_extra_info?.DisplayClassID)
-										: DBItemCharTextures.getTexturesByDisplayId(entry.display_id, creature_extra_info?.DisplayRaceID, creature_extra_info?.DisplaySexID, creature_extra_info?.DisplayClassID);
-
-									if (!item_textures)
-										continue;
-
-									for (const texture of item_textures) {
-										const section = section_by_type.get(texture.section);
-										if (!section)
-											continue;
-
-										const layer = layers_by_section.get(texture.section);
-										if (!layer)
-											continue;
-
-										// item textures overlay the skin; none/blit straight-copy would
-										// erase the body where the texture is transparent (e.g. sleeves),
-										// so force alpha compositing for those layers
-										const item_layer = (layer.BlendMode === 0 || layer.BlendMode === 1) ? { ...layer, BlendMode: 15 } : layer;
-
-										const chr_model_material = DBCharacterCustomization.get_model_material(layout_id, layer.TextureType);
-										if (!chr_model_material)
-											continue;
-
-										let chr_material;
-										if (!export_materials.has(chr_model_material.TextureType)) {
-											chr_material = new CharMaterialRenderer(chr_model_material.TextureType, chr_model_material.Width, chr_model_material.Height);
-											export_materials.set(chr_model_material.TextureType, chr_material);
-											await chr_material.init();
-										} else {
-											chr_material = export_materials.get(chr_model_material.TextureType);
-										}
-
-										const slot_layer = get_slot_layer(slot_id);
-										const item_material = {
-											ChrModelTextureTargetID: (slot_layer * 100) + texture.section,
-											FileDataID: texture.fileDataID
-										};
-
-										await chr_material.setTextureTarget(item_material, section, chr_model_material, item_layer, true);
-									}
-								}
-							}
-						}
+						if (equipment)
+							await apply_equipment_textures(equipment, extra, layout_id, export_materials);
 
 						for (const [texture_type, chr_material] of export_materials) {
 							await chr_material.update();
@@ -925,18 +983,37 @@ const export_files = async (core, entries) => {
 						}
 
 						character_appearance.dispose_materials(export_materials);
+
+						export_character = await load_export_character(core, file_data_id, extra, customization_choices, equipment);
+						exporter.setGeosetMask(export_character.geosets);
 					}
 
 					const mark_file_name = ExportHelper.getRelativeExport(final_path);
+					let files = [final_path];
 
-					if (format === 'OBJ')
-						await exporter.exportAsOBJ(final_path, false, helper, file_manifest);
-					else if (format === 'STL')
-						await exporter.exportAsSTL(final_path, false, helper, file_manifest);
-					else
-						await exporter.exportAsGLTF(final_path, helper, format.toLowerCase());
+					try {
+						add_equipment_to_export(exporter, format, export_character ?? {
+							renderer: active_renderer,
+							equipment_renderers: equipment_model_renderers,
+							collection_renderers: collection_model_renderers
+						}, equipment, apply_pose);
 
-					await export_paths?.writeLine('M2_' + format + ':' + final_path);
+						if (format === 'BLEND')
+							await blend.export(final_path, '.glb', helper, staged_path => exporter.exportAsGLTF(staged_path, helper, 'glb'));
+						else if (format === 'OBJ')
+							files = await exporter.exportAsOBJ(final_path, false, helper, file_manifest, core.view.config.modelsExportSplitGeosets) ?? files;
+						else if (format === 'STL')
+							await exporter.exportAsSTL(final_path, false, helper, file_manifest);
+						else
+							await exporter.exportAsGLTF(final_path, helper, format.toLowerCase());
+					} finally {
+						if (export_character)
+							dispose_export_character(export_character);
+					}
+
+					for (const file of files)
+						await export_paths?.writeLine('M2_' + format + ':' + file);
+
 					helper.mark(mark_file_name, true);
 				}
 			} catch (e) {
@@ -975,7 +1052,8 @@ const export_files = async (core, entries) => {
 				wmo_group_mask: is_active ? core.view.creatureViewerWMOGroups : null,
 				wmo_set_mask: is_active ? core.view.creatureViewerWMOSets : null,
 				active_renderer: is_active ? active_renderer : null,
-				export_paths
+				export_paths,
+				blend
 			});
 
 			helper.mark(mark_name, true);
@@ -984,6 +1062,7 @@ const export_files = async (core, entries) => {
 		}
 	}
 
+	await blend?.close();
 	helper.finish();
 	export_paths?.close();
 };
@@ -1099,28 +1178,30 @@ module.exports = {
 					<input type="checkbox" v-model="$core.view.config.modelsExportAlpha"/>
 					<span>Texture Alpha</span>
 				</label>
-				<label v-if="$core.view.config.exportCreatureFormat === 'GLTF' && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Include animations in export">
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCreatureFormat) && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Include animations in export">
 					<input type="checkbox" v-model="$core.view.config.modelsExportAnimations"/>
 					<span>Export animations</span>
+				</label>
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCreatureFormat) && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Include points where weapons, armor and effects are attached">
+					<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
+					<span>Export attachment points</span>
 				</label>
 				<label v-if="($core.view.config.exportCreatureFormat === 'OBJ' || $core.view.config.exportCreatureFormat === 'STL') && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Apply current animation pose to exported geometry">
 					<input type="checkbox" v-model="$core.view.config.modelsExportApplyPose"/>
 					<span>Apply pose</span>
 				</label>
+				<label v-if="$core.view.config.exportCreatureFormat === 'OBJ' && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Export each geoset as a separate OBJ file">
+					<input type="checkbox" v-model="$core.view.config.modelsExportSplitGeosets"/>
+					<span>Split Geosets</span>
+				</label>
 				<template v-if="$core.view.creatureViewerActiveType === 'm2'">
 					<template v-if="$core.view.creatureViewerEquipment.length > 0">
 						<span class="header">Equipment</span>
-						<component :is="$components.Checkboxlist" :items="$core.view.creatureViewerEquipment"></component>
-						<div class="list-toggles">
-							<a @click="$core.view.setAllCreatureEquipment(true)">Enable All</a> / <a @click="$core.view.setAllCreatureEquipment(false)">Disable All</a>
-						</div>
+						<component :is="$components.FilteredCheckboxlist" :items="$core.view.creatureViewerEquipment"></component>
 					</template>
 					<template v-if="$core.view.creatureViewerGeosets.length > 0">
 						<span class="header">Geosets</span>
-						<component :is="$components.Checkboxlist" :items="$core.view.creatureViewerGeosets"></component>
-						<div class="list-toggles">
-							<a @click="$core.view.setAllCreatureGeosets(true)">Enable All</a> / <a @click="$core.view.setAllCreatureGeosets(false)">Disable All</a>
-						</div>
+						<component :is="$components.FilteredCheckboxlist" :items="$core.view.creatureViewerGeosets"></component>
 					</template>
 					<template v-if="$core.view.config.modelsExportTextures && $core.view.creatureViewerSkins.length > 0">
 						<span class="header">Skins</span>
@@ -1129,10 +1210,7 @@ module.exports = {
 				</template>
 				<template v-if="$core.view.creatureViewerActiveType === 'wmo'">
 					<span class="header">WMO Groups</span>
-					<component :is="$components.Checkboxlist" :items="$core.view.creatureViewerWMOGroups"></component>
-					<div class="list-toggles">
-						<a @click="$core.view.setAllCreatureWMOGroups(true)">Enable All</a> / <a @click="$core.view.setAllCreatureWMOGroups(false)">Disable All</a>
-					</div>
+					<component :is="$components.FilteredCheckboxlist" :items="$core.view.creatureViewerWMOGroups"></component>
 					<span class="header">Doodad Sets</span>
 					<component :is="$components.Checkboxlist" :items="$core.view.creatureViewerWMOSets"></component>
 				</template>

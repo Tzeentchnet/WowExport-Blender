@@ -6,12 +6,16 @@
 const BufferWrapper = require('../buffer');
 const PNGWriter = require('../png-writer');
 const webp = require('webp-wasm');
+const staging = require('../staging');
 
 const DXT1 = 0x1;
 const DXT3 = 0x2;
 const DXT5 = 0x4;
 
 const BLP_MAGIC = 0x32504c42;
+
+const DDS_MAGIC = 0x20534444;
+const DDS_HEADER_SIZE = 128;
 
 /**
  * Unpack a colour value.
@@ -135,6 +139,62 @@ class BLPImage {
 		}
 
 		return png.getBuffer();
+	}
+
+	/**
+	 * Retrieve this BLP as a texture for a model. This is a PNG image, unless it is staged for
+	 * a .blend file: Blender reads the compressed data of the game as is, which is both faster
+	 * and smaller than encoding a PNG that it then has to decode.
+	 * @param {number} mask
+	 * @returns {BufferWrapper}
+	 */
+	toModelTexture(mask = 0b1111) {
+		const dds = staging.is_active() && mask === 0b1111 ? this.toDDS() : null;
+		return dds ?? this.toPNG(mask);
+	}
+
+	/**
+	 * Retrieve the compressed data of this BLP as a DDS image, without mipmaps.
+	 * @returns {BufferWrapper|null} null if this BLP is not compressed.
+	 */
+	toDDS() {
+		if (this.encoding !== 2 || this.width % 4 !== 0 || this.height % 4 !== 0)
+			return null;
+
+		this._prepare(0);
+
+		const flags = this._getCompression();
+		const size = (this.width / 4) * (this.height / 4) * (flags === DXT1 ? 8 : 16);
+		if (this.rawData.length < size)
+			return null;
+
+		const dds = BufferWrapper.alloc(DDS_HEADER_SIZE + size, true);
+		dds.writeUInt32LE(DDS_MAGIC);
+		dds.writeUInt32LE(DDS_HEADER_SIZE - 4);
+		dds.writeUInt32LE(0x81007); // caps, height, width, pixel format and linear size are set
+		dds.writeUInt32LE(this.height);
+		dds.writeUInt32LE(this.width);
+		dds.writeUInt32LE(size);
+		dds.seek(76);
+		dds.writeUInt32LE(32); // size of the pixel format
+		dds.writeUInt32LE(0x4); // four character code is set
+		dds.writeUInt32LE(flags === DXT1 ? 0x31545844 : (flags === DXT3 ? 0x33545844 : 0x35545844));
+		dds.seek(108);
+		dds.writeUInt32LE(0x1000); // texture
+		dds.seek(DDS_HEADER_SIZE);
+		dds.writeBuffer(Buffer.from(this.rawData.slice(0, size)));
+		dds.seek(0);
+
+		return dds;
+	}
+
+	/**
+	 * Get the type of block compression used by this BLP.
+	 * @returns {number}
+	 * @private
+	 */
+	_getCompression() {
+		return this.alphaDepth > 1 ? (this.alphaEncoding === 7 ? DXT5 : DXT3) : DXT1;
 	}
 
 	/**
@@ -326,7 +386,7 @@ class BLPImage {
 	 * @private
 	 */
 	_getCompressed(canvasData, mask = 0b1111) {
-		const flags = this.alphaDepth > 1 ? (this.alphaEncoding === 7 ? DXT5 : DXT3) : DXT1;
+		const flags = this._getCompression();
 		const data = canvasData ? canvasData : Buffer.alloc(this.scaledWidth * this.scaledHeight * 4);
 
 		let pos = 0;

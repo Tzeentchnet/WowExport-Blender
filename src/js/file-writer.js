@@ -4,6 +4,7 @@
 	License: MIT
  */
 const fs = require('fs');
+const staging = require('./staging');
 
 class FileWriter {
 	/**
@@ -12,6 +13,12 @@ class FileWriter {
 	 * @param {string} encoding 
 	 */
 	constructor(file, encoding = 'utf8') {
+		if (staging.contains(file)) {
+			this.file = file;
+			this.lines = [];
+			return;
+		}
+
 		try {
 			this.stream = fs.createWriteStream(file, { flags: 'w', encoding });
 		} catch (e) {
@@ -32,6 +39,11 @@ class FileWriter {
 	 * @param {string} line 
 	 */
 	async writeLine(line) {	
+		if (this.lines) {
+			this.lines.push(line, '\n');
+			return;
+		}
+
 		if (this.blocked)
 			await new Promise(resolve => this.resolver = resolve);
 		
@@ -48,6 +60,11 @@ class FileWriter {
 	}
 
 	close() {
+		if (this.lines) {
+			staging.write(this.file, Buffer.from(this.lines.join(''), 'utf8'));
+			return;
+		}
+
 		this.stream.end();
 	}
 }

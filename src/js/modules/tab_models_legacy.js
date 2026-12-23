@@ -404,17 +404,11 @@ module.exports = {
 				</template>
 				<template v-if="$core.view.legacyModelViewerActiveType === 'm2' || $core.view.legacyModelViewerActiveType === 'mdx'">
 					<span class="header">Geosets</span>
-					<component :is="$components.Checkboxlist" :items="$core.view.modelViewerGeosets"></component>
-					<div class="list-toggles">
-						<a @click="$core.view.setAllGeosets(true, $core.view.modelViewerGeosets)">Enable All</a> / <a @click="$core.view.setAllGeosets(false, $core.view.modelViewerGeosets)">Disable All</a>
-					</div>
+					<component :is="$components.FilteredCheckboxlist" :items="$core.view.modelViewerGeosets"></component>
 				</template>
 				<template v-if="$core.view.legacyModelViewerActiveType === 'wmo'">
 					<span class="header">WMO Groups</span>
-					<component :is="$components.Checkboxlist" :items="$core.view.modelViewerWMOGroups"></component>
-					<div class="list-toggles">
-						<a @click="$core.view.setAllWMOGroups(true)">Enable All</a> / <a @click="$core.view.setAllWMOGroups(false)">Disable All</a>
-					</div>
+					<component :is="$components.FilteredCheckboxlist" :items="$core.view.modelViewerWMOGroups"></component>
 					<span class="header">Doodad Sets</span>
 					<component :is="$components.Checkboxlist" :items="$core.view.modelViewerWMOSets"></component>
 				</template>

@@ -2,12 +2,12 @@
 
 # wow.export: Blender modernization
 
-This is an unofficial fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
+This is an independent fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
 
 For everything else, including official downloads, the full feature list and the roadmap, go to the [original project](https://github.com/Kruithne/wow.export).
 
 > [!NOTE]
-> The Blender work is on the [`feature/export-blend`](https://github.com/Tzeentchnet/WowExport-Blender/tree/feature/export-blend) branch. The `main` branch follows upstream and does not include it. There are no prebuilt downloads of this fork yet.
+> This fork is developed separately and is not affiliated with or supported by the original project. There are no prebuilt downloads of it yet.
 
 ## What this fork adds
 
@@ -52,19 +52,35 @@ Nine map tiles around Stormwind (about 16,800 objects) import in under 40 second
 
 ## Trying it out
 
-Build the `feature/export-blend` branch from source:
+Build it from source:
 
 ```
-git clone -b feature/export-blend https://github.com/Tzeentchnet/WowExport-Blender.git
+git clone https://github.com/Tzeentchnet/WowExport-Blender.git
 cd WowExport-Blender
 ```
 
-Then follow the build steps in [CONTRIBUTING.md](CONTRIBUTING.md#building-developers-only), skipping the clone and starting from `bun install`. In the finished app, choose **Install Blender Add-on** from the top-right menu.
+Then follow the build steps in [CONTRIBUTING.md](CONTRIBUTING.md#building-developers-only), starting from `bun install`. In the finished app, choose **Install Blender Add-on** from the top-right menu.
 
 For plants to show up in Blender, export map tiles with this version and **Export Foliage** turned on. They are not supported yet on terrain with more than four texture layers, which is new in Midnight.
 
+### Updates
+Automatic updates are off by default in this fork. The update server hosts the official releases, so updating would replace this version with one that does not have the changes above. To update this fork, pull the latest changes and build it again.
+
+If you do want to switch to the official version that way, start wow.export with `--enable-auto-update`.
+
+### Tested on
 So far this has been tested on Windows with Blender 5.2 and 5.3.
 
 ## Credits
 
-wow.export is created and maintained by [Kruithne](https://github.com/Kruithne) and its [contributors](https://github.com/Kruithne/wow.export/graphs/contributors). Please report problems that are not related to the Blender changes [upstream](https://github.com/Kruithne/wow.export/issues).
+The Blender 5.0+ extension and the other changes listed above are by [Tzeentchnet](https://github.com/Tzeentchnet), except where noted.
+
+wow.export is created and maintained by [Kruithne](https://github.com/Kruithne) and its [contributors](https://github.com/Kruithne/wow.export/graphs/contributors). Please only report problems [there](https://github.com/Kruithne/wow.export/issues) if they also happen in the official version.
+
+## License
+
+- **wow.export and the changes to it** are under the [MIT License](LICENSE). The original code is copyright Kruithne and Marlamin, and the changes made in this fork are copyright 2026 Tzeentchnet.
+- **The Blender 5.0+ extension** in [addons/blender/wow_export](addons/blender/wow_export) is copyright 2026 Tzeentchnet, under the [GNU General Public License](addons/blender/wow_export/LICENSE), version 2 or later. Its materials are based on wow.export's shaders, as credited in its [NOTICE.txt](addons/blender/wow_export/NOTICE.txt).
+- **The original Blender add-on** in [addons/blender/io_scene_wowobj](addons/blender/io_scene_wowobj) is by Marlamin, Kruithne and contributors, also under the GNU General Public License, version 2 or later.
+
+Licenses of fonts and libraries are listed in [LEGAL](LEGAL).

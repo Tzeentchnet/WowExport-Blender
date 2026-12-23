@@ -67,8 +67,19 @@ const _initialize = async () => {
 
 	// customization elements
 	for (const chr_customization_element_row of (await db2.ChrCustomizationElement.getAllRows()).values()) {
-		if (chr_customization_element_row.ChrCustomizationGeosetID != 0)
-			choice_to_geoset.set(chr_customization_element_row.ChrCustomizationChoiceID, chr_customization_element_row.ChrCustomizationGeosetID);
+		if (chr_customization_element_row.ChrCustomizationGeosetID != 0) {
+			// a choice may control multiple geosets, some of which only apply in
+			// combination with another choice (e.g. vines that match a hair style)
+			const geoset = {
+				geoset_id: chr_customization_element_row.ChrCustomizationGeosetID,
+				related_choice_id: chr_customization_element_row.RelatedChrCustomizationChoiceID
+			};
+
+			if (choice_to_geoset.has(chr_customization_element_row.ChrCustomizationChoiceID))
+				choice_to_geoset.get(chr_customization_element_row.ChrCustomizationChoiceID).push(geoset);
+			else
+				choice_to_geoset.set(chr_customization_element_row.ChrCustomizationChoiceID, [geoset]);
+		}
 
 		if (chr_customization_element_row.ChrCustomizationSkinnedModelID != 0) {
 			// a single choice may carry multiple skinned-model elements (e.g.
@@ -251,13 +262,25 @@ const get_race_models = (race_id) => chr_race_x_chr_model_map.get(race_id);
 const get_chr_race_map = () => chr_race_map;
 const get_chr_race_x_chr_model_map = () => chr_race_x_chr_model_map;
 
-const get_choice_geoset_id = (choice_id) => {
-	const chr_cust_geo_id = choice_to_geoset.get(choice_id);
-	return geoset_map.get(chr_cust_geo_id);
-};
+/**
+ * Get the geosets that a choice controls.
+ * @param {number} choice_id
+ * @param {Set<number>} [active_choice_ids] - only include geosets which apply with these choices
+ * @returns {number[]}
+ */
+const get_choice_geosets = (choice_id, active_choice_ids) => {
+	const geosets = [];
+	for (const { geoset_id, related_choice_id } of choice_to_geoset.get(choice_id) ?? []) {
+		if (active_choice_ids && related_choice_id && !active_choice_ids.has(related_choice_id))
+			continue;
 
-const get_choice_geoset_raw = (choice_id) => choice_to_geoset.get(choice_id);
-const get_geoset_value = (geoset_id) => geoset_map.get(geoset_id);
+		const geoset = geoset_map.get(geoset_id);
+		if (geoset !== undefined)
+			geosets.push(geoset);
+	}
+
+	return geosets;
+};
 
 const get_choice_materials = (choice_id) => choice_to_chr_cust_material_id.get(choice_id);
 const get_chr_cust_material = (mat_id) => chr_cust_mat_map.get(mat_id);
@@ -310,9 +333,7 @@ module.exports = {
 	get_chr_race_map,
 	get_chr_race_x_chr_model_map,
 
-	get_choice_geoset_id,
-	get_choice_geoset_raw,
-	get_geoset_value,
+	get_choice_geosets,
 	get_choice_materials,
 	get_chr_cust_material,
 

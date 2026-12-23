@@ -1721,6 +1721,8 @@ class M2RendererGL {
 	 * @param {object} displays
 	 */
 	async applyReplaceableTextures(displays) {
+		this.replaceable_textures = displays.textures;
+
 		for (let i = 0; i < this.m2.textureTypes.length; i++) {
 			const textureType = this.m2.textureTypes[i];
 			if (textureType >= 11 && textureType < 14)
@@ -1842,20 +1844,29 @@ class M2RendererGL {
 	}
 
 	/**
-	 * Get world transform matrix for an attachment point.
-	 * Combines bone transform with attachment local offset.
-	 * @param {number} attachmentId - attachment ID (e.g., 11 for helmet)
-	 * @returns {Float32Array|null} - 4x4 transform matrix or null if not found
+	 * Get an attachment point of this model
+	 * @param {number} attachmentId
+	 * @returns {{ bone: number, position: number[] }|null}
 	 */
-	getAttachmentTransform(attachmentId) {
+	getAttachment(attachmentId) {
 		if (!this.m2)
 			return null;
 
 		// try m2 first, then skelLoader (modern character models use .skel files)
-		let attachment = this.m2.getAttachmentById(attachmentId);
-		if (!attachment && this.skelLoader?.getAttachmentById)
-			attachment = this.skelLoader.getAttachmentById(attachmentId);
+		return this.m2.getAttachmentById(attachmentId)
+			?? this.skelLoader?.getAttachmentById?.(attachmentId)
+			?? null;
+	}
 
+	/**
+	 * Get world transform matrix for an attachment point.
+	 * Combines bone transform with attachment local offset.
+	 * @param {number} attachmentId - attachment ID (e.g., 11 for helmet)
+	 * @param {boolean} [applyModelMatrix=true] - include the transform of the model in the viewer
+	 * @returns {Float32Array|null} - 4x4 transform matrix or null if not found
+	 */
+	getAttachmentTransform(attachmentId, applyModelMatrix = true) {
+		const attachment = this.getAttachment(attachmentId);
 		if (!attachment)
 			return null;
 
@@ -1887,7 +1898,8 @@ class M2RendererGL {
 		mat4_multiply(result, bone_mat, att_mat);
 
 		// apply character model's transform (rotation from camera controls)
-		mat4_multiply(result, this.model_matrix, result);
+		if (applyModelMatrix)
+			mat4_multiply(result, this.model_matrix, result);
 
 		return result;
 	}

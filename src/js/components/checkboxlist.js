@@ -50,6 +50,16 @@ module.exports = {
 		this.observer.disconnect();
 	},
 
+	watch: {
+		/**
+		 * Invoked when there are other items, for example due to a filter.
+		 */
+		items: function() {
+			this.scroll = 0;
+			this.scrollRel = 0;
+		}
+	},
+
 	computed: {
 		/**
 		 * Offset of the scroll widget in pixels.
@@ -65,7 +75,7 @@ module.exports = {
 		 * capped based on slot count to prevent empty slots appearing.
 		 */
 		scrollIndex: function() {
-			return Math.round((this.items.length - this.slotCount) * this.scrollRel);
+			return Math.max(0, Math.round((this.items.length - this.slotCount) * this.scrollRel));
 		},
 
 		/**
@@ -167,7 +177,7 @@ module.exports = {
 	/**
 	 * HTML mark-up to render for this component.
 	 */
-	template: `<div class="ui-checkboxlist" @wheel="wheelMouse">
+	template: `<div class="ui-checkboxlist" @wheel.prevent="wheelMouse">
 		<div class="scroller" ref="scroller" @mousedown="startMouse" :class="{ using: isScrolling }" :style="{ top: scrollOffset }"><div></div></div>
 		<div v-for="(item, i) in displayItems" class="item" @click="propagateClick($event)" :class="{ selected: item.checked }">
 			<input type="checkbox" v-model="item.checked"/>

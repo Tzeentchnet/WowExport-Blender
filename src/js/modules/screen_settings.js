@@ -32,6 +32,11 @@ module.exports = {
 				<component :is="$components.FileField" v-model="$core.view.configEdit.characterExportPath" :placeholder="default_character_path"></component>
 			</div>
 			<div>
+				<h1>Blender Directory</h1>
+				<p>Local directory which contains Blender. Leave empty to find installed versions automatically.</p>
+				<component :is="$components.FileField" v-model="$core.view.configEdit.blenderDirectory" placeholder="Detect automatically"></component>
+			</div>
+			<div>
 				<h1>Scroll Speed</h1>
 				<p>How many lines at a time you scroll down in the results view (leave at 0 for default scroll amount)</p>
 				<input type="number" v-model.number="$core.view.configEdit.scrollSpeed"/>
@@ -157,7 +162,8 @@ module.exports = {
 			</div>
 			<div>
 				<h1>Export Model Collision</h1>
-				<p>If enabled, M2 models exported as OBJ will also have their collision exported into a .phys.obj file.</p>
+				<p>If enabled, M2 and WMO models exported as OBJ or STL will also have their collision exported into a .phys.obj or .phys.stl file.</p>
+				<p>For WMOs, this also applies to glTF, and .blend files will include the collision.</p>
 				<label class="ui-checkbox">
 					<input type="checkbox" v-model="$core.view.configEdit.modelsExportCollision"/>
 					<span>Enable</span>

@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const BufferWrapper = require('./buffer');
 const constants = require('./constants');
 const log = require('./log');
+const staging = require('./staging');
 const https = require('https');
 const http = require('http');
 
@@ -256,6 +257,9 @@ const downloadFile = async (url, out, partialOfs = -1, partialLen = -1, deflate 
  * @param {string} dir Directory path.
  */
 const createDirectory = async (dir) => {
+	if (staging.contains(dir))
+		return;
+
 	await fsp.mkdir(dir, { recursive: true });
 };
 
@@ -344,6 +348,9 @@ const getFileHash = async (file, method, encoding) => {
  * @param {string} file 
  */
 const fileExists = async (file) => {
+	if (staging.contains(file))
+		return staging.has(file);
+
 	try {
 		await fsp.access(file);
 		return true;

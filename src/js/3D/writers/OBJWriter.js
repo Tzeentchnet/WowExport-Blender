@@ -6,7 +6,10 @@
 const path = require('path');
 const constants = require('../../constants');
 const generics = require('../../generics');
+const staging = require('../../staging');
 const FileWriter = require('../../file-writer');
+
+const PACKED_MAGIC = Buffer.from('WOWMESH1', 'latin1');
 
 class OBJWriter {
 	/**
@@ -133,6 +136,54 @@ class OBJWriter {
 	}
 
 	/**
+	 * Get the contents of this OBJ in a binary form, which is only understood by our Blender extension.
+	 * After the magic value and the size of the header, there is a JSON header followed by the arrays.
+	 * @returns {Buffer}
+	 */
+	pack() {
+		const count = this.verts.length / 3;
+		const has_normals = count > 0 && this.normals.length === count * 3;
+		const has_colors = this.colors?.length === count * 4;
+		const uvs = this.uvs.filter(uv => uv.length === count * 2);
+
+		const header = Buffer.from(JSON.stringify({
+			mtllib: this.mtl ?? null,
+			vertices: count,
+			normals: has_normals,
+			colors: has_colors,
+			uvs: uvs.length,
+			groups: this.meshes.map(mesh => ({
+				name: String(mesh.name),
+				material: mesh.matName || null,
+				triangles: mesh.triangles.length / 3
+			}))
+		}), 'utf8');
+
+		const header_size = Buffer.alloc(4);
+		header_size.writeUInt32LE(header.length);
+
+		const parts = [PACKED_MAGIC, header_size, header];
+		const add = (array) => parts.push(Buffer.from(array.buffer, array.byteOffset, array.byteLength));
+
+		add(Float32Array.from(this.verts));
+		if (has_normals)
+			add(Float32Array.from(this.normals));
+
+		if (has_colors)
+			add(Float32Array.from(this.colors));
+
+		for (const uv of uvs)
+			add(Float32Array.from(uv, (value, i) => this.flip_uvs && i % 2 === 1 ? 1 - value : value));
+
+		for (const mesh of this.meshes) {
+			const offset = mesh.vertexOffset || 0;
+			add(Uint32Array.from(mesh.triangles, index => index + offset));
+		}
+
+		return Buffer.concat(parts);
+	}
+
+	/**
 	 * Write the OBJ file (and associated MTLs).
 	 * @param {boolean} overwrite
 	 */
@@ -140,6 +191,12 @@ class OBJWriter {
 		// If overwriting is disabled, check file existence.
 		if (!overwrite && await generics.fileExists(this.out))
 			return;
+
+		// Blender is able to read our arrays as they are.
+		if (staging.contains(this.out)) {
+			await staging.write(this.out, this.pack());
+			return;
+		}
 
 		await generics.createDirectory(path.dirname(this.out));
 		const writer = new FileWriter(this.out);
@@ -217,6 +274,16 @@ class OBJWriter {
 			}
 		}
 
+		const get_point = (index) => {
+			const point = String(vertMap.get(index) + 1);
+			const uv = hasUV ? uvMap.get(index) + 1 : '';
+
+			if (normals.length > 0)
+				return point + '/' + uv + '/' + (normalMap.get(index) + 1);
+
+			return hasUV ? point + '/' + uv : point;
+		};
+
 		// Write meshes.
 		for (const mesh of this.meshes) {
 			await writer.writeLine('g ' + mesh.name);
@@ -233,11 +300,7 @@ class OBJWriter {
 				const idxB = triangles[i + 1] + offset;
 				const idxC = triangles[i + 2] + offset;
 
-				const pointA = (vertMap.get(idxA) + 1) + '/' + (hasUV ? uvMap.get(idxA) + 1 : '') + '/' + (normalMap.get(idxA) + 1);
-				const pointB = (vertMap.get(idxB) + 1) + '/' + (hasUV ? uvMap.get(idxB) + 1 : '') + '/' + (normalMap.get(idxB) + 1);
-				const pointC = (vertMap.get(idxC) + 1) + '/' + (hasUV ? uvMap.get(idxC) + 1 : '') + '/' + (normalMap.get(idxC) + 1);
-
-				await writer.writeLine('f ' + pointA + ' ' + pointB + ' ' + pointC);
+				await writer.writeLine('f ' + get_point(idxA) + ' ' + get_point(idxB) + ' ' + get_point(idxC));
 			}
 		}
 

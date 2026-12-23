@@ -63,7 +63,14 @@ module.exports = {
 		ADDON_DIR: path.join('scripts', 'addons', 'io_scene_wowobj'), // Install path for add-ons
 		LOCAL_DIR: path.join(INSTALL_PATH, 'addon', 'io_scene_wowobj'), // Local copy of our Blender add-on.
 		ADDON_ENTRY: '__init__.py', // Add-on entry point that contains the version.
-		MIN_VER: 2.8 // Minimum version supported by our add-on.
+		MIN_VER: '2.8', // Minimum version supported by our add-on.
+		EXTENSION_DIR: path.join('extensions', 'user_default', 'wow_export'), // Install path for our extension.
+		EXTENSION_LOCAL_DIR: path.join(INSTALL_PATH, 'addon', 'wow_export'), // Local copy of our Blender extension.
+		EXTENSION_ARCHIVE: path.join(DATA_PATH, 'wow_export_blender.zip'), // Packaged copy of our Blender extension.
+		EXTENSION_MANIFEST: 'blender_manifest.toml', // Extension manifest that contains the version.
+		EXTENSION_MIN_VER: '5.0', // Minimum version supported by our extension.
+		WORKER_SCRIPT: path.join(INSTALL_PATH, 'addon', 'wow_export', 'worker.py'), // Script which creates .blend files.
+		STAGING_DIR: path.join(DATA_PATH, 'blender_staging') // Never created, files for .blend exports are sent to Blender instead.
 	},
 
 	// Defines game-specific constants.

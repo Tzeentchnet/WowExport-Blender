@@ -7,6 +7,7 @@ const core = require('../../core');
 const log = require('../../log');
 const path = require('path');
 const generics = require('../../generics');
+const staging = require('../../staging');
 const listfile = require('../../casc/listfile');
 
 const BLPFile = require('../../casc/blp');
@@ -20,6 +21,108 @@ const GLTFWriter = require('../writers/GLTFWriter');
 const GeosetMapper = require('../GeosetMapper');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
+const { get_slot_name } = require('../../wow/EquipmentSlots');
+
+/**
+ * Get the name of an equipment model. NPC armor has a display, but no item.
+ * @param {{ slot_id: number, item_id?: number, display_id?: number }} equip
+ * @returns {string}
+ */
+const get_equipment_name = ({ slot_id, item_id, display_id }) => {
+	const slot_name = get_slot_name(slot_id) || `Slot${slot_id}`;
+	return !item_id && display_id ? `${slot_name}_Display${display_id}` : `${slot_name}_Item${item_id}`;
+};
+
+// Same as in M2RendererGL.
+const M2_ALPHA_CUTOFF = 128 / 255;
+
+/**
+ * Get the glTF material properties for a texture unit.
+ * @param {M2Loader} m2
+ * @param {object} texUnit
+ * @returns {object|undefined}
+ */
+const get_gltf_surface = (m2, texUnit) => {
+	const material = m2.materials[texUnit?.materialIndex];
+	return material && GLTFWriter.get_surface(material.blendingMode, (material.flags & 0x4) !== 0, M2_ALPHA_CUTOFF);
+};
+
+/**
+ * Convert the position of an attachment point from the coordinates of the game.
+ * @param {number[]} position
+ * @returns {number[]}
+ */
+const convert_attachment_position = ([x, y, z]) => [x, z, -y];
+
+/**
+ * Get the attachment points of a model. Like in the preview, the ones in the model itself have
+ * priority over those in its skeleton.
+ * @param {M2Loader} m2
+ * @param {SKELLoader} [skel]
+ * @returns {Array<{ id: number, bone: number, position: number[] }>}
+ */
+const get_attachments = (m2, skel) => {
+	const ids = new Set([...(m2.attachments ?? []), ...(skel?.attachments ?? [])].map(e => e.id));
+
+	return [...ids].sort((a, b) => a - b)
+		.map(id => m2.getAttachmentById(id) ?? skel?.getAttachmentById(id))
+		.filter(e => e)
+		.map(({ id, bone, position }) => ({ id, bone, position: convert_attachment_position(position) }));
+};
+
+/**
+ * Replace animations of a parent skeleton with those of its child, for example those which
+ * a race has instead of the ones from the race it is based on.
+ * @param {SKELLoader} parent
+ * @param {SKELLoader} child
+ */
+function merge_child_animations(parent, child) {
+	const tracks = ['translation', 'rotation', 'scale'];
+	const bone_count = Math.min(parent.bones.length, child.bones.length);
+
+	for (let i = 0; i < parent.animations.length; i++) {
+		const { id, variationIndex } = parent.animations[i];
+		const child_idx = child.animations.findIndex(e => e.id === id && e.variationIndex === variationIndex);
+
+		// keep the animation of the parent if that of the child could not be loaded
+		if (child_idx < 0 || !child.bones.some(bone => tracks.some(track => bone[track].timestamps[child_idx]?.length > 0)))
+			continue;
+
+		// the duration can be different
+		parent.animations[i] = child.animations[child_idx];
+
+		for (let bi = 0; bi < bone_count; bi++) {
+			for (const track of tracks) {
+				const { timestamps, values } = parent.bones[bi][track];
+				const source = child.bones[bi][track];
+
+				let source_timestamps = source.timestamps[child_idx] ?? [];
+				let source_values = source.values[child_idx] ?? [];
+
+				// bones which are not scaled have the scale of the first animation in the same
+				// skeleton, without this GLTFWriter would use that of the parent
+				if (track === 'scale' && source_timestamps.length === 0 && (source.values[0]?.length > 0 || values[0]?.length > 0)) {
+					source_timestamps = [0];
+					source_values = [source.values[0]?.[0] ?? [1, 1, 1]];
+				}
+
+				if (source_timestamps.length > 0) {
+					// tracks can have less entries than there are animations
+					while (timestamps.length < parent.animations.length) {
+						timestamps.push([]);
+						values.push([]);
+					}
+
+					timestamps[i] = source_timestamps;
+					values[i] = source_values;
+				} else if (i < timestamps.length) {
+					timestamps[i] = [];
+					values[i] = [];
+				}
+			}
+		}
+	}
+}
 
 class M2Exporter {
 	/**
@@ -84,9 +187,10 @@ class M2Exporter {
 	 * @param {ExportHelper} helper
 	 * @param {boolean} [fullTexPaths=false]
 	 * @param {boolean} [glbMode=false]
+	 * @param {string} [modelName] - keeps data textures of models in the same directory apart
 	 * @returns {Map<number, string>}
 	 */
-	async exportTextures(out, raw = false, mtl = null, helper, fullTexPaths = false, glbMode = false) {
+	async exportTextures(out, raw = false, mtl = null, helper, fullTexPaths = false, glbMode = false, modelName = '') {
 		const config = core.view.config;
 		const validTextures = new Map();
 		const texture_buffers = new Map();
@@ -105,7 +209,7 @@ class M2Exporter {
 		// Export data textures first.
 		for (const [textureName, dataTexture] of this.dataTextures) {
 			try {
-				let texFile = 'data-' + textureName + '.png';
+				let texFile = (modelName ? modelName + '_' : '') + 'data-' + textureName + '.png';
 				let texPath = path.join(out, texFile);
 				const matName = 'mat_' + textureName;
 				const data = BufferWrapper.fromBase64(dataTexture.replace(/^data[^,]+,/,''));
@@ -205,13 +309,13 @@ class M2Exporter {
 						// glb mode: convert to PNG buffer without writing
 						const data = await core.view.casc.getFile(texFileDataID);
 						const blp = new BLPFile(data);
-						const png_buffer = blp.toPNG(useAlpha ? 0b1111 : 0b0111);
+						const png_buffer = blp.toModelTexture(useAlpha ? 0b1111 : 0b0111);
 						texture_buffers.set(texFileDataID, png_buffer);
 						log.write('Buffering M2 texture %d for GLB embedding', texFileDataID);
 
 						if (!file_existed)
 							files_to_cleanup.push(texPath);
-					} else if (config.overwriteFiles || !file_existed) {
+					} else if (!staging.has(texPath) && (config.overwriteFiles || !file_existed)) {
 						const data = await core.view.casc.getFile(texFileDataID);
 						log.write('Exporting M2 texture %d -> %s', texFileDataID, texPath);
 
@@ -221,10 +325,10 @@ class M2Exporter {
 						} else {
 							// convert BLP to PNG
 							const blp = new BLPFile(data);
-							await blp.saveToPNG(texPath, useAlpha ? 0b1111 : 0b0111);
+							await blp.toModelTexture(useAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
 						}
 					} else {
-						log.write('Skipping M2 texture export %s (file exists, overwrite disabled)', texPath);
+						log.write('Skipping M2 texture export %s (already exported)', texPath);
 					}
 
 					if (usePosix)
@@ -266,15 +370,16 @@ class M2Exporter {
 		const gltf = new GLTFWriter(out, model_name);
 		log.write('Exporting M2 model %s as %s: %s', model_name, format.toUpperCase(), outGLTF);
 
+		let attachment_skel;
 		if (this.m2.skeletonFileID) {
 			const skel_file = await core.view.casc.getFile(this.m2.skeletonFileID);
-			const skel = new SKELLoader(skel_file);
+			const skel = attachment_skel = new SKELLoader(skel_file);
 
 			await skel.load();
 
 			if (skel.parent_skel_file_id > 0) {
 				const parent_skel_file = await core.view.casc.getFile(skel.parent_skel_file_id);
-				const parent_skel = new SKELLoader(parent_skel_file);
+				const parent_skel = attachment_skel = new SKELLoader(parent_skel_file);
 				await parent_skel.load();
 
 				if (core.view.config.modelsExportAnimations) {
@@ -282,70 +387,31 @@ class M2Exporter {
 					// each skeleton's bone offsets match its own .anim data
 					await parent_skel.loadAnims();
 					await skel.loadAnims();
-
-					// identify which animations come from the child skeleton
-					const child_anim_keys = new Set();
-					if (skel.animFileIDs) {
-						for (const entry of skel.animFileIDs) {
-							if (entry.fileDataID > 0)
-								child_anim_keys.add(`${entry.animID}-${entry.subAnimID}`);
-						}
-					}
-
-					// copy child bone animation data into parent bones for child-specific animations
-					const bone_count = Math.min(parent_skel.bones.length, skel.bones.length);
-					for (let i = 0; i < parent_skel.animations.length; i++) {
-						const anim = parent_skel.animations[i];
-						if (!child_anim_keys.has(`${anim.id}-${anim.variationIndex}`))
-							continue;
-
-						// find matching animation index in child skeleton
-						let child_idx = -1;
-						for (let j = 0; j < skel.animations.length; j++) {
-							if (skel.animations[j].id === anim.id && skel.animations[j].variationIndex === anim.variationIndex) {
-								child_idx = j;
-								break;
-							}
-						}
-
-						if (child_idx < 0)
-							continue;
-
-						// copy decoded keyframe data from child bones into parent bones
-						for (let bi = 0; bi < bone_count; bi++) {
-							const pb = parent_skel.bones[bi];
-							const cb = skel.bones[bi];
-
-							for (const track of ['translation', 'rotation', 'scale']) {
-								if (cb[track].timestamps[child_idx]?.length > 0) {
-									pb[track].timestamps[i] = cb[track].timestamps[child_idx];
-									pb[track].values[i] = cb[track].values[child_idx];
-								}
-							}
-						}
-					}
-
-					gltf.setAnimations(parent_skel.animations);
 				}
 
+				// the child skeleton is authoritative for the animations it contains
+				merge_child_animations(parent_skel, skel);
+
+				gltf.setAnimations(parent_skel.animations);
 				gltf.setBonesArray(parent_skel.bones);
 			} else {
-				if (core.view.config.modelsExportAnimations) {
+				if (core.view.config.modelsExportAnimations)
 					await skel.loadAnims();
-					gltf.setAnimations(skel.animations);
-				}
 
+				gltf.setAnimations(skel.animations);
 				gltf.setBonesArray(skel.bones);
 			}
 
 		} else {
-			if (core.view.config.modelsExportAnimations) {
+			if (core.view.config.modelsExportAnimations)
 				await this.m2.loadAnims();
-				gltf.setAnimations(this.m2.animations);
-			}
 
+			gltf.setAnimations(this.m2.animations);
 			gltf.setBonesArray(this.m2.bones);
 		}
+
+		if (core.view.config.modelsExportAttachments)
+			gltf.setAttachments(get_attachments(this.m2, attachment_skel));
 
 		gltf.setVerticesArray(this.m2.vertices);
 		gltf.setNormalArray(this.m2.normals);
@@ -357,11 +423,11 @@ class M2Exporter {
 
 		let textureMap;
 		if (format === 'glb') {
-			const result = await this.exportTextures(outDir, false, null, helper, true, true);
+			const result = await this.exportTextures(outDir, false, null, helper, true, true, model_name);
 			textureMap = result.validTextures;
 			gltf.setTextureBuffers(result.texture_buffers);
 		} else {
-			textureMap = await this.exportTextures(outDir, false, null, helper, true, false);
+			textureMap = await this.exportTextures(outDir, false, null, helper, true, false, model_name);
 		}
 
 		gltf.setTextureMap(textureMap);
@@ -391,7 +457,12 @@ class M2Exporter {
 					matName = textureMap.get(dataTextureKey).matName;
 			}
 
-			gltf.addMesh(GeosetMapper.getGeosetName(mI, mesh.submeshID), indices, matName);
+			const renderState = this._getRenderState(this.m2, texUnit, textureMap, textureIndex => {
+				const dataTextureKey = 'data-' + this.m2.textureTypes[textureIndex];
+				return textureMap.has(dataTextureKey) ? dataTextureKey : this.m2.textures[textureIndex]?.fileDataID;
+			});
+
+			gltf.addMesh(GeosetMapper.getGeosetName(mI, mesh.submeshID), indices, matName, renderState, get_gltf_surface(this.m2, texUnit));
 		}
 
 		// add equipment models for GLTF export
@@ -405,11 +476,55 @@ class M2Exporter {
 	}
 
 	/**
+	 * Describe how the game renders a texture unit, for inclusion in glTF exports.
+	 * @private
+	 * @param {M2Loader} m2
+	 * @param {object} texUnit
+	 * @param {Map} textureMap
+	 * @param {function} getTextureKey Maps an M2 texture index to a key of textureMap.
+	 * @returns {object|undefined}
+	 */
+	_getRenderState(m2, texUnit, textureMap, getTextureKey) {
+		const material = m2.materials[texUnit?.materialIndex];
+		if (!material)
+			return undefined;
+
+		// glTF images are written in the order of the texture map.
+		const textureKeys = [...textureMap.keys()];
+		const images = [];
+		for (let i = 0; i < texUnit.textureCount; i++)
+			images.push(textureKeys.indexOf(getTextureKey(m2.textureCombos[texUnit.textureComboIndex + i])));
+
+		const state = {
+			blend: material.blendingMode,
+			flags: material.flags,
+			shader: texUnit.shaderID,
+			textureCount: texUnit.textureCount,
+			images
+		};
+
+		const getTrack = track => track?.values.length > 0 ? { timestamps: track.timestamps, values: track.values } : undefined;
+		const transforms = [0, 1].map(i => {
+			const transform = m2.textureTransforms[m2.textureTransformsLookup[texUnit.textureTransformComboIndex + i]];
+			return transform ? {
+				translation: getTrack(transform.translation),
+				rotation: getTrack(transform.rotation),
+				scaling: getTrack(transform.scaling)
+			} : null;
+		});
+
+		if (transforms.some(e => e !== null))
+			state.transforms = transforms;
+
+		return state;
+	}
+
+	/**
 	 * Add equipment model to GLTF writer.
 	 * @private
 	 */
 	async _addEquipmentToGLTF(gltf, equip, textureMap, outDir, format, helper) {
-		const { slot_id, item_id, renderer, vertices, normals, uv, uv2, boneIndices, boneWeights, textures, is_collection_style } = equip;
+		const { slot_id, item_id, renderer, vertices, normals, uv, uv2, boneIndices, boneWeights, textures, attachment, is_collection_style } = equip;
 
 		if (!renderer?.m2)
 			return;
@@ -421,21 +536,27 @@ class M2Exporter {
 		if (!skin)
 			return;
 
-		const slot_name = require('../../wow/EquipmentSlots').get_slot_name(slot_id) || `Slot${slot_id}`;
+		const equip_name = get_equipment_name(equip);
 
 		// export equipment textures and build material map
 		const config = core.view.config;
 		const equipTextures = new Map();
 
-		if (config.modelsExportTextures && textures) {
-			for (let i = 0; i < textures.length; i++) {
-				const texFileDataID = textures[i];
+		if (config.modelsExportTextures) {
+			// item textures are looked up by index, the rest belong to the model itself
+			const item_texture_count = textures?.length ?? 0;
+			const all_textures = [...(textures ?? []), ...m2.textures.map(texture => texture.fileDataID)];
+
+			for (let i = 0; i < all_textures.length; i++) {
+				const texFileDataID = all_textures[i];
 				if (!texFileDataID || texFileDataID <= 0)
 					continue;
 
 				// use existing texture if already exported
 				if (textureMap.has(texFileDataID)) {
-					equipTextures.set(i, textureMap.get(texFileDataID));
+					if (i < item_texture_count)
+						equipTextures.set(i, textureMap.get(texFileDataID));
+
 					continue;
 				}
 
@@ -461,13 +582,13 @@ class M2Exporter {
 					if (format === 'glb') {
 						const data = await core.view.casc.getFile(texFileDataID);
 						const blp = new BLPFile(data);
-						const png_buffer = await blp.toPNG(config.modelsExportAlpha ? 0b1111 : 0b0111);
+						const png_buffer = blp.toModelTexture(config.modelsExportAlpha ? 0b1111 : 0b0111);
 
 						gltf.texture_buffers.set(texFileDataID, png_buffer);
 					} else if (config.overwriteFiles || !await generics.fileExists(texPath)) {
 						const data = await core.view.casc.getFile(texFileDataID);
 						const blp = new BLPFile(data);
-						await blp.saveToPNG(texPath, config.modelsExportAlpha ? 0b1111 : 0b0111);
+						await blp.toModelTexture(config.modelsExportAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
 					}
 
 					const usePosix = config.pathFormat === 'posix';
@@ -476,7 +597,8 @@ class M2Exporter {
 
 					const texInfo = { matName, matPathRelative: texFile, matPath: texPath };
 					textureMap.set(texFileDataID, texInfo);
-					equipTextures.set(i, texInfo);
+					if (i < item_texture_count)
+						equipTextures.set(i, texInfo);
 				} catch (e) {
 					log.write('Failed to export equipment GLTF texture %d: %s', texFileDataID, e.message);
 				}
@@ -519,22 +641,39 @@ class M2Exporter {
 				}
 			}
 
+			const renderState = this._getRenderState(m2, texUnit, textureMap, textureIndex => {
+				const textureType = m2.textureTypes[textureIndex];
+				if (textureType >= 11 && textureType < 14)
+					return textures?.[textureType - 11];
+
+				if (textureType > 1 && textureType < 5)
+					return textures?.[textureType - 2];
+
+				return m2.textures[textureIndex]?.fileDataID;
+			});
+
 			meshes.push({
 				name: `${mesh_idx++}`,
 				triangles,
-				matName
+				matName,
+				renderState,
+				surface: get_gltf_surface(m2, texUnit)
 			});
 		}
 
 		// add equipment to GLTF
 		gltf.addEquipmentModel({
-			name: `${slot_name}_Item${item_id}`,
+			name: equip_name,
 			vertices: vertices,
 			normals: normals,
 			uv: uv,
 			uv2: uv2,
 			boneIndices: is_collection_style ? boneIndices : null,
 			boneWeights: is_collection_style ? boneWeights : null,
+			attachment: attachment ? {
+				bone: attachment.bone,
+				position: convert_attachment_position(attachment.position)
+			} : null,
 			meshes
 		});
 
@@ -607,7 +746,7 @@ class M2Exporter {
 					if (config.overwriteFiles || !await generics.fileExists(texPath)) {
 						const data = await core.view.casc.getFile(texFileDataID);
 						const blp = new BLPFile(data);
-						await blp.saveToPNG(texPath, useAlpha ? 0b1111 : 0b0111);
+						await blp.toModelTexture(useAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
 						log.write('Exported equipment texture %d -> %s', texFileDataID, texPath);
 					}
 
@@ -626,7 +765,7 @@ class M2Exporter {
 		}
 
 		// add equipment meshes
-		const slot_name = require('../../wow/EquipmentSlots').get_slot_name(slot_id) || `Slot${slot_id}`;
+		const equip_name = get_equipment_name(equip);
 		let mesh_idx = 0;
 
 		for (let mI = 0; mI < skin.subMeshes.length; mI++) {
@@ -661,7 +800,7 @@ class M2Exporter {
 				}
 			}
 
-			const meshName = `${slot_name}_Item${item_id}_${mesh_idx++}`;
+			const meshName = `${equip_name}_${mesh_idx++}`;
 			obj.addMesh(meshName, verts, matName);
 		}
 
@@ -689,7 +828,7 @@ class M2Exporter {
 		stl.appendGeometry(vertices, normals);
 
 		// add equipment meshes
-		const slot_name = require('../../wow/EquipmentSlots').get_slot_name(slot_id) || `Slot${slot_id}`;
+		const equip_name = get_equipment_name(equip);
 		let mesh_idx = 0;
 
 		for (let mI = 0; mI < skin.subMeshes.length; mI++) {
@@ -702,7 +841,7 @@ class M2Exporter {
 			for (let vI = 0; vI < mesh.triangleCount; vI++)
 				verts[vI] = skin.indices[skin.triangles[mesh.triangleStart + vI]];
 
-			const meshName = `${slot_name}_Item${item_id}_${mesh_idx++}`;
+			const meshName = `${equip_name}_${mesh_idx++}`;
 			stl.addMesh(meshName, verts);
 		}
 
@@ -715,37 +854,62 @@ class M2Exporter {
 	 * @param {boolean} exportCollision
 	 * @param {ExportHelper} helper
 	 * @param {Array} fileManifest
+	 * @param {boolean} split_geosets - Export a file for each geoset and equipped item instead.
+	 * @returns {Promise<Array<string>|undefined>} Paths of the OBJ files, unless cancelled.
 	 */
-	async exportAsOBJ(out, exportCollision = false, helper, fileManifest) {
+	async exportAsOBJ(out, exportCollision = false, helper, fileManifest, split_geosets = false) {
 		await this.m2.load();
 		const skin = await this.m2.getSkin(0);
 
 		const config = core.view.config;
-		const exportMeta = core.view.config.exportM2Meta;
+		const exportMeta = core.view.config.exportM2Meta || ExportHelper.stagingDirectory !== null;
 		const exportBones = core.view.config.exportM2Bones;
 
-		const obj = new OBJWriter(out);
-		obj.flip_uvs = true;
 		const mtl = new MTLWriter(ExportHelper.replaceExtension(out, '.mtl'));
 
 		const outDir = path.dirname(out);
 
 		// Use internal M2 name or fallback to the OBJ file name.
 		const model_name = path.basename(out, '.obj');
-		obj.setName(model_name);
 
 		log.write('Exporting M2 model %s as OBJ: %s', model_name, out);
 
-		// verts, normals, UVs - use posed geometry if available
-		obj.setVertArray(this.posedVertices ?? this.m2.vertices);
-		obj.setNormalArray(this.posedNormals ?? this.m2.normals);
-		obj.addUVArray(this.m2.uv);
+		const create_obj = (file) => {
+			const obj = new OBJWriter(file);
+			obj.flip_uvs = true;
+			obj.setName(path.basename(file, '.obj'));
+			return obj;
+		};
 
-		if (core.view.config.modelsExportUV2)
-			obj.addUVArray(this.m2.uv2);
+		const create_model_obj = (file) => {
+			const obj = create_obj(file);
+
+			// verts, normals, UVs - use posed geometry if available
+			obj.setVertArray(this.posedVertices ?? this.m2.vertices);
+			obj.setNormalArray(this.posedNormals ?? this.m2.normals);
+			obj.addUVArray(this.m2.uv);
+
+			if (core.view.config.modelsExportUV2 || ExportHelper.stagingDirectory !== null)
+				obj.addUVArray(this.m2.uv2);
+
+			return obj;
+		};
+
+		const objs = new Map();
+		if (!split_geosets)
+			objs.set(out, create_model_obj(out));
+
+		// everything goes in the same file unless geosets are split.
+		const get_obj = (name, create) => {
+			const file = split_geosets ? path.join(outDir, model_name + '_' + ExportHelper.sanitizeFilename(name) + '.obj') : out;
+			if (!objs.has(file))
+				objs.set(file, create(file));
+
+			return objs.get(file);
+		};
 
 		// Textures
-		const validTextures = await this.exportTextures(outDir, false, mtl, helper);
+		const validTextures = await this.exportTextures(outDir, false, mtl, helper, false, false, model_name);
 		for (const [texFileDataID, texInfo] of validTextures)
 			fileManifest?.push({ type: 'PNG', fileDataID: texFileDataID, file: texInfo.matPath });
 
@@ -867,7 +1031,10 @@ class M2Exporter {
 					matName = validTextures.get(dataTextureKey).matName;
 			}
 
-			obj.addMesh(GeosetMapper.getGeosetName(mI, mesh.submeshID), verts, matName);
+			// a geoset can have several meshes, for example with different textures.
+			const geoset_name = GeosetMapper.getGeosetName(mI, mesh.submeshID);
+			const obj = get_obj(geoset_name, create_model_obj);
+			obj.addMesh(geoset_name, verts, matName);
 		}
 
 		// export equipment models if present
@@ -876,28 +1043,40 @@ class M2Exporter {
 				if (helper.isCancelled())
 					return;
 
+				// items can have several models, such as those of each shoulder.
+				const obj = get_obj(get_equipment_name(equip), create_obj);
 				await this._exportEquipmentToOBJ(obj, mtl, outDir, equip, validTextures, helper, fileManifest);
 			}
 		}
 
-		if (!mtl.isEmpty)
-			obj.setMaterialLibrary(path.basename(mtl.out));
+		for (const [file, obj] of objs) {
+			// equipment can be entirely hidden.
+			if (split_geosets && obj.meshes.length === 0) {
+				objs.delete(file);
+				continue;
+			}
 
-		await obj.write(config.overwriteFiles);
-		fileManifest?.push({ type: 'OBJ', fileDataID: this.fileDataID, file: obj.out });
+			if (!mtl.isEmpty)
+				obj.setMaterialLibrary(path.basename(mtl.out));
+
+			await obj.write(config.overwriteFiles);
+			fileManifest?.push({ type: 'OBJ', fileDataID: this.fileDataID, file: obj.out });
+		}
 
 		await mtl.write(config.overwriteFiles);
 		fileManifest?.push({ type: 'MTL', fileDataID: this.fileDataID, file: mtl.out });
 
 		if (exportCollision) {
 			const phys = new OBJWriter(ExportHelper.replaceExtension(out, '.phys.obj'));
+			// normals are left out, as they are for triangles rather than vertices.
 			phys.setVertArray(this.m2.collisionPositions);
-			phys.setNormalArray(this.m2.collisionNormals);
 			phys.addMesh('Collision', this.m2.collisionIndices);
 
 			await phys.write(config.overwriteFiles);
 			fileManifest?.push({ type: 'PHYS_OBJ', fileDataID: this.fileDataID, file: phys.out });
 		}
+
+		return [...objs.keys()];
 	}
 
 	/**
@@ -956,8 +1135,8 @@ class M2Exporter {
 
 		if (exportCollision) {
 			const phys = new STLWriter(ExportHelper.replaceExtension(out, '.phys.stl'));
+			// normals are left out, as they are for triangles rather than vertices.
 			phys.setVertArray(this.m2.collisionPositions);
-			phys.setNormalArray(this.m2.collisionNormals);
 			phys.addMesh('Collision', this.m2.collisionIndices);
 
 			await phys.write(config.overwriteFiles);

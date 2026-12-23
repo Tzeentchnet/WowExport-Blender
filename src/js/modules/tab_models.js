@@ -2,6 +2,7 @@ const log = require('../log');
 const util = require('util');
 const path = require('path');
 const ExportHelper = require('../casc/export-helper');
+const BlendExporter = require('../3D/exporters/BlendExporter');
 const listfile = require('../casc/listfile');
 const EncryptionError = require('../casc/blte-reader').EncryptionError;
 const InstallType = require('../install-type');
@@ -202,6 +203,12 @@ const export_files = async (core, files, is_local = false, export_id = -1) => {
 		return;
 	}
 
+	const blend = format === 'BLEND' ? await BlendExporter.open() : null;
+	if (format === 'BLEND' && blend === null) {
+		export_paths?.close();
+		return;
+	}
+
 	const casc = core.view.casc;
 	const helper = new ExportHelper(files.length, 'model');
 	helper.start();
@@ -268,7 +275,8 @@ const export_files = async (core, files, is_local = false, export_id = -1) => {
 				wmo_group_mask: is_active ? core.view.modelViewerWMOGroups : null,
 				wmo_set_mask: is_active ? core.view.modelViewerWMOSets : null,
 				active_renderer: is_active ? active_renderer : null,
-				export_paths
+				export_paths,
+				blend
 			});
 
 			helper.mark(mark_name, true);
@@ -279,6 +287,7 @@ const export_files = async (core, files, is_local = false, export_id = -1) => {
 		}
 	}
 
+	await blend?.close();
 	helper.finish();
 	export_paths?.close();
 };
@@ -418,13 +427,21 @@ module.exports = {
 					<input type="checkbox" v-model="$core.view.config.modelsExportAlpha"/>
 					<span>Texture Alpha</span>
 				</label>
-				<label v-if="$core.view.config.exportModelFormat === 'GLTF' && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Include animations in export">
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportModelFormat) && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Include animations in export">
 					<input type="checkbox" v-model="$core.view.config.modelsExportAnimations"/>
 					<span>Export animations</span>
+				</label>
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportModelFormat) && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Include points where weapons, armor and effects are attached">
+					<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
+					<span>Export attachment points</span>
 				</label>
 				<label v-if="($core.view.config.exportModelFormat === 'OBJ' || $core.view.config.exportModelFormat === 'STL') && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Apply current animation pose to exported geometry">
 					<input type="checkbox" v-model="$core.view.config.modelsExportApplyPose"/>
 					<span>Apply pose</span>
+				</label>
+				<label v-if="$core.view.config.exportModelFormat === 'OBJ' && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Export each geoset as a separate OBJ file">
+					<input type="checkbox" v-model="$core.view.config.modelsExportSplitGeosets"/>
+					<span>Split Geosets</span>
 				</label>
 				<template v-if="$core.view.config.exportModelFormat === 'RAW'">
 					<label class="ui-checkbox" title="Export raw .skin files with M2 exports">
@@ -456,10 +473,7 @@ module.exports = {
 				</template>
 				<template v-if="$core.view.modelViewerActiveType === 'm2'">
 					<span class="header">Geosets</span>
-					<component :is="$components.Checkboxlist" :items="$core.view.modelViewerGeosets"></component>
-					<div class="list-toggles">
-						<a @click="$core.view.setAllGeosets(true, $core.view.modelViewerGeosets)">Enable All</a> / <a @click="$core.view.setAllGeosets(false, $core.view.modelViewerGeosets)">Disable All</a>
-					</div>
+					<component :is="$components.FilteredCheckboxlist" :items="$core.view.modelViewerGeosets"></component>
 					<template v-if="$core.view.config.modelsExportTextures">
 						<span class="header">Skins</span>
 						<component :is="$components.Listboxb" :items="$core.view.modelViewerSkins" v-model:selection="$core.view.modelViewerSkinsSelection" :single="true"></component>
@@ -467,10 +481,7 @@ module.exports = {
 				</template>
 				<template v-if="$core.view.modelViewerActiveType === 'wmo'">
 					<span class="header">WMO Groups</span>
-					<component :is="$components.Checkboxlist" :items="$core.view.modelViewerWMOGroups"></component>
-					<div class="list-toggles">
-						<a @click="$core.view.setAllWMOGroups(true)">Enable All</a> / <a @click="$core.view.setAllWMOGroups(false)">Disable All</a>
-					</div>
+					<component :is="$components.FilteredCheckboxlist" :items="$core.view.modelViewerWMOGroups"></component>
 					<span class="header">Doodad Sets</span>
 					<component :is="$components.Checkboxlist" :items="$core.view.modelViewerWMOSets"></component>
 				</template>

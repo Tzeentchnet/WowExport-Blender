@@ -1,6 +1,28 @@
 This file contains licenses defined and directly inherited by this project.
 For third-party licenses for nwjs and dependencies, see nwjs.html.
 ---------------------------------------------------------------------------------
+WowExport-Blender
+https://github.com/Tzeentchnet/WowExport-Blender
+
+An independent fork of wow.export. Changes made in this fork are
+Copyright (c) 2026 Tzeentchnet and available under the same MIT License as
+wow.export, found below, except for the Blender extension.
+---------------------------------------------------------------------------------
+wow.export extension for Blender (addon/wow_export)
+https://github.com/Tzeentchnet/WowExport-Blender
+
+Copyright (c) 2026 Tzeentchnet
+
+Licensed under the GNU General Public License, version 2 or (at your option) any
+later version. The full license is in the LICENSE file of the extension, and
+notices for code it is based on are in its NOTICE.txt.
+---------------------------------------------------------------------------------
+Original wow.export add-on for Blender (addon/io_scene_wowobj)
+https://github.com/Kruithne/wow.export
+
+By Marlamin, Kruithne and contributors. Licensed under the GNU General Public
+License, version 2 or (at your option) any later version.
+---------------------------------------------------------------------------------
 wow.export
 https://github.com/Kruithne/wow.export
 
