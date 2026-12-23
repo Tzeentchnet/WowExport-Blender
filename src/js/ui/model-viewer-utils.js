@@ -387,8 +387,9 @@ const export_model = async (options) => {
 				}
 
 				if (format === 'OBJ') {
-					await exporter.exportAsOBJ(final_export_path, core.view.config.modelsExportCollision, helper, file_manifest);
-					await export_paths?.writeLine('M2_OBJ:' + final_export_path);
+					const files = await exporter.exportAsOBJ(final_export_path, core.view.config.modelsExportCollision, helper, file_manifest, core.view.config.modelsExportSplitGeosets);
+					for (const file of files ?? [final_export_path])
+						await export_paths?.writeLine('M2_OBJ:' + file);
 				} else if (format === 'STL') {
 					await exporter.exportAsSTL(final_export_path, core.view.config.modelsExportCollision, helper, file_manifest);
 					await export_paths?.writeLine('M2_STL:' + final_export_path);

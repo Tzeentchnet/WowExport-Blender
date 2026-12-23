@@ -854,8 +854,10 @@ class M2Exporter {
 	 * @param {boolean} exportCollision
 	 * @param {ExportHelper} helper
 	 * @param {Array} fileManifest
+	 * @param {boolean} split_geosets - Export a file for each geoset and equipped item instead.
+	 * @returns {Promise<Array<string>|undefined>} Paths of the OBJ files, unless cancelled.
 	 */
-	async exportAsOBJ(out, exportCollision = false, helper, fileManifest) {
+	async exportAsOBJ(out, exportCollision = false, helper, fileManifest, split_geosets = false) {
 		await this.m2.load();
 		const skin = await this.m2.getSkin(0);
 
@@ -863,25 +865,48 @@ class M2Exporter {
 		const exportMeta = core.view.config.exportM2Meta || ExportHelper.stagingDirectory !== null;
 		const exportBones = core.view.config.exportM2Bones;
 
-		const obj = new OBJWriter(out);
-		obj.flip_uvs = true;
 		const mtl = new MTLWriter(ExportHelper.replaceExtension(out, '.mtl'));
 
 		const outDir = path.dirname(out);
 
 		// Use internal M2 name or fallback to the OBJ file name.
 		const model_name = path.basename(out, '.obj');
-		obj.setName(model_name);
 
 		log.write('Exporting M2 model %s as OBJ: %s', model_name, out);
 
-		// verts, normals, UVs - use posed geometry if available
-		obj.setVertArray(this.posedVertices ?? this.m2.vertices);
-		obj.setNormalArray(this.posedNormals ?? this.m2.normals);
-		obj.addUVArray(this.m2.uv);
+		const create_obj = (file) => {
+			const obj = new OBJWriter(file);
+			obj.flip_uvs = true;
+			obj.setName(path.basename(file, '.obj'));
+			return obj;
+		};
 
-		if (core.view.config.modelsExportUV2 || ExportHelper.stagingDirectory !== null)
-			obj.addUVArray(this.m2.uv2);
+		const create_model_obj = (file) => {
+			const obj = create_obj(file);
+
+			// verts, normals, UVs - use posed geometry if available
+			obj.setVertArray(this.posedVertices ?? this.m2.vertices);
+			obj.setNormalArray(this.posedNormals ?? this.m2.normals);
+			obj.addUVArray(this.m2.uv);
+
+			if (core.view.config.modelsExportUV2 || ExportHelper.stagingDirectory !== null)
+				obj.addUVArray(this.m2.uv2);
+
+			return obj;
+		};
+
+		const objs = new Map();
+		if (!split_geosets)
+			objs.set(out, create_model_obj(out));
+
+		// everything goes in the same file unless geosets are split.
+		const get_obj = (name, create) => {
+			const file = split_geosets ? path.join(outDir, model_name + '_' + ExportHelper.sanitizeFilename(name) + '.obj') : out;
+			if (!objs.has(file))
+				objs.set(file, create(file));
+
+			return objs.get(file);
+		};
 
 		// Textures
 		const validTextures = await this.exportTextures(outDir, false, mtl, helper, false, false, model_name);
@@ -1006,7 +1031,10 @@ class M2Exporter {
 					matName = validTextures.get(dataTextureKey).matName;
 			}
 
-			obj.addMesh(GeosetMapper.getGeosetName(mI, mesh.submeshID), verts, matName);
+			// a geoset can have several meshes, for example with different textures.
+			const geoset_name = GeosetMapper.getGeosetName(mI, mesh.submeshID);
+			const obj = get_obj(geoset_name, create_model_obj);
+			obj.addMesh(geoset_name, verts, matName);
 		}
 
 		// export equipment models if present
@@ -1015,15 +1043,25 @@ class M2Exporter {
 				if (helper.isCancelled())
 					return;
 
+				// items can have several models, such as those of each shoulder.
+				const obj = get_obj(get_equipment_name(equip), create_obj);
 				await this._exportEquipmentToOBJ(obj, mtl, outDir, equip, validTextures, helper, fileManifest);
 			}
 		}
 
-		if (!mtl.isEmpty)
-			obj.setMaterialLibrary(path.basename(mtl.out));
+		for (const [file, obj] of objs) {
+			// equipment can be entirely hidden.
+			if (split_geosets && obj.meshes.length === 0) {
+				objs.delete(file);
+				continue;
+			}
 
-		await obj.write(config.overwriteFiles);
-		fileManifest?.push({ type: 'OBJ', fileDataID: this.fileDataID, file: obj.out });
+			if (!mtl.isEmpty)
+				obj.setMaterialLibrary(path.basename(mtl.out));
+
+			await obj.write(config.overwriteFiles);
+			fileManifest?.push({ type: 'OBJ', fileDataID: this.fileDataID, file: obj.out });
+		}
 
 		await mtl.write(config.overwriteFiles);
 		fileManifest?.push({ type: 'MTL', fileDataID: this.fileDataID, file: mtl.out });
@@ -1037,6 +1075,8 @@ class M2Exporter {
 			await phys.write(config.overwriteFiles);
 			fileManifest?.push({ type: 'PHYS_OBJ', fileDataID: this.fileDataID, file: phys.out });
 		}
+
+		return [...objs.keys()];
 	}
 
 	/**

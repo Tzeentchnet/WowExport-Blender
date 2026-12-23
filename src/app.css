@@ -1460,6 +1460,9 @@ input[type=number]::-webkit-outer-spin-button {
 	padding-right: 20px;
 	box-sizing: border-box;
 }
+#model-sidebar, #creature-sidebar, #decor-sidebar {
+	overflow-y: auto;
+}
 .sidebar span.header {
 	display: block;
 	margin: 5px 0;
@@ -1469,6 +1472,17 @@ input[type=number]::-webkit-outer-spin-button {
 }
 .sidebar .ui-checkboxlist {
 	margin-top: 10px;
+	min-height: 80px;
+	resize: vertical;
+}
+.ui-filtered-checkboxlist input[type=text], input[type=text].geoset-filter {
+	width: 100%;
+	margin: 0;
+	padding: 5px 8px;
+	box-sizing: border-box;
+}
+input[type=text].geoset-filter {
+	margin-bottom: 8px;
 }
 .sidebar .camera-field {
 	display: flex;

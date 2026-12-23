@@ -276,7 +276,7 @@ module.exports = {
 	/**
 	 * HTML mark-up to render for this component.
 	 */
-	template: `<div class="ui-listbox" @wheel="wheelMouse">
+	template: `<div class="ui-listbox" @wheel.prevent="wheelMouse">
 		<div class="scroller" ref="scroller" @mousedown="startMouse" :class="{ using: isScrolling }" :style="{ top: scrollOffset }"><div></div></div>
 		<div v-for="(item, i) in displayItems" class="item" @click="selectItem(item, $event)" :class="{ selected: selection.includes(item) }">
 			<span class="sub sub-0">{{ item.label }}</span>

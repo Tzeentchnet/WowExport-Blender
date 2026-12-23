@@ -439,6 +439,10 @@ module.exports = {
 					<input type="checkbox" v-model="$core.view.config.modelsExportApplyPose"/>
 					<span>Apply pose</span>
 				</label>
+				<label v-if="$core.view.config.exportModelFormat === 'OBJ' && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Export each geoset as a separate OBJ file">
+					<input type="checkbox" v-model="$core.view.config.modelsExportSplitGeosets"/>
+					<span>Split Geosets</span>
+				</label>
 				<template v-if="$core.view.config.exportModelFormat === 'RAW'">
 					<label class="ui-checkbox" title="Export raw .skin files with M2 exports">
 						<input type="checkbox" v-model="$core.view.config.modelsExportSkin"/>
@@ -469,10 +473,7 @@ module.exports = {
 				</template>
 				<template v-if="$core.view.modelViewerActiveType === 'm2'">
 					<span class="header">Geosets</span>
-					<component :is="$components.Checkboxlist" :items="$core.view.modelViewerGeosets"></component>
-					<div class="list-toggles">
-						<a @click="$core.view.setAllGeosets(true, $core.view.modelViewerGeosets)">Enable All</a> / <a @click="$core.view.setAllGeosets(false, $core.view.modelViewerGeosets)">Disable All</a>
-					</div>
+					<component :is="$components.FilteredCheckboxlist" :items="$core.view.modelViewerGeosets"></component>
 					<template v-if="$core.view.config.modelsExportTextures">
 						<span class="header">Skins</span>
 						<component :is="$components.Listboxb" :items="$core.view.modelViewerSkins" v-model:selection="$core.view.modelViewerSkinsSelection" :single="true"></component>
@@ -480,10 +481,7 @@ module.exports = {
 				</template>
 				<template v-if="$core.view.modelViewerActiveType === 'wmo'">
 					<span class="header">WMO Groups</span>
-					<component :is="$components.Checkboxlist" :items="$core.view.modelViewerWMOGroups"></component>
-					<div class="list-toggles">
-						<a @click="$core.view.setAllWMOGroups(true)">Enable All</a> / <a @click="$core.view.setAllWMOGroups(false)">Disable All</a>
-					</div>
+					<component :is="$components.FilteredCheckboxlist" :items="$core.view.modelViewerWMOGroups"></component>
 					<span class="header">Doodad Sets</span>
 					<component :is="$components.Checkboxlist" :items="$core.view.modelViewerWMOSets"></component>
 				</template>

@@ -989,6 +989,7 @@ const export_files = async (core, entries) => {
 					}
 
 					const mark_file_name = ExportHelper.getRelativeExport(final_path);
+					let files = [final_path];
 
 					try {
 						add_equipment_to_export(exporter, format, export_character ?? {
@@ -1000,7 +1001,7 @@ const export_files = async (core, entries) => {
 						if (format === 'BLEND')
 							await blend.export(final_path, '.glb', helper, staged_path => exporter.exportAsGLTF(staged_path, helper, 'glb'));
 						else if (format === 'OBJ')
-							await exporter.exportAsOBJ(final_path, false, helper, file_manifest);
+							files = await exporter.exportAsOBJ(final_path, false, helper, file_manifest, core.view.config.modelsExportSplitGeosets) ?? files;
 						else if (format === 'STL')
 							await exporter.exportAsSTL(final_path, false, helper, file_manifest);
 						else
@@ -1010,7 +1011,9 @@ const export_files = async (core, entries) => {
 							dispose_export_character(export_character);
 					}
 
-					await export_paths?.writeLine('M2_' + format + ':' + final_path);
+					for (const file of files)
+						await export_paths?.writeLine('M2_' + format + ':' + file);
+
 					helper.mark(mark_file_name, true);
 				}
 			} catch (e) {
@@ -1187,20 +1190,18 @@ module.exports = {
 					<input type="checkbox" v-model="$core.view.config.modelsExportApplyPose"/>
 					<span>Apply pose</span>
 				</label>
+				<label v-if="$core.view.config.exportCreatureFormat === 'OBJ' && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Export each geoset as a separate OBJ file">
+					<input type="checkbox" v-model="$core.view.config.modelsExportSplitGeosets"/>
+					<span>Split Geosets</span>
+				</label>
 				<template v-if="$core.view.creatureViewerActiveType === 'm2'">
 					<template v-if="$core.view.creatureViewerEquipment.length > 0">
 						<span class="header">Equipment</span>
-						<component :is="$components.Checkboxlist" :items="$core.view.creatureViewerEquipment"></component>
-						<div class="list-toggles">
-							<a @click="$core.view.setAllCreatureEquipment(true)">Enable All</a> / <a @click="$core.view.setAllCreatureEquipment(false)">Disable All</a>
-						</div>
+						<component :is="$components.FilteredCheckboxlist" :items="$core.view.creatureViewerEquipment"></component>
 					</template>
 					<template v-if="$core.view.creatureViewerGeosets.length > 0">
 						<span class="header">Geosets</span>
-						<component :is="$components.Checkboxlist" :items="$core.view.creatureViewerGeosets"></component>
-						<div class="list-toggles">
-							<a @click="$core.view.setAllCreatureGeosets(true)">Enable All</a> / <a @click="$core.view.setAllCreatureGeosets(false)">Disable All</a>
-						</div>
+						<component :is="$components.FilteredCheckboxlist" :items="$core.view.creatureViewerGeosets"></component>
 					</template>
 					<template v-if="$core.view.config.modelsExportTextures && $core.view.creatureViewerSkins.length > 0">
 						<span class="header">Skins</span>
@@ -1209,10 +1210,7 @@ module.exports = {
 				</template>
 				<template v-if="$core.view.creatureViewerActiveType === 'wmo'">
 					<span class="header">WMO Groups</span>
-					<component :is="$components.Checkboxlist" :items="$core.view.creatureViewerWMOGroups"></component>
-					<div class="list-toggles">
-						<a @click="$core.view.setAllCreatureWMOGroups(true)">Enable All</a> / <a @click="$core.view.setAllCreatureWMOGroups(false)">Disable All</a>
-					</div>
+					<component :is="$components.FilteredCheckboxlist" :items="$core.view.creatureViewerWMOGroups"></component>
 					<span class="header">Doodad Sets</span>
 					<component :is="$components.Checkboxlist" :items="$core.view.creatureViewerWMOSets"></component>
 				</template>

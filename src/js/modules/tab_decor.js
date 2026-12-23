@@ -365,19 +365,17 @@ module.exports = {
 					<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
 					<span>Export attachment points</span>
 				</label>
+				<label v-if="$core.view.config.exportDecorFormat === 'OBJ' && $core.view.decorViewerActiveType === 'm2'" class="ui-checkbox" title="Export each geoset as a separate OBJ file">
+					<input type="checkbox" v-model="$core.view.config.modelsExportSplitGeosets"/>
+					<span>Split Geosets</span>
+				</label>
 				<template v-if="$core.view.decorViewerActiveType === 'm2'">
 					<span class="header">Geosets</span>
-					<component :is="$components.Checkboxlist" :items="$core.view.decorViewerGeosets"></component>
-					<div class="list-toggles">
-						<a @click="$core.view.setAllDecorGeosets(true)">Enable All</a> / <a @click="$core.view.setAllDecorGeosets(false)">Disable All</a>
-					</div>
+					<component :is="$components.FilteredCheckboxlist" :items="$core.view.decorViewerGeosets"></component>
 				</template>
 				<template v-if="$core.view.decorViewerActiveType === 'wmo'">
 					<span class="header">WMO Groups</span>
-					<component :is="$components.Checkboxlist" :items="$core.view.decorViewerWMOGroups"></component>
-					<div class="list-toggles">
-						<a @click="$core.view.setAllDecorWMOGroups(true)">Enable All</a> / <a @click="$core.view.setAllDecorWMOGroups(false)">Disable All</a>
-					</div>
+					<component :is="$components.FilteredCheckboxlist" :items="$core.view.decorViewerWMOGroups"></component>
 					<span class="header">Doodad Sets</span>
 					<component :is="$components.Checkboxlist" :items="$core.view.decorViewerWMOSets"></component>
 				</template>

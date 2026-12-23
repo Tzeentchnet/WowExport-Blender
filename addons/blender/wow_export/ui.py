@@ -99,7 +99,7 @@ class ImportOptions:
     import_animations: BoolProperty(name='Animations', description='Create an Action for every exported animation (glTF/GLB)', default=True)
     import_attachments: BoolProperty(name='Attachment Points', description='Create an empty for every exported attachment point (glTF/GLB)', default=True)
     import_collision: BoolProperty(name='Collision', description='Import the collision of models if it was exported, as a wireframe which is not rendered', default=True)
-    separate_geosets: BoolProperty(name='Separate Geosets', description='Create one object per geoset rather than joining them (glTF/GLB)', default=False)
+    separate_geosets: BoolProperty(name='Separate Geosets', description='Create one object per geoset rather than joining them. This does not apply to WMOs or models placed on maps', default=False)
     geoset_groups: BoolProperty(name='Geoset Vertex Groups', description='Create a vertex group for each geoset', default=False)
     import_wmo: BoolProperty(name='WMOs', description='Import the buildings placed on map tiles', default=True)
     import_wmo_sets: BoolProperty(name='WMO Doodads', description='Import the doodads placed inside WMOs', default=True)

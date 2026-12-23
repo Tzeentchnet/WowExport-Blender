@@ -2397,14 +2397,15 @@ module.exports = {
 					</label>
 					</template>
 					<template v-else>
+						<input type="text" class="geoset-filter" v-model="$core.view.chrCustGeosetFilter" placeholder="Filter..."/>
 						<div class="geoset-checkboxes">
-							<label v-for="geoset in $core.view.chrCustGeosets" :key="geoset.id" class="geoset-checkbox-item" v-show="geoset.id !== 0">
+							<label v-for="geoset in $core.view.chrCustGeosets" :key="geoset.id" class="geoset-checkbox-item" v-show="geoset.id !== 0 && is_geoset_shown(geoset)">
 								<span class="geoset-prefix">{{ geoset.label }}:</span>
 								<input type="checkbox" v-model="geoset.checked"/>
 							</label>
 						</div>
 						<div class="geoset-toggles">
-							<a @click="set_all_geosets(true)">Enable All</a> / <a @click="set_all_geosets(false)">Disable All</a>
+							<a @click="set_all_geosets(true)">{{ $core.view.chrCustGeosetFilter.trim() ? 'Enable' : 'Enable All' }}</a> / <a @click="set_all_geosets(false)">{{ $core.view.chrCustGeosetFilter.trim() ? 'Disable Shown' : 'Disable All' }}</a>
 						</div>
 					</template>
 				</div>
@@ -2615,8 +2616,12 @@ module.exports = {
 			randomize_customization(this.$core);
 		},
 
+		is_geoset_shown(geoset) {
+			return String(geoset.label).toLowerCase().includes(this.$core.view.chrCustGeosetFilter.trim().toLowerCase());
+		},
+
 		set_all_geosets(state) {
-			this.$core.view.setAllGeosets(state, this.$core.view.chrCustGeosets);
+			this.$core.view.setAllGeosets(state, this.$core.view.chrCustGeosets.filter(this.is_geoset_shown));
 		},
 
 		toggle_color_picker(option_id, event) {

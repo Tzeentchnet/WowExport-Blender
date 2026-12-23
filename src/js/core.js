@@ -249,6 +249,7 @@ const makeNewView = () => {
 		chrCustChoiceSelection: [], // Selected character customization choice.
 		chrCustActiveChoices: [], // Active character customization choices.
 		chrCustGeosets: [], // Character customization model geoset control.
+		chrCustGeosetFilter: '', // Text to filter the character geoset control by.
 		chrCustTab: 'models', // Active tab for character customization.
 		chrCustRightTab: 'geosets', // Active right tab for character customization.
 		chrModelLoading: false,

@@ -111,13 +111,14 @@ class Importer:
         if os.path.basename(path).startswith('adt_'):
             return self._import_adt(path)
 
-        model = self._load_model(path)
+        name = os.path.splitext(os.path.basename(path))[0]
+        model = self._load_model(path, self.settings.separate_geosets)
         collection = self.collection
         if model.children:
-            collection = self._child_collection(collection, model.name)
+            collection = self._child_collection(collection, name)
 
         root = self._place(model, Matrix.Identity(4), None, collection, self.settings.set_collections)
-        self._import_collision(path, model.name, root, collection)
+        self._import_collision(path, name, root, collection)
         return root
 
     # -- shared helpers -----------------------------------------------------
@@ -210,14 +211,14 @@ class Importer:
 
     # -- OBJ ----------------------------------------------------------------
 
-    def _load_model(self, path):
-        key = os.path.normcase(os.path.normpath(path))
+    def _load_model(self, path, separate_geosets=False):
+        key = os.path.normcase(os.path.normpath(path)), separate_geosets
         if key not in self.models:
-            self.models[key] = self._read_model(path)
+            self.models[key] = self._read_model(path, separate_geosets)
 
         return self.models[key]
 
-    def _read_model(self, path):
+    def _read_model(self, path, separate_geosets):
         obj = read_obj(self.files.read(path))
         base_dir, file_name = os.path.split(path)
         name = os.path.splitext(file_name)[0]
@@ -237,14 +238,30 @@ class Importer:
 
         positions = to_z_up(obj.positions)
         normals = None if obj.normals is None else to_z_up(obj.normals)
-        parts = [(group.triangles, material) for group, material in zip(obj.groups, group_materials)]
-        mesh, used = build_mesh(name, positions, normals, obj.uvs, parts, obj.colors)
-
-        model = Model(name, mesh, used, [(group.name, group.triangles) for group in obj.groups])
-
         csv_path = os.path.splitext(path)[0] + '_ModelPlacementInformation.csv'
-        if self.settings.import_wmo_sets and not name.startswith('adt_') and self.files.exists(csv_path):
-            model.children = self._read_doodads(csv_path, base_dir)
+        has_doodads = not name.startswith('adt_') and self.files.exists(csv_path)
+
+        # the groups of WMOs are not geosets, those are for each material.
+        batches = {name: list(zip(obj.groups, group_materials))}
+        if separate_geosets and not has_doodads and meta.get('fileType') != 'wmo':
+            geosets = {}
+            for group, material in batches[name]:
+                if len(group.triangles):
+                    geosets.setdefault(group.name, []).append((group, material))
+
+            batches = geosets or batches
+
+        models = []
+        for model_name, batch in batches.items():
+            parts = [(group.triangles, material) for group, material in batch]
+            mesh, used = build_mesh(model_name, positions, normals, obj.uvs, parts, obj.colors)
+            models.append(Model(model_name, mesh, used, [(group.name, group.triangles) for group, _ in batch]))
+
+        model = models[0]
+        model.children = [Placement(geoset, Matrix.Identity(4)) for geoset in models[1:]]
+
+        if self.settings.import_wmo_sets and has_doodads:
+            model.children.extend(self._read_doodads(csv_path, base_dir))
 
         if self.settings.import_liquid and meta.get('fileType') == 'wmo':
             model.children.extend(self._read_wmo_liquids(name, meta))
