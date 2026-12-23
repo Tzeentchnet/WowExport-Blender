@@ -3,6 +3,7 @@
 
 import re
 from dataclasses import dataclass
+from itertools import islice
 
 import bpy
 import numpy as np
@@ -173,17 +174,34 @@ def _convert(path, values):
     return quats
 
 
-def _write_curves(channelbag, bone_name, path, frames, values, linear):
-    data_path = f'pose.bones["{bpy.utils.escape_identifier(bone_name)}"].{path}'
+def _create_rest_action(rig, model_name, channels):
+    """An Action holding the rest pose, with a single key for each of the channels."""
+    action = bpy.data.actions.new('Rest')
+
+    slot = action.slots.new(id_type='OBJECT', name=model_name)
+    strip = action.layers.new('Layer').strips.new(type='KEYFRAME')
+    channelbag = strip.channelbag(slot, ensure=True)
+
+    for bone, path in channels:
+        name = rig.bone_names[bone]
+        data_path = f'pose.bones["{bpy.utils.escape_identifier(name)}"].{_PATHS[path]}'
+        rest = _REST[_PATHS[path]]
+        _write_curves([
+            channelbag.fcurves.new(data_path, index=axis, group_name=name) for axis in range(len(rest))
+        ], np.zeros(1, dtype=np.float32), rest[None, :], False)
+
+    return action
+
+
+def _write_curves(curves, frames, values, linear):
     count = len(frames)
     co = np.empty(count * 2, dtype=np.float32)
     co[0::2] = frames
     interpolation = np.full(count, 1 if linear else 0, dtype=np.int32)
 
-    for axis in range(values.shape[1]):
-        curve = channelbag.fcurves.new(data_path, index=axis, group_name=bone_name)
+    for axis, curve in enumerate(curves):
         co[1::2] = values[:, axis]
-        curve.keyframe_points.add(count)
+        curve.keyframe_points.add(count - len(curve.keyframe_points))
         curve.keyframe_points.foreach_set('co', co)
         curve.keyframe_points.foreach_set('interpolation', interpolation)
         curve.update()
@@ -213,6 +231,19 @@ def create_actions(gltf, rig, model_name, fps):
         channels_of.append(channels)
         animated.update(dict.fromkeys(channels))
 
+    if not animated:
+        return []
+
+    # Blender keeps the curves of a bone together, so have the channels in that order as well.
+    bone_order = {bone: index for index, bone in enumerate(dict.fromkeys(bone for bone, _ in animated))}
+    animated = sorted(animated, key=lambda key: bone_order[key[0]])
+
+    # models have hundreds of animations with over a thousand curves each. Copying an Action is
+    # far quicker than creating its curves, and most of them remain in the rest pose. They have
+    # to be there, otherwise these channels would keep whatever value the previously active
+    # Action left behind.
+    rest_action = _create_rest_action(rig, model_name, animated)
+
     actions = []
     for animation, channels in zip(animations, channels_of):
         if not channels:
@@ -222,45 +253,39 @@ def create_actions(gltf, rig, model_name, fps):
         label, anim_id, variation = match.groups() if match else (animation['name'], None, '0')
         suffix = f'_{variation}' if variation != '0' else ''
 
-        action = bpy.data.actions.new(f'{model_name}_{label}{suffix}')
+        action = rest_action.copy()
+        action.name = f'{model_name}_{label}{suffix}'
         action.use_fake_user = True
         if anim_id is not None:
             action['wow_animation_id'] = int(anim_id)
             action['wow_variation'] = int(variation)
 
-        slot = action.slots.new(id_type='OBJECT', name=model_name)
-        strip = action.layers.new('Layer').strips.new(type='KEYFRAME')
-        channelbag = strip.channelbag(slot, ensure=True)
+        curves = iter(action.layers[0].strips[0].channelbag(action.slots[0]).fcurves)
 
         duration = 0.0
         for key in animated:
             bone, path = key
+            channel_curves = list(islice(curves, len(_REST[_PATHS[path]])))
             sampler = channels.get(key)
-            blender_path = _PATHS[path]
-
             if sampler is None:
-                # hold the rest pose, otherwise this channel would keep whatever
-                # value the previously active Action left behind.
-                frames, values, linear = np.zeros(1, dtype=np.float32), _REST[blender_path][None, :], False
-            else:
-                times = gltf.accessor(sampler['input'])[:, 0]
-                duration = max(duration, gltf.json['accessors'][sampler['input']].get('max', [0])[0], float(times[-1]))
-                frames = times * fps
-                values = gltf.accessor(sampler['output'])
-                if path == 'translation':
-                    # exports without bone prefixes include the rest offset.
-                    values = values - rig.offsets[bone]
+                continue
 
-                values = _convert(path, values)
-                linear = sampler.get('interpolation', 'LINEAR') != 'STEP'
+            times = gltf.accessor(sampler['input'])[:, 0]
+            duration = max(duration, gltf.json['accessors'][sampler['input']].get('max', [0])[0], float(times[-1]))
+            values = gltf.accessor(sampler['output'])
+            if path == 'translation':
+                # exports without bone prefixes include the rest offset.
+                values = values - rig.offsets[bone]
 
-            _write_curves(channelbag, rig.bone_names[bone], blender_path, frames, values, linear)
+            linear = sampler.get('interpolation', 'LINEAR') != 'STEP'
+            _write_curves(channel_curves, times * fps, _convert(path, values), linear)
 
         action.use_frame_range = True
         action.frame_start = 0
         action.frame_end = max(duration * fps, 1.0)
         actions.append(action)
 
+    bpy.data.actions.remove(rest_action)
     return actions
 
 
