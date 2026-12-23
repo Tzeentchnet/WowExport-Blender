@@ -1,20 +1,23 @@
 ## Contributing
 
-Contributions to wow.export are welcome, please file a pull-request with adequate details.
+This is an independent fork of [Kruithne/wow.export](https://github.com/Kruithne/wow.export), focused on Blender. It is developed separately from the original project, whose maintainers are not involved in it and do not support it.
 
-Pull-requests are expected to be complete. If a pull-request requires significant work by a maintainer to merge then it will be rejected - consider making a feature suggestion instead!
+### Where to contribute
+- **Changes to what this fork adds**, such as the Blender 5.0+ extension or `.blend` export, belong here. The [README](README.md#what-this-fork-adds) lists what is different.
+- **Problems that also happen in the official version** are better reported to the [original project](https://github.com/Kruithne/wow.export), so that everyone gets the fix. Follow its own contribution guidelines when doing so.
+- Please don't ask for help with this fork in the original project's issue tracker or Discord.
 
-> [!IMPORTANT] Pull-requests that add third-party libraries, use external services or adjust the build pipeline without first consulting the #wow-export-dev channel will be rejected.
+### Pull requests
+Pull requests are welcome. Make sure to open them against `Tzeentchnet/WowExport-Blender`, as GitHub may select the original project by default. Describe what was changed and how it was tested, including the Blender version if it affects importing.
 
-Development of wow.export is actively discussed in [#wow-export-dev](https://discord.gg/kC3EzAYBtf). While participation is not mandatory for pull-requests, those wishing to contribute frequently are expected to be present.
+For large changes, new third-party libraries or changes to the build process, please discuss the idea first.
 
-If you plan to make a large contribution, it is expected that you would open a self-assigned tracking issue and co-ordinate with the active maintainers before starting.
+### Licensing
+Contributions are accepted under the license of the code they change:
+- The Blender extension and add-on in `addons/blender` use the GNU General Public License, version 2 or later.
+- Everything else uses the [MIT License](LICENSE).
 
-Open-issues that have an assignee and are not listed as "Backlog" on the roadmap are currently championed by a maintainer. Contributors should not target these issues.
-
-## Roadmap
-
-The developers maintain a [public roadmap](https://github.com/users/Kruithne/projects/1/views/9) to help give insight and organization to the development process. Before contributing, it's recommended to consult this.
+Keep existing copyright and license notices in place, and credit the source of any code that is not your own.
 
 ## Building (Developers Only)
 
@@ -33,8 +36,8 @@ The developers maintain a [public roadmap](https://github.com/users/Kruithne/pro
 
 ### Build Steps
 ```
-git clone https://github.com/Kruithne/wow.export.git
-cd wow.export
+git clone https://github.com/Tzeentchnet/WowExport-Blender.git
+cd WowExport-Blender
 bun install
 
 # This will list available builds.
