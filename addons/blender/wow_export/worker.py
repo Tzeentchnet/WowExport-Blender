@@ -21,6 +21,7 @@ if sys.platform == 'win32':
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from wow_export import compat  # noqa: E402
 from wow_export.files import MemoryFiles  # noqa: E402
 from wow_export.importer import Importer, ImportSettings  # noqa: E402
 
@@ -84,6 +85,7 @@ def _convert(job, files):
 
     scene = bpy.context.scene
     scene.render.fps = FPS
+    compat.set_anisotropic_filter(scene, 'FILTER_16')
 
     settings = ImportSettings(pack_textures=True, **job.get('settings', {}))
     importer = Importer(settings, scene.collection, files)

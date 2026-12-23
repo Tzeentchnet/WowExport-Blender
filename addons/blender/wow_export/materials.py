@@ -11,6 +11,7 @@ from enum import IntEnum
 
 import bpy
 
+from . import compat
 from .nodes import NodeBuilder
 
 
@@ -269,8 +270,36 @@ def _uv_animation(transform):
     return curves
 
 
+def _is_moving(times, values):
+    return len(times) > 1 and max(values) - min(values) >= 1e-6
+
+
+def _is_steady(times, values):
+    """Whether values change at a constant rate, so that only the first and last key matter."""
+    duration, change = times[-1] - times[0], values[-1] - values[0]
+    if duration <= 0:
+        return False
+
+    return all(
+        abs(values[0] + change * (time - times[0]) / duration - value) <= abs(change) * 1e-3
+        for time, value in zip(times, values)
+    )
+
+
+def _steady_value(b, seconds, times, values):
+    """Loop from the first to the last value, without the need for keyframes."""
+    start, duration = times[0] / 1000.0, (times[-1] - times[0]) / 1000.0
+    elapsed = b.sub(seconds, start) if start else seconds
+    progress = b.math('FRACT', b.math('DIVIDE', elapsed, duration))
+    return b.add(b.mul(progress, values[-1] - values[0]), values[0])
+
+
 def _animated_uv(b, uv, transform, fps):
-    """Apply a texture transform; anything that moves gets looping keyframes."""
+    """Apply a texture transform; anything that moves is looped.
+
+    Movement at a constant rate follows the scene time where materials have access to it,
+    everything else gets keyframes.
+    """
     curves = _uv_animation(transform)
     if not curves:
         return uv
@@ -281,25 +310,46 @@ def _animated_uv(b, uv, transform, fps):
     mapping.inputs['Location'].default_value = (0.5, 0.5, 0.0)
     b.set(mapping.inputs['Vector'], centred)
 
+    moving = {}
     for (name, axis), (times, values) in curves.items():
+        mapping.inputs[name].default_value[axis] = values[0]
+        if _is_moving(times, values):
+            moving.setdefault(name, {})[axis] = times, values
+
+    seconds = None
+    for name, axes in moving.items():
         socket = mapping.inputs[name]
-        socket.default_value[axis] = values[0]
-        if len(times) < 2 or max(values) - min(values) < 1e-6:
+
+        # keyframes have no effect on a linked input, so its axes have to use the same method.
+        if compat.SHADER_TIME_NODE and all(_is_steady(*keys) for keys in axes.values()):
+            if seconds is None:
+                seconds = b.new('GeometryNodeInputSceneTime').outputs['Seconds']
+
+            combine = b.new('ShaderNodeCombineXYZ')
+            for axis, value in enumerate(socket.default_value):
+                b.set(combine.inputs[axis], _steady_value(b, seconds, *axes[axis]) if axis in axes else value)
+
+            b.set(socket, combine.outputs[0])
             continue
 
-        socket.keyframe_insert('default_value', index=axis, frame=0)
-        curve = _socket_curve(b.tree, socket, axis)
-        points = curve.keyframe_points
-        points.clear()
-        points.add(len(times))
-        for point, time, value in zip(points, times, values):
-            point.co = (time / 1000.0 * fps, value)
-            point.interpolation = 'LINEAR'
-
-        curve.modifiers.new('CYCLES')
-        curve.update()
+        for axis, (times, values) in axes.items():
+            _keyframe_socket(b, socket, axis, times, values, fps)
 
     return mapping.outputs['Vector']
+
+
+def _keyframe_socket(b, socket, axis, times, values, fps):
+    socket.keyframe_insert('default_value', index=axis, frame=0)
+    curve = _socket_curve(b.tree, socket, axis)
+    points = curve.keyframe_points
+    points.clear()
+    points.add(len(times))
+    for point, time, value in zip(points, times, values):
+        point.co = (time / 1000.0 * fps, value)
+        point.interpolation = 'LINEAR'
+
+    curve.modifiers.new('CYCLES')
+    curve.update()
 
 
 def _socket_curve(tree, socket, axis):
@@ -614,6 +664,8 @@ def liquid_material(liquid_type):
     node.inputs['Alpha'].default_value = alpha
     node.inputs['Transmission Weight'].default_value = transmission
     node.inputs['Roughness'].default_value = 0.1
+    # liquids are flat, without this Cycles refracts what is below as if they were solid.
+    compat.set_thin_wall(node)
 
     output = b.new('ShaderNodeOutputMaterial')
     b.set(output.inputs['Surface'], node.outputs[0])
