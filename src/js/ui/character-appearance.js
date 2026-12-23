@@ -31,29 +31,29 @@ function apply_customization_geosets(geosets, active_choices) {
 		geoset.checked = is_default && !is_hidden_default;
 	}
 
-	// apply customization geosets
+	// geosets can be shared between choices, so hide everything that the options
+	// control before showing what has been chosen
+	const active_choice_ids = new Set(active_choices.map(choice => choice.choiceID));
+	const controlled = new Set();
+	const visible = new Set();
+
 	for (const active_choice of active_choices) {
 		const available_choices = DBCharacterCustomization.get_choices_for_option(active_choice.optionID);
 		if (!available_choices)
 			continue;
 
 		for (const available_choice of available_choices) {
-			const chr_cust_geo_id = DBCharacterCustomization.get_choice_geoset_raw(available_choice.id);
-			const geoset_id = DBCharacterCustomization.get_geoset_value(chr_cust_geo_id);
-
-			if (geoset_id === undefined)
-				continue;
-
-			for (const geoset of geosets) {
-				if (geoset.id === 0)
-					continue;
-
-				if (geoset.id === geoset_id) {
-					const should_be_checked = available_choice.id === active_choice.choiceID;
-					geoset.checked = should_be_checked;
-				}
-			}
+			for (const geoset_id of DBCharacterCustomization.get_choice_geosets(available_choice.id))
+				controlled.add(geoset_id);
 		}
+
+		for (const geoset_id of DBCharacterCustomization.get_choice_geosets(active_choice.choiceID, active_choice_ids))
+			visible.add(geoset_id);
+	}
+
+	for (const geoset of geosets) {
+		if (geoset.id !== 0 && controlled.has(geoset.id))
+			geoset.checked = visible.has(geoset.id);
 	}
 }
 
