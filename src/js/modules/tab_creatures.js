@@ -626,6 +626,7 @@ const preview_creature = async (core, creature) => {
 			);
 			// load and apply equipment
 			equipment_refresh_lock = true;
+			is_character_model = true;
 			creature_extra_info = extra;
 			creature_layout_id = layout_id;
 			creature_equipment = build_creature_equipment(display_info.extendedDisplayInfoID, creature);
@@ -644,14 +645,11 @@ const preview_creature = async (core, creature) => {
 			if (creature_equipment)
 				await apply_creature_equipment_models(core);
 
-			equipment_refresh_lock = false;
-
 			core.view.creatureViewerAnims = modelViewerUtils.extract_animations(active_renderer);
 			core.view.creatureViewerAnimSelection = 'none';
 
 			active_file_data_id = file_data_id;
 			active_creature = creature;
-			is_character_model = true;
 		} else {
 			// standard creature model
 			const file_data_id = DBCreatures.getFileDataIDByDisplayID(creature.displayID);
@@ -752,6 +750,8 @@ const preview_creature = async (core, creature) => {
 			core.setToast('error', 'Unable to preview creature ' + creature.name, { 'View Log': () => log.openRuntimeLog() }, -1);
 			log.write('Failed to open CASC file: %s', e.message);
 		}
+	} finally {
+		equipment_refresh_lock = false;
 	}
 };
 
