@@ -629,7 +629,7 @@ const deflateBuffer = util.promisify(zlib.deflate);
 				hash.update(data);
 
 				const comp = await deflateBuffer(data);
-				await fs.writeFile(bundleOut, comp, { flag: 'a' });
+				await fs.appendFile(bundleOut, comp);
 
 				contents[relative] = { 
 					hash: hash.digest('hex'),
@@ -644,6 +644,11 @@ const deflateBuffer = util.promisify(zlib.deflate);
 
 				entryCount++;
 			}
+
+			// files are read from the bundle by offset, so it is unusable if anything else was written to it.
+			const bundleSize = (await fs.stat(bundleOut)).size;
+			if (bundleSize !== compSize)
+				throw new Error(`Update package is ${bundleSize} bytes, expected ${compSize}`);
 
 			const manifestData = { contents, guid: buildGUID, version: meta.version };
 			const manifestOut = path.join(buildDir, build.updateBundle.manifest);
