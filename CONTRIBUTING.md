@@ -53,6 +53,9 @@ bun ./build.js <BUILD1> <BUILD2> ...
 
 **Note**: The build process will automatically download nw.js headers and handle native add-on compilation if any are present in the `node_addons/` directory.
 
+### Releasing
+`src/images/whats-new.webp` is the header of the README. Replace it with an image of the "What's New" panel on the home tab after changing `src/whats-new.html`. It is not included in builds.
+
 ## Debugging (Developers Only)
 > **Note**: Debugging is currently only supported on Windows.
 
