@@ -1,5 +1,5 @@
 [workspace]
-members = ["common", "installer", "updater"]
+members = ["common", "installer", "mcp", "updater"]
 resolver = "2"
 
 [profile.release]

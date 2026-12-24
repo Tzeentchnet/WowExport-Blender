@@ -7,6 +7,7 @@
 	Changes copyright (c) 2026 Tzeentchnet and Wobblucy
  */
 const core = require('../../core');
+const recorder = require('../../export-recorder');
 const log = require('../../log');
 const listfile = require('../../casc/listfile');
 const path = require('path');
@@ -212,7 +213,7 @@ class WMOExporter {
 	 * @returns {{ textureMap: Map, materialMap: Map, texture_buffers: Map, files_to_cleanup: Array }}
 	 */
 	async exportTextures(out, mtl = null, helper, raw = false, glbMode = false) {
-		const config = core.view.config;
+		const config = core.config;
 		const casc = core.view.casc;
 
 		const textureMap = new Map();
@@ -296,7 +297,7 @@ class WMOExporter {
 						matName = 'mat_' + path.basename(fileName.toLowerCase(), '.blp');
 						
 						// Remove spaces from material name for MTL compatibility.
-						if (core.view.config.removePathSpaces)
+						if (core.config.removePathSpaces)
 							matName = matName.replace(/\s/g, '');
 					}
 
@@ -366,7 +367,7 @@ class WMOExporter {
 					if (!materialMap.has(i) && (!is_shader23 || materialTexture === material.texture2))
 						materialMap.set(i, matName);
 				} catch (e) {
-					log.write('Failed to export texture %d for WMO: %s', fileDataID, e.message);
+					recorder.warn('Failed to export texture %d for WMO: %s', fileDataID, e.message);
 				}
 			}
 		}
@@ -382,7 +383,7 @@ class WMOExporter {
 	 * @param {Array} [fileManifest]
 	 */
 	async exportCollision(writer, groups, type, fileManifest) {
-		if (!core.view.config.modelsExportCollision)
+		if (!core.config.modelsExportCollision)
 			return;
 
 		const vertices = [];
@@ -420,7 +421,7 @@ class WMOExporter {
 		writer.setVertArray(vertices);
 		writer.setNormalArray(normals);
 
-		await writer.write(core.view.config.overwriteFiles);
+		await writer.write(core.config.overwriteFiles);
 		fileManifest?.push({ type, fileDataID: this.wmo.fileDataID, file: writer.out });
 	}
 
@@ -434,7 +435,7 @@ class WMOExporter {
 		const outFile = ExportHelper.replaceExtension(out, ext);
 
 		// Skip export if file exists and overwriting is disabled.
-		if (!core.view.config.overwriteFiles && await generics.fileExists(outFile))
+		if (!core.config.overwriteFiles && await generics.fileExists(outFile))
 			return log.write('Skipping %s export of %s (already exists, overwrite disabled)', format.toUpperCase(), outFile);
 
 		const wmo_name = path.basename(outFile, ext);
@@ -566,7 +567,7 @@ class WMOExporter {
 
 		// TODO: Add support for exporting doodads inside a GLTF WMO.
 
-		await gltf.write(core.view.config.overwriteFiles, format);
+		await gltf.write(core.config.overwriteFiles, format);
 		await this.exportCollision(new OBJWriter(ExportHelper.replaceExtension(out, '.phys.obj')), groups, 'PHYS_OBJ');
 	}
 
@@ -582,7 +583,7 @@ class WMOExporter {
 			return;
 		}
 
-		const config = core.view.config;
+		const config = core.config;
 		const casc = core.view.casc;
 		const obj = new OBJWriter(out);
 		obj.flip_uvs = true;
@@ -662,7 +663,7 @@ class WMOExporter {
 		}
 
 		// Restrict to first UV layer if additional UV layers are not enabled.
-		if (!core.view.config.modelsExportUV2 && ExportHelper.stagingDirectory === null)
+		if (!core.config.modelsExportUV2 && ExportHelper.stagingDirectory === null)
 			maxLayerCount = Math.min(maxLayerCount, 1);
 
 		const vertsArray = new Array(nInd * 3);
@@ -744,8 +745,8 @@ class WMOExporter {
 
 		const csvPath = ExportHelper.replaceExtension(out, '_ModelPlacementInformation.csv');
 		if (config.overwriteFiles || !await generics.fileExists(csvPath)) {
-			const useAbsolute = core.view.config.enableAbsoluteCSVPaths;
-			const usePosix = core.view.config.pathFormat === 'posix';
+			const useAbsolute = core.config.enableAbsoluteCSVPaths;
+			const usePosix = core.config.pathFormat === 'posix';
 			const outDir = path.dirname(out);
 			const csv = new CSVWriter(csvPath);
 			csv.addField('ModelFile', 'PositionX', 'PositionY', 'PositionZ', 'RotationW', 'RotationX', 'RotationY', 'RotationZ', 'ScaleFactor', 'DoodadSet', 'FileDataID');
@@ -796,7 +797,7 @@ class WMOExporter {
 							}
 
 							let m2Path;
-							if (core.view.config.enableSharedChildren)
+							if (core.config.enableSharedChildren)
 								m2Path = ExportHelper.getExportPath(fileName);
 							else
 								m2Path = ExportHelper.replaceFile(out, fileName);
@@ -808,10 +809,10 @@ class WMOExporter {
 								data.seek(0);
 								if (modelMagic == constants.MAGIC.MD21) {
 									const m2Export = new M2Exporter(data, undefined, fileDataID);
-									await m2Export.exportAsOBJ(m2Path, core.view.config.modelsExportCollision, helper);
+									await m2Export.exportAsOBJ(m2Path, core.config.modelsExportCollision, helper);
 								} else if (modelMagic == constants.MAGIC.M3DT) {
 									const m3Export = new M3Exporter(data, undefined, fileDataID);
-									await m3Export.exportAsOBJ(m2Path, core.view.config.modelsExportCollision, helper);
+									await m3Export.exportAsOBJ(m2Path, core.config.modelsExportCollision, helper);
 								}
 								
 								// Abort if the export has been cancelled.
@@ -843,7 +844,7 @@ class WMOExporter {
 								FileDataID: fileDataID,
 							});
 						} catch (e) {
-							log.write('Failed to load doodad %d for %s: %s', fileDataID, set.name, e.message);
+							recorder.warn('Failed to load doodad %d for %s: %s', fileDataID, set.name, e.message);
 						}
 					}
 				}
@@ -867,7 +868,7 @@ class WMOExporter {
 		await this.exportCollision(new OBJWriter(ExportHelper.replaceExtension(out, '.phys.obj')), groups, 'PHYS_OBJ', fileManifest);
 
 		const vertex_data = get_vertex_data(wmo, groups, obj);
-		if (core.view.config.exportWMOMeta || ExportHelper.stagingDirectory !== null) {
+		if (core.config.exportWMOMeta || ExportHelper.stagingDirectory !== null) {
 			helper.clearCurrentTask();
 			helper.setCurrentTaskName(wmoName + ', writing meta data');
 
@@ -983,7 +984,7 @@ class WMOExporter {
 	 * @param {Array} fileManifest
 	 */
 	async exportAsSTL(out, helper, fileManifest) {
-		const config = core.view.config;
+		const config = core.config;
 		const stl = new STLWriter(out);
 
 		const groupMask = this.groupMask;
@@ -1088,7 +1089,7 @@ class WMOExporter {
 	 */
 	async exportGroupsAsSeparateOBJ(out, helper, fileManifest) {
 		const casc = core.view.casc;
-		const config = core.view.config;
+		const config = core.config;
 
 		const groupMask = this.groupMask;
 		const doodadSetMask = this.doodadSetMask;
@@ -1444,7 +1445,7 @@ class WMOExporter {
 	 */
 	async exportRaw(out, helper, fileManifest) {
 		const casc = core.view.casc;
-		const config = core.view.config;
+		const config = core.config;
 
 		const manifestFile = ExportHelper.replaceExtension(out, '.manifest.json');
 		const manifest = new JSONWriter(manifestFile);
@@ -1558,7 +1559,7 @@ class WMOExporter {
 						}
 
 						let m2Path;
-						if (core.view.config.enableSharedChildren)
+						if (core.config.enableSharedChildren)
 							m2Path = ExportHelper.getExportPath(fileName);
 						else
 							m2Path = ExportHelper.replaceFile(out, fileName);
@@ -1584,7 +1585,7 @@ class WMOExporter {
 							doodadCache.add(fileDataID);
 						}
 					} catch (e) {
-						log.write('Failed to load doodad %d for %s: %s', fileDataID, set.name, e.message);
+						recorder.warn('Failed to load doodad %d for %s: %s', fileDataID, set.name, e.message);
 					}
 				}
 			}

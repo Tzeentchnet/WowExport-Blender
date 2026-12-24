@@ -12,6 +12,7 @@ const zlib = require('zlib');
 const path = require('path');
 const crc32 = require('./crc32');
 const staging = require('./staging');
+const recorder = require('./export-recorder');
 const fsp = require('fs').promises;
 const webp = require('webp-wasm');
 
@@ -973,6 +974,7 @@ class BufferWrapper {
 
 		await fsp.mkdir(path.dirname(file), { recursive: true });
 		await fsp.writeFile(file, this._buf);
+		recorder.add_file(file);
 	}
 
 	/**

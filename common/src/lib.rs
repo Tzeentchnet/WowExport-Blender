@@ -4,11 +4,23 @@
 	License: MIT
 */
 
-// Shared by the installer and updater, to keep the install directory as small as possible.
+// Shared by the installer, updater and MCP server.
 
 use std::collections::HashSet;
-use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Child, Command};
+use std::{fs, io};
+
+// path of the application within the install directory, must match build.json
+#[cfg(windows)]
+pub const BINARY: &str = "WowExport-Blender.exe";
+#[cfg(target_os = "macos")]
+pub const BINARY: &str = "WowExport-Blender.app/Contents/MacOS/WowExport-Blender";
+#[cfg(not(any(windows, target_os = "macos")))]
+pub const BINARY: &str = "WowExport-Blender";
+
+/// Path of the MCP server within the install directory, must match build.json
+pub const MCP_SERVER: &str = if cfg!(windows) { "mcp.exe" } else { "mcp" };
 
 /// Lists the files of a build, relative to the install directory. Created by build.js
 const FILE_LIST: &str = "files.txt";
@@ -71,6 +83,65 @@ pub fn remove_unused_files(install_dir: &Path, previous: &[String], current: &[S
 	}
 
 	removed
+}
+
+/// Start a program which keeps running after this one has ended.
+#[cfg(windows)]
+pub fn spawn_detached(command: &mut Command) -> io::Result<Child> {
+	use std::ffi::c_void;
+	use std::os::windows::process::CommandExt;
+
+	#[link(name = "kernel32")]
+	extern "system" {
+		fn GetStdHandle(name: u32) -> *mut c_void;
+		fn SetHandleInformation(handle: *mut c_void, mask: u32, flags: u32) -> i32;
+	}
+
+	const DETACHED_PROCESS: u32 = 0x0000_0008;
+	const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+	const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+	const STD_HANDLES: [u32; 3] = [-10i32 as u32, -11i32 as u32, -12i32 as u32];
+	const HANDLE_FLAG_INHERIT: u32 = 1;
+
+	// whoever started this program would otherwise wait for the other one to close these.
+	for name in STD_HANDLES {
+		// SAFETY: has no effect on handles which are not valid.
+		unsafe { SetHandleInformation(GetStdHandle(name), HANDLE_FLAG_INHERIT, 0) };
+	}
+
+	// programs can have everything they started closed along with them, but not all allow to avoid this.
+	let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+	command.creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB).spawn().or_else(|_| command.creation_flags(flags).spawn())
+}
+
+#[cfg(unix)]
+pub fn spawn_detached(command: &mut Command) -> io::Result<Child> {
+	use std::os::unix::process::CommandExt;
+	command.process_group(0).spawn()
+}
+
+/// Make way for a new version of the MCP server. Assistants keep it running for as long as they are
+/// open, during which Windows does not allow it to be replaced, but it can be renamed.
+pub fn replace_mcp_server(install_dir: &Path) -> io::Result<()> {
+	let file = install_dir.join(MCP_SERVER);
+	if !file.exists() || fs::remove_file(&file).is_ok() {
+		return Ok(());
+	}
+
+	// there can be several which are still running.
+	let target = (1..).map(|index| install_dir.join(format!("{MCP_SERVER}.{index}.old"))).find(|path| !path.exists());
+	fs::rename(&file, target.unwrap_or_default())
+}
+
+/// Remove what is left from replace_mcp_server(), except for what is still running.
+pub fn remove_replaced_files(install_dir: &Path) {
+	for entry in fs::read_dir(install_dir).into_iter().flatten().flatten() {
+		let name = entry.file_name();
+		let name = name.to_string_lossy();
+		if name.strip_prefix(MCP_SERVER).is_some_and(|rest| rest.starts_with('.') && rest.ends_with(".old")) {
+			let _ = fs::remove_file(entry.path());
+		}
+	}
 }
 
 /// Compress files using a feature of Windows, which has no effect on programs that read them.
@@ -183,6 +254,36 @@ mod tests {
 
 		fs::write(dir.join(FILE_LIST), "src/a.js\r\nfiles.txt\n").unwrap();
 		assert_eq!(get_previous_files(&dir), ["src/a.js", "files.txt"]);
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn replaces_the_mcp_server_while_it_is_running() {
+		let dir = create_dir("mcp", &["a.txt"]);
+		let file = dir.join(MCP_SERVER);
+
+		// does nothing if there is none yet.
+		replace_mcp_server(&dir).unwrap();
+
+		// this program is as good as any other, and keeps running until its input is closed.
+		let program = if cfg!(windows) { r"C:\Windows\System32\sort.exe" } else { "/bin/cat" };
+		let mut children = Vec::<Child>::new();
+		for _ in 0..2 {
+			fs::copy(program, &file).unwrap();
+			children.push(Command::new(&file).stdin(std::process::Stdio::piped()).spawn().unwrap());
+			replace_mcp_server(&dir).unwrap();
+			assert!(!file.exists());
+		}
+
+		for mut child in children {
+			assert!(child.try_wait().unwrap().is_none());
+			drop(child.stdin.take());
+			child.wait().unwrap();
+		}
+
+		remove_replaced_files(&dir);
+		let files: Vec<_> = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+		assert_eq!(files, ["a.txt"]);
 		fs::remove_dir_all(dir).unwrap();
 	}
 

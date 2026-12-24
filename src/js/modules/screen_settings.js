@@ -42,6 +42,16 @@ module.exports = {
 				<component :is="$components.FileField" v-model="$core.view.configEdit.blenderDirectory" placeholder="Detect automatically"></component>
 			</div>
 			<div>
+				<h1>Allow AI Assistants</h1>
+				<p>If enabled, AI assistants such as Claude can search and export models, creatures and data tables for you.</p>
+				<p>Each assistant has to be set up once, which <span class="link" data-kb-link="KB018">this article</span> explains. Copy the configuration for it here.</p>
+				<label class="ui-checkbox">
+					<input type="checkbox" v-model="$core.view.configEdit.allowAssistants"/>
+					<span>Enable</span>
+				</label>
+				<input type="button" class="spaced" value="Copy Configuration" @click="copy_mcp_configuration"/>
+			</div>
+			<div>
 				<h1>Scroll Speed</h1>
 				<p>How many lines at a time you scroll down in the results view (leave at 0 for default scroll amount)</p>
 				<input type="number" v-model.number="$core.view.configEdit.scrollSpeed"/>
@@ -407,6 +417,12 @@ module.exports = {
 		handle_cache_clear(event) {
 			if (!event.target.classList.contains('disabled'))
 				this.$core.events.emit('click-cache-clear');
+		},
+
+		copy_mcp_configuration() {
+			const configuration = { mcpServers: { 'wowexport-blender': { command: constants.MCP_SERVER } } };
+			nw.Clipboard.get().set(JSON.stringify(configuration, null, '\t'), 'text');
+			this.$core.setToast('success', 'Copied the configuration for AI assistants to the clipboard.');
 		},
 
 		handle_tact_key() {

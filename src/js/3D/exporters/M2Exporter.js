@@ -7,6 +7,7 @@
 	Changes copyright (c) 2026 Tzeentchnet
  */
 const core = require('../../core');
+const recorder = require('../../export-recorder');
 const log = require('../../log');
 const path = require('path');
 const generics = require('../../generics');
@@ -373,7 +374,7 @@ class M2Exporter {
 	 * @returns {Map<number, string>}
 	 */
 	async exportTextures(out, raw = false, mtl = null, helper, fullTexPaths = false, glbMode = false, modelName = '') {
-		const config = core.view.config;
+		const config = core.config;
 		const validTextures = new Map();
 		const texture_buffers = new Map();
 		const files_to_cleanup = [];
@@ -416,7 +417,7 @@ class M2Exporter {
 					matPath: texPath
 				});
 			} catch (e) {
-				log.write('Failed to export data texture %d for M2: %s', textureName, e.message);
+				recorder.warn('Failed to export data texture %d for M2: %s', textureName, e.message);
 			}
 
 			textureIndex++;
@@ -460,7 +461,7 @@ class M2Exporter {
 						matName = 'mat_' + path.basename(fileName.toLowerCase(), '.blp');
 
 						// Remove spaces from material name for MTL compatibility.
-						if (core.view.config.removePathSpaces)
+						if (core.config.removePathSpaces)
 							matName = matName.replace(/\s/g, '');
 					}
 
@@ -517,7 +518,7 @@ class M2Exporter {
 						matPath: texPath
 					});
 				} catch (e) {
-					log.write('Failed to export texture %d for M2: %s', texFileDataID, e.message);
+					recorder.warn('Failed to export texture %d for M2: %s', texFileDataID, e.message);
 				}
 			}
 
@@ -536,7 +537,7 @@ class M2Exporter {
 		const outDir = path.dirname(out);
 
 		// Skip export if file exists and overwriting is disabled.
-		if (!core.view.config.overwriteFiles && await generics.fileExists(outGLTF))
+		if (!core.config.overwriteFiles && await generics.fileExists(outGLTF))
 			return log.write('Skipping %s export of %s (already exists, overwrite disabled)', format.toUpperCase(), outGLTF);
 
 		await this.m2.load();
@@ -562,7 +563,7 @@ class M2Exporter {
 				const parent_skel = attachment_skel = new SKELLoader(parent_skel_file);
 				await parent_skel.load();
 
-				if (core.view.config.modelsExportAnimations) {
+				if (core.config.modelsExportAnimations) {
 					// load each skeleton's .anim files independently
 					// each skeleton's bone offsets match its own .anim data
 					await parent_skel.loadAnims();
@@ -587,7 +588,7 @@ class M2Exporter {
 				gltf.setGlobalLoops(parent_skel.globalLoops);
 				gltf.setBonesArray(parent_skel.bones);
 			} else {
-				if (core.view.config.modelsExportAnimations)
+				if (core.config.modelsExportAnimations)
 					await skel.loadAnims();
 
 				animation_events = this.m2.getAnimationEvents(skel.animations, skel.animEventFiles);
@@ -598,7 +599,7 @@ class M2Exporter {
 			}
 
 		} else {
-			if (core.view.config.modelsExportAnimations)
+			if (core.config.modelsExportAnimations)
 				await this.m2.loadAnims();
 
 			animation_events = this.m2.getAnimationEvents(this.m2.animations, this.m2.animFiles);
@@ -612,13 +613,13 @@ class M2Exporter {
 		gltf.setScale(this.scale);
 
 		const surface_tracks = new SurfaceTracks();
-		const get_surface_tracks = surface_tracks.addModel({ m2: this.m2, ...surface_model }, core.view.config.modelsExportAnimations);
+		const get_surface_tracks = surface_tracks.addModel({ m2: this.m2, ...surface_model }, core.config.modelsExportAnimations);
 		gltf.setSurfaceTracks(surface_tracks.tracks);
 
-		if (core.view.config.modelsExportAttachments)
+		if (core.config.modelsExportAttachments)
 			gltf.setAttachments(get_attachments(this.m2, attachment_skel));
 
-		if (core.view.config.modelsExportCameras) {
+		if (core.config.modelsExportCameras) {
 			gltf.setCameras(read_cameras(this.m2, own_animations).map(camera => ({
 				...camera,
 				position: convert_position(camera.position),
@@ -645,7 +646,7 @@ class M2Exporter {
 
 		gltf.setTextureMap(textureMap);
 
-		if (core.view.config.modelsExportParticles) {
+		if (core.config.modelsExportParticles) {
 			// textures of the selected skin have already been assigned by exportTextures()
 			const texture_keys = [...textureMap.keys()];
 			gltf.setParticleEmitters(read_particle_emitters(this.m2, own_animations).map(({ bone, position, textures, info }) => ({
@@ -721,7 +722,7 @@ class M2Exporter {
 			}
 		}
 
-		await gltf.write(core.view.config.overwriteFiles, format);
+		await gltf.write(core.config.overwriteFiles, format);
 	}
 
 	/**
@@ -807,7 +808,7 @@ class M2Exporter {
 		const get_surface_tracks = surface_tracks.addModel({ m2, ...surface_model }, false);
 
 		// export equipment textures and build material map
-		const config = core.view.config;
+		const config = core.config;
 		const equipTextures = new Map();
 
 		if (config.modelsExportTextures) {
@@ -868,7 +869,7 @@ class M2Exporter {
 					if (i < item_texture_count)
 						equipTextures.set(i, texInfo);
 				} catch (e) {
-					log.write('Failed to export equipment GLTF texture %d: %s', texFileDataID, e.message);
+					recorder.warn('Failed to export equipment GLTF texture %d: %s', texFileDataID, e.message);
 				}
 			}
 		}
@@ -950,7 +951,7 @@ class M2Exporter {
 	 * @private
 	 */
 	async _exportEquipmentToOBJ(obj, mtl, outDir, equip, validTextures, helper, fileManifest) {
-		const config = core.view.config;
+		const config = core.config;
 		const useAlpha = config.modelsExportAlpha;
 		const usePosix = config.pathFormat === 'posix';
 		const { slot_id, item_id, renderer, vertices, normals, uv, uv2, textures } = equip;
@@ -1024,7 +1025,7 @@ class M2Exporter {
 					equipTextures.set(i, texInfo);
 					fileManifest?.push({ type: 'PNG', fileDataID: texFileDataID, file: texPath });
 				} catch (e) {
-					log.write('Failed to export equipment texture %d: %s', texFileDataID, e.message);
+					recorder.warn('Failed to export equipment texture %d: %s', texFileDataID, e.message);
 				}
 			}
 		}
@@ -1148,9 +1149,9 @@ class M2Exporter {
 		await this.m2.load();
 		const skin = await this.m2.getSkin(0);
 
-		const config = core.view.config;
-		const exportMeta = core.view.config.exportM2Meta || ExportHelper.stagingDirectory !== null;
-		const exportBones = core.view.config.exportM2Bones;
+		const config = core.config;
+		const exportMeta = core.config.exportM2Meta || ExportHelper.stagingDirectory !== null;
+		const exportBones = core.config.exportM2Bones;
 
 		const mtl = new MTLWriter(ExportHelper.replaceExtension(out, '.mtl'));
 
@@ -1176,7 +1177,7 @@ class M2Exporter {
 			obj.setNormalArray(this.posedNormals ?? this.m2.normals);
 			obj.addUVArray(this.m2.uv);
 
-			if (core.view.config.modelsExportUV2 || ExportHelper.stagingDirectory !== null)
+			if (core.config.modelsExportUV2 || ExportHelper.stagingDirectory !== null)
 				obj.addUVArray(this.m2.uv2);
 
 			return obj;
@@ -1383,7 +1384,7 @@ class M2Exporter {
 		await this.m2.load();
 		const skin = await this.m2.getSkin(0);
 
-		const config = core.view.config;
+		const config = core.config;
 
 		const stl = new STLWriter(out);
 		const model_name = path.basename(out, '.stl');
@@ -1446,7 +1447,7 @@ class M2Exporter {
 	 */
 	async exportRaw(out, helper, fileManifest) {
 		const casc = core.view.casc;
-		const config = core.view.config;
+		const config = core.config;
 
 		const manifestFile = ExportHelper.replaceExtension(out, '.manifest.json');
 		const manifest = new JSONWriter(manifestFile);

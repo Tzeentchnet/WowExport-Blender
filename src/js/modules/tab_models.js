@@ -214,7 +214,6 @@ const export_files = async (core, files, is_local = false, export_id = -1) => {
 			}
 
 			let export_path;
-			let mark_file_name = file_name;
 
 			const is_active = file_name === active_path;
 			const model_type = modelViewerUtils.detect_model_type_by_name(file_name) ?? modelViewerUtils.detect_model_type(data);
@@ -227,16 +226,7 @@ const export_files = async (core, files, is_local = false, export_id = -1) => {
 			if (is_local) {
 				export_path = file_name;
 			} else if (skins === null && model_type === modelViewerUtils.MODEL_TYPE_M2 && selected_skin_name !== null && is_active && format !== 'RAW') {
-				const base_file_name = path.basename(file_name, path.extname(file_name));
-				let skinned_name;
-
-				if (selected_skin_name.startsWith(base_file_name))
-					skinned_name = ExportHelper.replaceBaseName(file_name, selected_skin_name);
-				else
-					skinned_name = ExportHelper.replaceBaseName(file_name, base_file_name + '_' + selected_skin_name);
-
-				export_path = ExportHelper.getExportPath(skinned_name);
-				mark_file_name = skinned_name;
+				export_path = ExportHelper.getExportPath(modelViewerUtils.get_skinned_file_name(file_name, selected_skin_name));
 			} else {
 				export_path = ExportHelper.getExportPath(file_name);
 			}

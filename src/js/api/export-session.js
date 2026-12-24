@@ -1,0 +1,303 @@
+/*!
+	WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Based on wow.export by Kruithne (https://github.com/Kruithne/wow.export)
+	Copyright (c) 2026 Tzeentchnet
+	License: MIT
+ */
+const path = require('path');
+const core = require('../core');
+const log = require('../log');
+const generics = require('../generics');
+const recorder = require('../export-recorder');
+const ExportHelper = require('../casc/export-helper');
+const BlendExporter = require('../3D/exporters/BlendExporter');
+const ApiError = require('./api-error');
+const { get_page } = require('./search');
+
+// models can consist of hundreds of files, for example if animations are exported as they are.
+const MAX_LISTED_FILES = 100;
+
+const FOLDER_PARAM = { type: 'string', minLength: 1, description: 'Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out.' };
+const OVERWRITE_PARAM = { type: 'boolean', description: 'Whether to replace files which already exist. The setting of the user if left out.' };
+
+// options for models, with the settings that they are used in place of.
+const MODEL_OPTIONS = {
+	textures: { settings: ['modelsExportTextures'], description: 'Include textures.' },
+	alpha: { settings: ['modelsExportAlpha'], description: 'Include the alpha channel of textures.' },
+	animations: { settings: ['modelsExportAnimations'], description: 'Include animations, in GLTF, GLB and BLEND files.' },
+	attachments: { settings: ['modelsExportAttachments'], description: 'Include points where weapons, armor and effects are attached, in GLTF, GLB and BLEND files.' },
+	cameras: { settings: ['modelsExportCameras'], description: 'Include the cameras which the game uses for portraits, in GLTF, GLB and BLEND files.' },
+	particles: { settings: ['modelsExportParticles'], description: 'Include points with the settings of particle effects, in GLTF, GLB and BLEND files.' },
+	collision: { settings: ['modelsExportCollision'], description: 'Include collision, as separate .phys files for OBJ and STL.' },
+	uv_layers: { settings: ['modelsExportUV2'], description: 'Include additional UV layers.' },
+	creature_scale: { settings: ['modelsExportCreatureScale'], description: 'Give creatures the size that they have in the game, in GLTF, GLB and BLEND files.' },
+	metadata: { settings: ['exportM2Meta', 'exportWMOMeta'], description: 'Write what is known about the model to .json files.' },
+	related_files: {
+		settings: ['modelsExportSkin', 'modelsExportSkel', 'modelsExportBone', 'modelsExportAnim', 'modelsExportWMOGroups'],
+		description: 'Include the files which a model consists of, such as its textures, skeleton and animations, if the format is RAW.'
+	}
+};
+
+const MODEL_EXPORT_PARAMS = {
+	format: {
+		type: 'string',
+		enum: ['BLEND', 'GLB', 'GLTF', 'OBJ', 'STL', 'RAW'],
+		description: 'BLEND requires Blender 5.0 or newer. GLB and GLTF include skeletons, OBJ and STL do not. RAW are the files of the game.'
+	},
+	folder: FOLDER_PARAM,
+	overwrite: OVERWRITE_PARAM,
+	options: {
+		type: 'object',
+		description: 'What to include. The settings of the user apply to everything that is left out.',
+		properties: Object.fromEntries(Object.entries(MODEL_OPTIONS).map(([key, { description }]) => [key, { type: 'boolean', description }]))
+	}
+};
+
+/**
+ * Get the directory for a folder of the user's export directory, which nothing is written outside of.
+ * @param {string} [folder]
+ * @returns {string}
+ */
+const get_directory = (folder) => {
+	const root = path.resolve(core.view.config.exportDirectory);
+	if (folder === undefined)
+		return root;
+
+	const directory = path.resolve(root, folder);
+	const relative = path.relative(root, directory);
+
+	if (path.isAbsolute(folder) || path.isAbsolute(relative) || relative.split(path.sep)[0] === '..' || /[<>:"|?*]/.test(folder))
+		throw new ApiError('INVALID', 'folder has to be inside of the export directory, such as my_project/creatures');
+
+	return directory;
+};
+
+/**
+ * Get the settings for an export.
+ * @param {{ folder?: string, overwrite?: boolean, options?: object }} params
+ * @returns {object}
+ */
+const get_settings = ({ folder, overwrite, options = {} }) => {
+	const settings = {
+		exportDirectory: get_directory(folder),
+		overwriteFiles: overwrite ?? core.view.config.overwriteFiles,
+
+		// always export to a single file, so that there is one to return.
+		modelsExportSplitGeosets: false,
+		modelsExportSplitWMOGroups: false
+	};
+
+	for (const [key, value] of Object.entries(options)) {
+		for (const setting of MODEL_OPTIONS[key].settings)
+			settings[setting] = value;
+	}
+
+	return settings;
+};
+
+/**
+ * Takes the place of ExportHelper for exporters, but reports to the caller rather than the user.
+ */
+class ExportProgress {
+	constructor(count, on_progress) {
+		this.count = count;
+		this.on_progress = on_progress;
+		this.index = 0;
+		this.item = '';
+		this.clearCurrentTask();
+	}
+
+	next(item) {
+		this.item = item;
+		this.index++;
+		this.clearCurrentTask();
+		this.report();
+	}
+
+	report() {
+		const has_steps = this.value > -1 && this.max > -1;
+		const task = this.task === null ? '' : ': ' + this.task + (has_steps ? ', ' + this.value + ' / ' + this.max : '');
+		this.on_progress({ message: this.item + task, current: this.index, total: this.count });
+	}
+
+	isCancelled() {
+		return core.view.exportCancelled;
+	}
+
+	setCurrentTaskName(name) {
+		this.task = name;
+		this.report();
+	}
+
+	setCurrentTaskMax(max) {
+		this.max = max;
+	}
+
+	setCurrentTaskValue(value) {
+		this.value = value;
+		this.report();
+	}
+
+	clearCurrentTask() {
+		this.task = null;
+		this.max = -1;
+		this.value = -1;
+	}
+
+	// tables are marked by what exports them, instead of throwing an error.
+	mark(item, is_ok, message, stack) {
+		if (is_ok)
+			return;
+
+		log.write('Failed to export %s: %s', item, stack ?? message);
+		throw new ApiError('FAILED', message);
+	}
+}
+
+const start_blender = async () => {
+	let blend;
+	try {
+		blend = await BlendExporter.start();
+	} catch (e) {
+		log.write('Failed to start Blender: %s', e.message);
+		throw new ApiError('NO_BLENDER', 'Blender could not be started: ' + e.message);
+	}
+
+	if (blend === null)
+		throw new ApiError('NO_BLENDER', 'BLEND files require Blender 5.0 or newer. If it is installed, its folder can be set in the settings of the application.');
+
+	return blend;
+};
+
+/**
+ * What is needed to export an item.
+ * @typedef {object} ExportSession
+ * @property {string} format
+ * @property {ExportProgress} helper
+ * @property {FileWriter|undefined} export_paths
+ * @property {BlendExporter|null} blend
+ * @property {function(string): string} claim - Get the full path of a file for the current item
+ */
+
+/**
+ * Export items one after another. If one of them fails, the others are still exported.
+ * @template T
+ * @param {object} params
+ * @param {string} params.format
+ * @param {string} [params.folder]
+ * @param {boolean} [params.overwrite]
+ * @param {object} [params.options]
+ * @param {T[]} items
+ * @param {function(T): object} get_reference - How the caller refers to an item
+ * @param {{ on_progress: function, signal?: AbortSignal }} context
+ * @param {function(T, ExportSession): Promise<object>} export_item - Returns details for the result
+ * @returns {Promise<object>}
+ */
+const export_items = async (params, items, get_reference, context, export_item) => {
+	const settings = get_settings(params);
+	const outputs = new Set();
+	const results = [];
+
+	const helper = new ExportProgress(items.length, context.on_progress);
+	const session = { format: params.format, helper, blend: null, export_paths: null, claim: null };
+
+	const run_item = async (item) => {
+		const reference = get_reference(item);
+		helper.next(String(Object.values(reference)[0]));
+
+		await recorder.record(async record => {
+			const result = { ...reference, ok: true };
+			let output;
+
+			session.claim = file => {
+				output = ExportHelper.getExportPath(file);
+				if (outputs.has(output.toLowerCase()))
+					throw new ApiError('INVALID', 'Something else has already been exported to ' + output + ', use another folder for this one.');
+
+				return output;
+			};
+
+			try {
+				const details = await export_item(item, session);
+
+				// what was written until then is incomplete.
+				if (helper.isCancelled())
+					return;
+
+				const is_written = record.files.has(output);
+				if (!is_written && (settings.overwriteFiles || !await generics.fileExists(output)))
+					throw new ApiError('FAILED', 'Nothing was exported.');
+
+				outputs.add(output.toLowerCase());
+				Object.assign(result, details, { output });
+				if (!is_written)
+					result.already_existed = true;
+			} catch (e) {
+				if (helper.isCancelled())
+					return;
+
+				if (!(e instanceof ApiError))
+					log.write('Failed to export %s: %s', helper.item, e.stack);
+
+				result.ok = false;
+				result.error = ApiError.from(e);
+			}
+
+			if (record.files.size > 0)
+				result.files = get_page([...record.files], { limit: MAX_LISTED_FILES }, file => ExportHelper.win32ToPosix(path.relative(settings.exportDirectory, file)));
+
+			if (record.warnings.length > 0)
+				result.warnings = record.warnings;
+
+			results.push(result);
+		});
+	};
+
+	const cancel = () => core.view.exportCancelled = true;
+	core.view.exportCancelled = context.signal?.aborted ?? false;
+	context.signal?.addEventListener('abort', cancel);
+
+	try {
+		if (params.format === 'BLEND')
+			session.blend = await start_blender();
+
+		// lets the Blender extension import what was exported last.
+		session.export_paths = core.openLastExportStream();
+
+		await core.with_config(settings, async () => {
+			for (const item of items) {
+				if (helper.isCancelled())
+					break;
+
+				await run_item(item);
+			}
+		});
+	} finally {
+		context.signal?.removeEventListener('abort', cancel);
+		await session.blend?.close();
+		await session.export_paths?.close();
+	}
+
+	const failed = results.filter(result => !result.ok).length;
+	log.write('Finished export for API (%d succeeded, %d failed, %d requested)', results.length - failed, failed, items.length);
+
+	return {
+		directory: settings.exportDirectory,
+		format: params.format,
+		exported: results.length - failed,
+		failed,
+		is_cancelled: core.view.exportCancelled,
+		results
+	};
+};
+
+/**
+ * Get the options that models are exported with.
+ * @param {object} [options]
+ * @returns {object}
+ */
+const get_model_options = (options = {}) => {
+	return Object.fromEntries(Object.entries(MODEL_OPTIONS).map(([key, { settings }]) => [key, options[key] ?? settings.every(setting => core.view.config[setting])]));
+};
+
+module.exports = { FOLDER_PARAM, OVERWRITE_PARAM, MODEL_EXPORT_PARAMS, export_items, get_model_options, get_directory };

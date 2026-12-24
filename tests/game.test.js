@@ -1,0 +1,263 @@
+/*!
+	WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Based on wow.export by Kruithne (https://github.com/Kruithne/wow.export)
+	Copyright (c) 2026 Tzeentchnet
+	License: MIT
+ */
+
+// These use an installation of the current retail version, and are skipped without one.
+const { describe, test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { require_source, start, preload } = require('./headless');
+
+const GAME_PATH = process.env.TEST_GAME_PATH;
+const MURLOC = 'creature/murloc2/murloc2.m2';
+const FARM = 'world/wmo/azeroth/buildings/human_farm/farm.wmo';
+
+describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' }, () => {
+	let core;
+	let call;
+	let directory;
+
+	// files of an export which are missing or empty.
+	const get_missing_files = report => report.results.flatMap(result => result.files.items).filter(file => {
+		return !(fs.statSync(path.join(report.directory, file), { throwIfNoEntry: false })?.size > 0);
+	});
+
+	// contents of a .glb file, without its binary data.
+	const read_glb = file => {
+		const data = fs.readFileSync(file);
+		assert.equal(data.toString('latin1', 0, 4), 'glTF');
+		assert.equal(data.readUInt32LE(8), data.length);
+		return JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)));
+	};
+
+	before(async () => {
+		directory = fs.mkdtempSync(path.join(os.tmpdir(), 'wow_export_test_'));
+		core = start(directory);
+		await preload();
+
+		({ call } = require_source('api'));
+		const game = await call('open_game', { path: GAME_PATH, product: 'wow' });
+		assert.equal(game.product, 'wow');
+	});
+
+	after(() => {
+		assert.equal(core.view.isBusy, 0);
+		assert.equal(core.view.isLoading, false);
+		assert.equal(core.view.config.exportDirectory, directory);
+		require_source('mmap').release_virtual_files();
+		fs.rmSync(directory, { recursive: true, force: true });
+	});
+
+	test('a game stays open until the application is restarted', async () => {
+		const { builds } = await call('list_builds', { path: GAME_PATH });
+		assert.ok(builds.some(build => build.product === 'wow'));
+
+		assert.deepEqual(await call('open_game', { path: GAME_PATH, product: 'wow' }), (await call('get_status')).game);
+		await assert.rejects(call('open_game', { path: GAME_PATH, product: 'nothing' }), { code: 'NOT_FOUND' });
+	});
+
+	test('models can be found and described', async () => {
+		const { total, models } = await call('search_models', { query: 'murloc2', type: 'M2', limit: 1 });
+		assert.ok(total >= 1);
+		assert.equal(models[0].file, MURLOC);
+
+		const model = await call('describe_model', { model: models[0].file_data_id });
+		assert.equal(model.file, MURLOC);
+		assert.ok(model.skins.total > 1 && model.animations.items.some(animation => animation.name === 'Stand'));
+
+		const farm = await call('describe_model', { model: FARM });
+		assert.deepEqual(farm.groups.items.map(group => group.name), ['exterior', 'interior']);
+		assert.ok(farm.doodad_sets.items.some(set => set.name === 'Set_A' && set.doodads > 0));
+
+		await assert.rejects(call('describe_model', { model: 'creature/murloc2/murlok2.m2' }), error => error.code === 'NOT_FOUND' && error.details.suggestions.includes(MURLOC));
+		await assert.rejects(call('describe_model', { model: FARM.replace('.wmo', '_000.wmo') }), { code: 'INVALID' });
+		await assert.rejects(call('describe_model', { model: 'creature/murloc2/murloc2_green.blp' }), { code: 'INVALID' });
+	});
+
+	test('models are exported in all formats, with everything they need', async () => {
+		for (const format of ['GLB', 'GLTF', 'OBJ', 'STL', 'RAW']) {
+			const report = await call('export_models', { models: [{ model: MURLOC }, { model: FARM, doodad_sets: ['Set_A'] }], format, folder: format, options: { related_files: true } });
+			assert.equal(report.exported, 2, format);
+			assert.deepEqual(get_missing_files(report), []);
+
+			for (const { output, files } of report.results)
+				assert.ok(files.items.includes(path.relative(report.directory, output).replaceAll('\\', '/')));
+
+			const names = report.results[0].files.items.map(file => path.extname(file));
+			if (format === 'OBJ')
+				assert.ok(names.includes('.mtl') && names.includes('.png'));
+			else if (format === 'GLTF')
+				assert.ok(names.includes('.bin') && names.includes('.png'));
+			else if (format === 'RAW')
+				assert.ok(names.includes('.skin') && names.includes('.blp'));
+		}
+	});
+
+	test('models have the skin which was chosen', async () => {
+		const { skins } = await call('describe_model', { model: MURLOC });
+		const [first, second] = skins.items;
+
+		const report = await call('export_models', { models: [{ model: MURLOC }, { model: MURLOC, skin: second.name }], format: 'OBJ', folder: 'skins' });
+		assert.deepEqual(report.results.map(result => result.skin), [first.name, second.name]);
+		assert.deepEqual(report.results.map(result => path.basename(result.output)), ['murloc2.obj', second.name + '.obj']);
+
+		for (const [index, skin] of [first, second].entries())
+			assert.ok(report.results[index].files.items.includes(skin.textures[0].replace('.blp', '.png')));
+
+		const by_display = await call('export_models', { models: [{ model: MURLOC, skin: second.display_id }], format: 'GLB', folder: 'skins' });
+		assert.equal(by_display.results[0].skin, second.name);
+		assert.ok(read_glb(by_display.results[0].output).images.length > 0);
+	});
+
+	test('options only apply to one call', async () => {
+		const models = [{ model: MURLOC }];
+		const animated = await call('export_models', { models, format: 'GLB', folder: 'options', options: { animations: true } });
+		assert.ok(read_glb(animated.results[0].output).animations.length > 0);
+		assert.equal(animated.options.animations, true);
+
+		const existing = await call('export_models', { models, format: 'GLB', folder: 'options', overwrite: false });
+		assert.equal(existing.results[0].already_existed, true);
+		assert.ok(read_glb(existing.results[0].output).animations.length > 0);
+
+		const plain = await call('export_models', { models, format: 'GLB', folder: 'options', options: { textures: false } });
+		assert.equal(read_glb(plain.results[0].output).animations, undefined);
+		assert.equal(read_glb(plain.results[0].output).images, undefined);
+		assert.equal(core.view.config.modelsExportTextures, true);
+	});
+
+	test('models which fail do not stop the others', async () => {
+		const report = await call('export_models', {
+			models: [{ model: 'nothing.m2' }, { model: MURLOC, skin: 'nothing' }, { model: MURLOC, geosets: [12345] }, { model: FARM, skin: 1 }, { model: MURLOC, groups: [0] }, { model: MURLOC }, { model: MURLOC }],
+			format: 'STL',
+			folder: 'failures'
+		});
+
+		assert.deepEqual(report.results.map(result => result.error?.code), ['NOT_FOUND', 'NOT_FOUND', 'INVALID', 'INVALID', 'INVALID', undefined, 'INVALID']);
+		assert.equal(report.exported, 1);
+		assert.equal(report.failed, 6);
+	});
+
+	test('models without known textures have a warning', async () => {
+		const report = await call('export_models', { models: [{ model: 'creature/murloc/murloc.m2' }], format: 'GLB', folder: 'warnings' });
+		assert.equal(report.exported, 1);
+		assert.match(report.results[0].warnings[0], /none are known/);
+	});
+
+	test('exports can be cancelled', async () => {
+		const controller = new AbortController();
+		const models = [{ model: MURLOC }, { model: FARM }, { model: 'creature/murloc/murloc.m2' }];
+		const on_progress = ({ current }) => current === 2 && controller.abort();
+
+		const report = await call('export_models', { models, format: 'GLB', folder: 'cancelled' }, { on_progress, signal: controller.signal });
+		assert.equal(report.is_cancelled, true);
+		assert.deepEqual(report.results.map(result => result.model), [MURLOC]);
+
+		const next = await call('export_models', { models, format: 'GLB', folder: 'cancelled' });
+		assert.equal(next.is_cancelled, false);
+		assert.equal(next.exported, 3);
+	});
+
+	test('models are exported to .blend files', async t => {
+		const installs = await require_source('blender').find_supported_installations();
+		if (installs.length === 0)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		const report = await call('export_models', { models: [{ model: MURLOC, all_skins: true }], format: 'BLEND', folder: 'blend' });
+		assert.equal(report.exported, 1);
+		assert.ok(report.results[0].skins > 1);
+		assert.deepEqual(get_missing_files(report), []);
+	});
+
+	test('creatures have their own skin and name', async () => {
+		const { creatures } = await call('search_creatures', { query: 'baby murloc' });
+		const [first, second] = creatures;
+		const [a, b] = [await call('describe_creature', { creature: first.id }), await call('describe_creature', { creature: second.name })];
+		assert.equal(a.model.file, b.model.file);
+		assert.notEqual(a.skin.name, b.skin.name);
+
+		const report = await call('export_creatures', { creatures: [{ creature: first.id }, { creature: second.name }], format: 'OBJ' });
+		assert.deepEqual(get_missing_files(report), []);
+		assert.deepEqual(report.results.map(result => result.skin), [a.skin.name, b.skin.name]);
+		assert.ok(report.results[0].output.includes(first.name.replaceAll(' ', '')));
+	});
+
+	test('creatures with the same name do not replace each other', async () => {
+		const { creatures } = await call('search_creatures', { query: 'jaina proudmoore', limit: 500 });
+		const [first] = creatures;
+		const second = creatures.find(creature => creature.name === first.name && creature.display_id !== first.display_id && !creature.is_npc);
+
+		await assert.rejects(call('describe_creature', { creature: first.name }), { code: 'AMBIGUOUS' });
+
+		const { results } = await call('export_creatures', { creatures: [{ creature: first.id }, { creature: second.id }], format: 'STL' });
+		assert.ok(results.every(result => result.ok && result.output.endsWith('_' + result.id + '.stl')));
+	});
+
+	test('NPCs need the application', async () => {
+		const { creatures } = await call('search_creatures', { query: 'guard' });
+		const npc = creatures.find(creature => creature.is_npc);
+		assert.ok((await call('describe_creature', { creature: npc.id })).equipment);
+
+		const { results } = await call('export_creatures', { creatures: [{ creature: npc.id }], format: 'GLB' });
+		assert.equal(results[0].error.code, 'GPU_REQUIRED');
+	});
+
+	test('tables can be queried', async () => {
+		assert.ok((await call('list_tables', { query: 'creature display' })).tables.includes('CreatureDisplayInfo'));
+
+		const { columns } = await call('describe_table', { table: 'creaturedisplayinfo' });
+		assert.equal(columns[0].name, 'ID');
+		assert.equal(columns.find(column => column.name === 'ModelID').refers_to, 'CreatureModelData.ID');
+		assert.equal(columns.find(column => column.name === 'TextureVariationFileDataID').length > 1, true);
+
+		const query = async params => (await call('query_table', { table: 'Map', columns: ['ID', 'Directory'], ...params }));
+		assert.deepEqual((await query({ where: [{ column: 'directory', value: 'KALIMDOR' }] })).rows, [{ ID: 1, Directory: 'Kalimdor' }]);
+		assert.deepEqual((await query({ where: [{ column: 'ID', op: 'in', value: [1, '0'] }], order_by: 'ID', is_descending: true })).rows.map(row => row.ID), [1, 0]);
+
+		const all = await query({ limit: 1 });
+		const low = await query({ where: [{ column: 'ID', op: '<', value: 100 }] });
+		const high = await query({ where: [{ column: 'ID', op: '>=', value: 100 }] });
+		assert.equal(all.rows.length, 1);
+		assert.equal(low.total + high.total, all.total);
+
+		await assert.rejects(query({ columns: ['Nothing'] }), { code: 'INVALID' });
+		await assert.rejects(query({ where: [{ column: 'ID', value: 'text' }] }), { code: 'INVALID' });
+		await assert.rejects(query({ where: [{ column: 'ID', op: 'in', value: 1 }] }), { code: 'INVALID' });
+		await assert.rejects(call('query_table', { table: 'Mapp' }), error => error.code === 'NOT_FOUND' && error.details.suggestions[0] === 'Map');
+	});
+
+	test('columns with several values and floats can be compared', async () => {
+		const where = [{ column: 'CreatureModelScale', value: 0.3 }, { column: 'TextureVariationFileDataID', op: '!=', value: 0 }];
+		const query = conditions => call('query_table', { table: 'CreatureDisplayInfo', columns: ['CreatureModelScale', 'TextureVariationFileDataID'], where: conditions, limit: 1000 });
+
+		const { rows } = await query([where[0]]);
+		assert.ok(rows.length > 0 && rows.every(row => row.CreatureModelScale === 0.3));
+		assert.ok((await query(where)).rows.every(row => !row.TextureVariationFileDataID.includes(0)));
+
+		const texture = rows.find(row => row.TextureVariationFileDataID[0] > 0).TextureVariationFileDataID[0];
+		assert.ok((await query([{ column: 'TextureVariationFileDataID', op: 'contains', value: texture }])).rows.every(row => row.TextureVariationFileDataID.includes(texture)));
+	});
+
+	test('tables are exported completely or in part', async () => {
+		const { rows } = await call('describe_table', { table: 'Map' });
+		const csv = await call('export_table', { table: 'map', format: 'CSV' });
+		assert.equal(csv.rows, rows);
+		assert.equal(path.basename(csv.output), 'Map.csv');
+		assert.match(fs.readFileSync(csv.output, 'utf8'), /^ID[;,]/);
+
+		const sql = await call('export_table', { table: 'Map', format: 'SQL', columns: ['Directory', 'ID'], where: [{ column: 'ID', value: 1 }], create_table: false });
+		assert.equal(sql.rows, 1);
+		assert.match(fs.readFileSync(sql.output, 'utf8'), /'Kalimdor'/);
+		assert.doesNotMatch(fs.readFileSync(sql.output, 'utf8'), /CREATE TABLE/);
+
+		const db2 = await call('export_table', { table: 'Map', format: 'DB2' });
+		assert.match(fs.readFileSync(db2.output).toString('latin1', 0, 4), /^WDC/);
+
+		await assert.rejects(call('export_table', { table: 'Map', format: 'CSV', where: [{ column: 'ID', value: -1 }] }), { code: 'NOT_FOUND' });
+		await assert.rejects(call('export_table', { table: 'Map', format: 'DB2', columns: ['ID'] }), { code: 'INVALID' });
+	});
+});

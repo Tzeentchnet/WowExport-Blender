@@ -26,6 +26,7 @@
 	"tactKeysFallbackURL": "https://www.kruithne.net/wow.export/data/tact/wow",
 	"realmListURL": "https://marlam.in/we/cached-realms.json",
 	"armoryURL": "https://marlam.in/we/api.php?region=%s&realm=%s&character=%s",
+	"allowAssistants": true,
 	"exportDirectory": "",
 	"characterExportPath": "",
 	"blenderDirectory": "",

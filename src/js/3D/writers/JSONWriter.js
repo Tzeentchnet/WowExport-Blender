@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const generics = require('../../generics');
 const path = require('path');
@@ -41,7 +44,7 @@ class JSONWriter {
 			// Handle serialization of BigInt, as JS will not handle it as per spec (TC39)
 			return typeof value === 'bigint' ? value.toString() : value
 		}, '\t'));
-		writer.close();
+		await writer.close();
 	}
 }
 

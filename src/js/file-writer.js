@@ -8,6 +8,7 @@
  */
 const fs = require('fs');
 const staging = require('./staging');
+const recorder = require('./export-recorder');
 
 // lines are collected up to this length, as writing each to the stream is slow.
 const BATCH_LENGTH = 256 * 1024;
@@ -36,6 +37,14 @@ class FileWriter {
 			}
 		}
 
+		// without a listener, errors of the stream would end the application.
+		this.error = null;
+		this.stream.on('error', e => {
+			this.error = e;
+			this._drain();
+		});
+
+		this.file = file;
 		this.blocked = false;
 		this.resolver = null;
 		this.pending = '';
@@ -57,6 +66,9 @@ class FileWriter {
 		if (this.pending.length >= BATCH_LENGTH) {
 			if (this.blocked)
 				await new Promise(resolve => this.resolver = resolve);
+
+			if (this.error)
+				throw this.error;
 
 			this._flush();
 		} else {
@@ -89,14 +101,29 @@ class FileWriter {
 		this.resolver?.();
 	}
 
-	close() {
+	/**
+	 * Write what is left and close the file.
+	 * @returns {Promise} resolves once the file is complete, rejects if it could not be written.
+	 */
+	async close() {
 		if (this.lines) {
-			staging.write(this.file, Buffer.from(this.lines.join(''), 'utf8'));
+			await staging.write(this.file, Buffer.from(this.lines.join(''), 'utf8'));
 			return;
 		}
 
 		this._flush();
-		this.stream.end();
+
+		if (this.error === null) {
+			await new Promise(resolve => {
+				this.stream.once('close', resolve);
+				this.stream.end();
+			});
+		}
+
+		if (this.error)
+			throw this.error;
+
+		recorder.add_file(this.file);
 	}
 }
 

@@ -1,0 +1,10 @@
+[package]
+name = "mcp"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+common = { path = "../common" }
+serde_json = { version = "1", features = ["preserve_order"] }

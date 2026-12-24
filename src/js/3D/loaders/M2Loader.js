@@ -16,6 +16,7 @@ const core = require('../../core');
 const BufferWrapper = require('../../buffer');
 const AnimMapper = require('../AnimMapper');
 const log = require('../../log');
+const recorder = require('../../export-recorder');
 
 const CHUNK_SFID = 0x44494653;
 const CHUNK_TXID = 0x44495854;
@@ -141,7 +142,7 @@ class M2Loader {
 			}
 
 			if (!this.animFiles.has(i))
-				log.write('Failed to load .anim file for animation: ' + animation.id + ' (' + AnimMapper.get_anim_name(animation.id) + ') - ' + animation.variationIndex);
+				recorder.warn('Failed to load .anim file for animation: ' + animation.id + ' (' + AnimMapper.get_anim_name(animation.id) + ') - ' + animation.variationIndex);
 		}
 	}
 
@@ -204,7 +205,7 @@ class M2Loader {
 
 				return true;
 			} catch (e) {
-				log.write("Failed to load .anim file for animation " + animation.id + ": " + e.message);
+				recorder.warn("Failed to load .anim file for animation " + animation.id + ": " + e.message);
 				return false;
 			}
 		}

@@ -279,6 +279,18 @@ const get_skins = (file_data_id, displays, preferred_id) => {
 };
 
 /**
+ * Get the name that a model is exported with if a skin was chosen for it.
+ * @param {string} file_name - File name of the model
+ * @param {string} skin_id - ID of the skin, from get_skins()
+ * @returns {string}
+ */
+const get_skinned_file_name = (file_name, skin_id) => {
+	const base_file_name = path.basename(file_name, path.extname(file_name));
+	const skinned_name = skin_id.startsWith(base_file_name) ? skin_id : base_file_name + '_' + skin_id;
+	return ExportHelper.replaceBaseName(file_name, skinned_name);
+};
+
+/**
  * Enable the geosets which belong to a skin.
  * @param {Array<{ id: number, checked: boolean }>} geosets
  * @param {object} display - Creature or item display of the skin
@@ -310,7 +322,7 @@ const apply_skin_geosets = (geosets, display) => {
  * @returns {Array|null} null if there is nothing to choose between
  */
 const get_batch_skins = (core, format, file_data_id, displays, preferred_id) => {
-	const { modelsExportBatchBlends, modelsExportTextures } = core.view.config;
+	const { modelsExportBatchBlends, modelsExportTextures } = core.config;
 	if (format !== 'BLEND' || !modelsExportBatchBlends || !modelsExportTextures)
 		return null;
 
@@ -419,7 +431,7 @@ const export_preview = async (core, format, canvas, export_name, export_subdir =
 		const export_path = ExportHelper.getExportPath(base_path);
 		let out_file = ExportHelper.replaceExtension(export_path, '.png');
 
-		if (core.view.config.modelsExportPngIncrements)
+		if (core.config.modelsExportPngIncrements)
 			out_file = await ExportHelper.getIncrementalFilename(out_file);
 
 		const out_dir = path.dirname(out_file);
@@ -521,18 +533,18 @@ const export_model = async (options) => {
 				if (geoset_mask)
 					exporter.setGeosetMask(geoset_mask);
 
-				if (active_renderer && core.view.config.modelsExportApplyPose && (format === 'OBJ' || format === 'STL')) {
+				if (active_renderer && core.config.modelsExportApplyPose && (format === 'OBJ' || format === 'STL')) {
 					const baked = active_renderer.getBakedGeometry();
 					if (baked)
 						exporter.setPosedGeometry(baked.vertices, baked.normals);
 				}
 
 				if (format === 'OBJ') {
-					const files = await exporter.exportAsOBJ(final_export_path, core.view.config.modelsExportCollision, helper, file_manifest, core.view.config.modelsExportSplitGeosets);
+					const files = await exporter.exportAsOBJ(final_export_path, core.config.modelsExportCollision, helper, file_manifest, core.config.modelsExportSplitGeosets);
 					for (const file of files ?? [final_export_path])
 						await export_paths?.writeLine('M2_OBJ:' + file);
 				} else if (format === 'STL') {
-					await exporter.exportAsSTL(final_export_path, core.view.config.modelsExportCollision, helper, file_manifest);
+					await exporter.exportAsSTL(final_export_path, core.config.modelsExportCollision, helper, file_manifest);
 					await export_paths?.writeLine('M2_STL:' + final_export_path);
 				} else if (format === 'GLTF' || format === 'GLB') {
 					await exporter.exportAsGLTF(final_export_path, helper, format.toLowerCase());
@@ -542,10 +554,10 @@ const export_model = async (options) => {
 				const exporter = new M3Exporter(data, variant_textures, file_data_id);
 
 				if (format === 'OBJ') {
-					await exporter.exportAsOBJ(final_export_path, core.view.config.modelsExportCollision, helper, file_manifest);
+					await exporter.exportAsOBJ(final_export_path, core.config.modelsExportCollision, helper, file_manifest);
 					await export_paths?.writeLine('M3_OBJ:' + final_export_path);
 				} else if (format === 'STL') {
-					await exporter.exportAsSTL(final_export_path, core.view.config.modelsExportCollision, helper, file_manifest);
+					await exporter.exportAsSTL(final_export_path, core.config.modelsExportCollision, helper, file_manifest);
 					await export_paths?.writeLine('M3_STL:' + final_export_path);
 				} else if (format === 'GLTF' || format === 'GLB') {
 					await exporter.exportAsGLTF(final_export_path, helper, format.toLowerCase());
@@ -561,7 +573,7 @@ const export_model = async (options) => {
 					exporter.setDoodadSetMask(wmo_set_mask);
 
 				if (format === 'OBJ') {
-					await exporter.exportAsOBJ(final_export_path, helper, file_manifest, core.view.config.modelsExportSplitWMOGroups);
+					await exporter.exportAsOBJ(final_export_path, helper, file_manifest, core.config.modelsExportSplitWMOGroups);
 					await export_paths?.writeLine('WMO_OBJ:' + final_export_path);
 				} else if (format === 'STL') {
 					await exporter.exportAsSTL(final_export_path, helper, file_manifest);
@@ -729,6 +741,7 @@ module.exports = {
 	preview_ribbon_image,
 	create_renderer,
 	get_skins,
+	get_skinned_file_name,
 	apply_skin_geosets,
 	get_batch_skins,
 	extract_animations,

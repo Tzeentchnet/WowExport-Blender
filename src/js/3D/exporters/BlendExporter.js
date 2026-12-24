@@ -9,6 +9,7 @@ const { spawn } = require('child_process');
 const readline = require('readline');
 
 const core = require('../../core');
+const recorder = require('../../export-recorder');
 const log = require('../../log');
 const constants = require('../../constants');
 const generics = require('../../generics');
@@ -39,30 +40,44 @@ class BlendExporter {
 		using _lock = core.create_busy_lock();
 		core.setToast('progress', 'Starting Blender, please wait...', null, -1, false);
 
-		let exporter = null;
 		try {
-			const [install] = await blender.find_supported_installations();
-			if (install === undefined) {
+			const exporter = await BlendExporter.start();
+			if (exporter === null) {
 				core.setToast('error', 'Exporting .blend files requires Blender 5.0 or newer. If it is installed, set the Blender Directory in the settings.', {
 					'Open Settings': () => require('../../modules').settings.setActive()
 				}, -1);
-				return null;
 			}
 
-			exporter = new BlendExporter(install);
-			await exporter._start();
 			return exporter;
 		} catch (e) {
 			log.write('Failed to start Blender: %s', e.message);
 			core.setToast('error', 'Blender could not be started.', { 'View Log': () => log.openRuntimeLog() }, -1);
-
-			await exporter?.close();
 			return null;
 		}
 	}
 
 	/**
-	 * Construct a new BlendExporter instance, use BlendExporter.open() instead.
+	 * Start Blender without notifying the user.
+	 * @returns {Promise<BlendExporter|null>} null if there is no supported version of it
+	 */
+	static async start() {
+		const [install] = await blender.find_supported_installations();
+		if (install === undefined)
+			return null;
+
+		const exporter = new BlendExporter(install);
+
+		try {
+			await exporter._start();
+			return exporter;
+		} catch (e) {
+			await exporter.close();
+			throw e;
+		}
+	}
+
+	/**
+	 * Construct a new BlendExporter instance, use BlendExporter.open() or start() instead.
 	 * @param {{ executable: string, name: string }} install
 	 */
 	constructor(install) {
@@ -82,7 +97,7 @@ class BlendExporter {
 	 * @param {function(string): Promise} write - Exports to the given path, which is in the staging directory.
 	 */
 	async export(out, staged_ext, helper, write) {
-		if (!core.view.config.overwriteFiles && await generics.fileExists(out)) {
+		if (!core.config.overwriteFiles && await generics.fileExists(out)) {
 			log.write('Skipping export of %s (file exists, overwrite disabled)', out);
 			return;
 		}
@@ -126,7 +141,9 @@ class BlendExporter {
 
 		const warnings = await this._convert(staged, out);
 		for (const warning of warnings)
-			log.write('%s: %s', path.basename(out), warning);
+			recorder.warn('%s: %s', path.basename(out), warning);
+
+		recorder.add_file(out);
 
 		helper.clearCurrentTask();
 	}

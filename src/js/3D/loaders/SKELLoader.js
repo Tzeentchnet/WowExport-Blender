@@ -18,6 +18,7 @@ const M2Generics = require('./M2Generics');
 const BufferWrapper = require('../../buffer');
 const AnimMapper = require('../AnimMapper');
 const log = require('../../log');
+const recorder = require('../../export-recorder');
 const ANIMLoader = require('./ANIMLoader');
 const core = require('../../core');
 
@@ -453,7 +454,7 @@ class SKELLoader {
 			}
 
 			if (!this.animFiles.has(i))
-				log.write('Failed to load .anim file for animation: ' + animation.id + ' (' + AnimMapper.get_anim_name(animation.id) + ') - ' + animation.variationIndex);
+				recorder.warn('Failed to load .anim file for animation: ' + animation.id + ' (' + AnimMapper.get_anim_name(animation.id) + ') - ' + animation.variationIndex);
 		}
 	}
 }

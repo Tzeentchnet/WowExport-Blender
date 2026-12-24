@@ -7,6 +7,7 @@
 // Started by the app (see src/js/updater.js) with its PID once an update has been downloaded to
 // the .update directory. Waits for the app to close, installs the files and starts it again.
 
+use common::BINARY;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -14,14 +15,6 @@ use std::{env, fs, io, thread};
 
 /// Defines the maximum amount of retries to update a file.
 const MAX_LOCK_TRIES: u32 = 30;
-
-// path of the application within the install directory, must match build.json
-#[cfg(windows)]
-const BINARY: &str = "WowExport-Blender.exe";
-#[cfg(target_os = "macos")]
-const BINARY: &str = "WowExport-Blender.app/Contents/MacOS/WowExport-Blender";
-#[cfg(not(any(windows, target_os = "macos")))]
-const BINARY: &str = "WowExport-Blender";
 
 struct Log(Vec<String>);
 
@@ -111,20 +104,6 @@ fn terminate_command(install_dir: &Path) -> Command {
 	command
 }
 
-#[cfg(windows)]
-fn detach(command: &mut Command) {
-	use std::os::windows::process::CommandExt;
-	const DETACHED_PROCESS: u32 = 0x0000_0008;
-	const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-	command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
-}
-
-#[cfg(unix)]
-fn detach(command: &mut Command) {
-	use std::os::unix::process::CommandExt;
-	command.process_group(0);
-}
-
 fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
 	for entry in fs::read_dir(dir)? {
 		let entry = entry?;
@@ -183,6 +162,12 @@ fn update(log: &mut Log, install_dir: &Path) -> io::Result<()> {
 	for file in files {
 		let target = install_dir.join(file.strip_prefix(&update_dir).unwrap_or(&file));
 		log.write(format!("Applying update file {}", target.display()));
+
+		if target == install_dir.join(common::MCP_SERVER) {
+			if let Err(error) = common::replace_mcp_server(install_dir) {
+				log.write(format!("WARN: Failed to replace the MCP server: {error}"));
+			}
+		}
 
 		if let Err(error) = install_file(&file, &target) {
 			log.write(format!("WARN: Failed to write update file due to system error: {error}"));
@@ -245,9 +230,8 @@ fn main() {
 	log.write(format!("Re-launching main process {BINARY}"));
 	let mut app = Command::new(install_dir.join(BINARY));
 	app.current_dir(&install_dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-	detach(&mut app);
 
-	match app.spawn() {
+	match common::spawn_detached(&mut app) {
 		Ok(_) => log.write("WowExport-Blender has been updated, have fun!".into()),
 		Err(error) => log.write(format!("WARN: Failed to launch WowExport-Blender: {error}")),
 	}

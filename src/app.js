@@ -76,6 +76,31 @@ process.on('unhandledRejection', e => crash('ERR_UNHANDLED_REJECTION', e.message
 process.on('uncaughtException', e => crash('ERR_UNHANDLED_EXCEPTION', e.message));
 
 const win = nw.Window.get();
+
+// started by the MCP server, for a program which the user is working with. The arguments are
+// one string if the application is already open.
+const is_minimized = args => String(args).includes('--minimized');
+
+// the arguments stay the same when the application restarts itself, but then the user is using it.
+if (is_minimized(nw.App.argv) && localStorage.getItem('minimized_process') !== String(process.ppid)) {
+	localStorage.setItem('minimized_process', process.ppid);
+	win.minimize();
+}
+
+// started again while it is already open. NW.js calls each listener only once.
+const handle_open = args => {
+	nw.App.removeListener('open', handle_open);
+	nw.App.on('open', handle_open);
+
+	if (is_minimized(args))
+		return;
+
+	win.restore();
+	win.focus();
+};
+
+nw.App.on('open', handle_open);
+
 // Launch DevTools for debug builds.
 if (!BUILD_RELEASE)
 	win.showDevTools();
@@ -99,6 +124,7 @@ const ExternalLinks = require('./js/external-links');
 const textureRibbon = require('./js/ui/texture-ribbon');
 const Shaders = require('./js/3D/Shaders');
 const gpuInfo = require('./js/gpu-info');
+const api_server = require('./js/api/server');
 
 const Vue = require('vue/dist/vue.cjs.js');
 window.Vue = Vue;
@@ -627,6 +653,15 @@ document.addEventListener('click', function(e) {
 		});
 	});
 
+	// games can also be opened by an assistant, while waiting for the user to select one.
+	core.events.on('game-opened', () => {
+		if (core.view.activeModule?.__name === 'source_select')
+			modules.go_to_landing();
+	});
+
+	core.events.on('crash', () => api_server.stop());
+	window.addEventListener('beforeunload', () => api_server.stop());
+
 	// Load/update BLTE decryption keys.
 	tactKeys.load();
 
@@ -648,6 +683,7 @@ document.addEventListener('click', function(e) {
 
 			core.hideLoadingScreen();
 			modules.source_select.setActive();
+			api_server.start();
 
 			if (updateFailed) {
 				core.setToast('error', 'A new version is available, but it could not be installed. It can also be downloaded from GitHub.', {
@@ -663,6 +699,7 @@ document.addEventListener('click', function(e) {
 	} else {
 		// debug mode or auto-update disabled, skip to blender add-on check
 		modules.tab_blender.checkLocalVersion();
+		api_server.start();
 	}
 
 	// Load what's new HTML on app start

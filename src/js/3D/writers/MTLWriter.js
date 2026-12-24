@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const path = require('path');
 const generics = require('../../generics');
@@ -50,7 +53,7 @@ class MTLWriter {
 		const mtlDir = path.dirname(this.out);
 		await generics.createDirectory(mtlDir);
 
-		const useAbsolute = core.view.config.enableAbsoluteMTLPaths;
+		const useAbsolute = core.config.enableAbsoluteMTLPaths;
 		const writer = new FileWriter(this.out);
 
 		for (const material of this.materials) {
@@ -64,7 +67,7 @@ class MTLWriter {
 			await writer.writeLine('map_Kd ' + materialFile);
 		}
 
-		writer.close();
+		await writer.close();
 	}
 }
 

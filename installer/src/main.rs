@@ -142,6 +142,7 @@ fn extract_data_pak(source_dir: &Path, install_path: &Path) -> Result<Vec<String
 
 	println!("Extracting {} files...", files.len());
 	fs::create_dir_all(install_path)?;
+	common::replace_mcp_server(install_path)?;
 
 	for (index, (name, entry)) in files.iter().enumerate() {
 		let relative = Path::new(name);
@@ -174,6 +175,7 @@ fn extract_data_pak(source_dir: &Path, install_path: &Path) -> Result<Vec<String
 	if cfg!(unix) {
 		set_permissions(&install_path.join(binary), 0o755)?;
 		set_permissions(&install_path.join("updater"), 0o755)?;
+		set_permissions(&install_path.join(common::MCP_SERVER), 0o755)?;
 	}
 
 	Ok(files.keys().cloned().collect())

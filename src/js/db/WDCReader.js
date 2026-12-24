@@ -82,6 +82,9 @@ class WDCReader {
 
 		this.schema = new Map();
 
+		// columns which refer to those of other tables, such as 'Map::ID'
+		this.references = new Map();
+
 		this.isLoaded = false;
 		this.idField = null;
 		this.idFieldIndex = null;
@@ -294,6 +297,9 @@ class WDCReader {
 				this.schema.set(field.name, [fieldType, field.arrayLength]);
 			else
 				this.schema.set(field.name, fieldType);
+
+			if (field.reference !== null)
+				this.references.set(field.name, field.reference);
 		}
 	}
 

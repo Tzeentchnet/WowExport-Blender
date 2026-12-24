@@ -85,6 +85,22 @@ bun ./build.js <BUILD1> <BUILD2> ...
 ### Releasing
 `src/images/whats-new.webp` is the header of the README. Replace it with an image of the "What's New" panel on the home tab after changing `src/whats-new.html`. It is not included in builds.
 
+## Testing (Developers Only)
+`npm test` runs the tests in `tests` with Node.js, without starting the application:
+- Set `TEST_GAME_PATH` to a folder with the current retail version of World of Warcraft to include the tests which read and export from the game. They are skipped otherwise.
+- The first run with a game downloads the listfile and table definitions to `tests/user_data`. Set `TEST_DATA_PATH` to use another folder, but not the one of an installed copy, as the tests write to it.
+- Tests for `.blend` files also need Blender 5.0 or newer.
+- Set `TEST_MCP_PATH` to a compiled MCP server to include the tests which use it, such as `bin/cargo/debug/mcp.exe`.
+
+They use the API in `src/js/api`, which does what the interface does without needing it. Anything that requires WebGL, such as exporting NPCs, can only be tested inside of the application.
+
+`cargo test --target-dir bin/cargo` runs the tests of the installer, updater and MCP server, and compiles them.
+
+### MCP Server
+AI assistants use the app with the MCP server in `mcp`. It has a list of tools in `mcp/server.json`, which is created from the API. Run `npm run update-mcp` after changing operations of the API or their parameters.
+
+The app has to be in the same directory as the MCP server, which is the case for release builds. To use a debug build with it, copy `mcp.exe` to `bin/win-x64-debug` and start the app yourself.
+
 ## Debugging (Developers Only)
 > **Note**: Debugging is currently only supported on Windows.
 

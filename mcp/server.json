@@ -1,0 +1,739 @@
+{
+	"instructions": "Finds and exports 3D models, creatures, NPCs and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
+	"tools": [
+		{
+			"name": "get_status",
+			"title": "Get status",
+			"description": "Get the state of the application: which game is open, where files are exported to, and whether it is busy.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "list_builds",
+			"title": "List versions of the game",
+			"description": "List the versions of World of Warcraft in an installation on this computer.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"path": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Folder of the installation, such as C:\\World of Warcraft. The one which was opened last if left out."
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "open_game",
+			"title": "Open the game",
+			"description": "Open an installation of World of Warcraft on this computer. Everything else needs this first. It takes several seconds, and another version can only be opened after restarting the application.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"path": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Folder of the installation, such as C:\\World of Warcraft. The one which was opened last if left out."
+					},
+					"product": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Version to open, such as wow for retail. See list_builds. Only required if there are several."
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "search_models",
+			"title": "Search models",
+			"description": "Find models by words in their file names. M2 are creatures, items, plants and other objects, WMO are buildings. For creatures by the name they have in the game, use search_creatures.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"query": {
+						"type": "string",
+						"default": "",
+						"description": "Words which all have to be in the file name, such as \"murloc\" or \"human farm wmo\"."
+					},
+					"type": {
+						"type": "string",
+						"enum": [
+							"M2",
+							"M3",
+							"WMO"
+						],
+						"description": "Only find models of this type."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 500,
+						"default": 25,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "describe_model",
+			"title": "Describe a model",
+			"description": "Get details about a model: the skins to choose from, geosets (parts that can be hidden), animations, and for buildings the groups and doodad sets. Bounds are in yards, with Z pointing up.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"model": {
+						"type": [
+							"string",
+							"integer"
+						],
+						"description": "File name of a model in the game, such as creature/murloc/murloc.m2, or its file data ID. See search_models."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 1000,
+						"default": 50,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"required": [
+					"model"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "export_models",
+			"title": "Export models",
+			"description": "Export models to files. Each one is reported separately, so check which of them are ok and whether there are warnings.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"models": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 500,
+						"items": {
+							"type": "object",
+							"properties": {
+								"model": {
+									"type": [
+										"string",
+										"integer"
+									],
+									"description": "File name of a model in the game, such as creature/murloc/murloc.m2, or its file data ID. See search_models."
+								},
+								"skin": {
+									"type": [
+										"string",
+										"integer"
+									],
+									"description": "Name or display ID of a skin from describe_model, which is then part of the file name. The first one if left out."
+								},
+								"all_skins": {
+									"type": "boolean",
+									"default": false,
+									"description": "Include all skins in the same file, with a menu in Blender to choose between them. Only for BLEND."
+								},
+								"geosets": {
+									"type": "array",
+									"items": {
+										"type": "integer"
+									},
+									"description": "IDs of the only geosets to export. Those which belong to the skin if left out."
+								},
+								"groups": {
+									"type": "array",
+									"items": {
+										"type": [
+											"string",
+											"integer"
+										]
+									},
+									"description": "Names or IDs of the only groups of a building to export. All of them if left out."
+								},
+								"doodad_sets": {
+									"type": "array",
+									"items": {
+										"type": [
+											"string",
+											"integer"
+										]
+									},
+									"description": "Names or IDs of the doodad sets to export with a building, which are its furniture and decoration. None of them if left out."
+								}
+							},
+							"required": [
+								"model"
+							],
+							"additionalProperties": false
+						}
+					},
+					"format": {
+						"type": "string",
+						"enum": [
+							"BLEND",
+							"GLB",
+							"GLTF",
+							"OBJ",
+							"STL",
+							"RAW"
+						],
+						"description": "BLEND requires Blender 5.0 or newer. GLB and GLTF include skeletons, OBJ and STL do not. RAW are the files of the game."
+					},
+					"folder": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out."
+					},
+					"overwrite": {
+						"type": "boolean",
+						"description": "Whether to replace files which already exist. The setting of the user if left out."
+					},
+					"options": {
+						"type": "object",
+						"description": "What to include. The settings of the user apply to everything that is left out.",
+						"properties": {
+							"textures": {
+								"type": "boolean",
+								"description": "Include textures."
+							},
+							"alpha": {
+								"type": "boolean",
+								"description": "Include the alpha channel of textures."
+							},
+							"animations": {
+								"type": "boolean",
+								"description": "Include animations, in GLTF, GLB and BLEND files."
+							},
+							"attachments": {
+								"type": "boolean",
+								"description": "Include points where weapons, armor and effects are attached, in GLTF, GLB and BLEND files."
+							},
+							"cameras": {
+								"type": "boolean",
+								"description": "Include the cameras which the game uses for portraits, in GLTF, GLB and BLEND files."
+							},
+							"particles": {
+								"type": "boolean",
+								"description": "Include points with the settings of particle effects, in GLTF, GLB and BLEND files."
+							},
+							"collision": {
+								"type": "boolean",
+								"description": "Include collision, as separate .phys files for OBJ and STL."
+							},
+							"uv_layers": {
+								"type": "boolean",
+								"description": "Include additional UV layers."
+							},
+							"creature_scale": {
+								"type": "boolean",
+								"description": "Give creatures the size that they have in the game, in GLTF, GLB and BLEND files."
+							},
+							"metadata": {
+								"type": "boolean",
+								"description": "Write what is known about the model to .json files."
+							},
+							"related_files": {
+								"type": "boolean",
+								"description": "Include the files which a model consists of, such as its textures, skeleton and animations, if the format is RAW."
+							}
+						},
+						"additionalProperties": false
+					}
+				},
+				"required": [
+					"models",
+					"format"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "search_creatures",
+			"title": "Search creatures",
+			"description": "Find creatures and NPCs by words in the name they have in the game. The name is in the language of the game that is open. Those with is_npc look like player characters and wear equipment. Many ordinary creatures are only known to the servers of the game, but their models can still be found with search_models.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"query": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Words which all have to be in the name, such as \"murloc forager\"."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 500,
+						"default": 25,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"required": [
+					"query"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "describe_creature",
+			"title": "Describe a creature",
+			"description": "Get details about a creature: its model, skin and size, or the equipment that an NPC wears. Use describe_model for more about its model.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"creature": {
+						"type": [
+							"string",
+							"integer"
+						],
+						"description": "ID of a creature, or its full name if there is only one with this name. See search_creatures."
+					}
+				},
+				"required": [
+					"creature"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "export_creatures",
+			"title": "Export creatures",
+			"description": "Export creatures and NPCs to files, the way they look in the game. Each one is reported separately, so check which of them are ok and whether there are warnings. The files are named after the creatures.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"creatures": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 500,
+						"items": {
+							"type": "object",
+							"properties": {
+								"creature": {
+									"type": [
+										"string",
+										"integer"
+									],
+									"description": "ID of a creature, or its full name if there is only one with this name. See search_creatures."
+								},
+								"all_skins": {
+									"type": "boolean",
+									"default": false,
+									"description": "Include the skins of all creatures with the same model, with a menu in Blender to choose between them. Only for BLEND, and not for NPCs."
+								}
+							},
+							"required": [
+								"creature"
+							],
+							"additionalProperties": false
+						}
+					},
+					"format": {
+						"type": "string",
+						"enum": [
+							"BLEND",
+							"GLB",
+							"GLTF",
+							"OBJ",
+							"STL",
+							"RAW"
+						],
+						"description": "BLEND requires Blender 5.0 or newer. GLB and GLTF include skeletons, OBJ and STL do not. RAW are the files of the game."
+					},
+					"folder": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out."
+					},
+					"overwrite": {
+						"type": "boolean",
+						"description": "Whether to replace files which already exist. The setting of the user if left out."
+					},
+					"options": {
+						"type": "object",
+						"description": "What to include. The settings of the user apply to everything that is left out.",
+						"properties": {
+							"textures": {
+								"type": "boolean",
+								"description": "Include textures."
+							},
+							"alpha": {
+								"type": "boolean",
+								"description": "Include the alpha channel of textures."
+							},
+							"animations": {
+								"type": "boolean",
+								"description": "Include animations, in GLTF, GLB and BLEND files."
+							},
+							"attachments": {
+								"type": "boolean",
+								"description": "Include points where weapons, armor and effects are attached, in GLTF, GLB and BLEND files."
+							},
+							"cameras": {
+								"type": "boolean",
+								"description": "Include the cameras which the game uses for portraits, in GLTF, GLB and BLEND files."
+							},
+							"particles": {
+								"type": "boolean",
+								"description": "Include points with the settings of particle effects, in GLTF, GLB and BLEND files."
+							},
+							"collision": {
+								"type": "boolean",
+								"description": "Include collision, as separate .phys files for OBJ and STL."
+							},
+							"uv_layers": {
+								"type": "boolean",
+								"description": "Include additional UV layers."
+							},
+							"creature_scale": {
+								"type": "boolean",
+								"description": "Give creatures the size that they have in the game, in GLTF, GLB and BLEND files."
+							},
+							"metadata": {
+								"type": "boolean",
+								"description": "Write what is known about the model to .json files."
+							},
+							"related_files": {
+								"type": "boolean",
+								"description": "Include the files which a model consists of, such as its textures, skeleton and animations, if the format is RAW."
+							}
+						},
+						"additionalProperties": false
+					}
+				},
+				"required": [
+					"creatures",
+					"format"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "list_tables",
+			"title": "List data tables",
+			"description": "List the data tables (DB2) of the game, which contain everything from items and creatures to maps and spells.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"query": {
+						"type": "string",
+						"default": "",
+						"description": "Only list tables with these words in their name, such as \"creature display\"."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 2000,
+						"default": 100,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "describe_table",
+			"title": "Describe a data table",
+			"description": "Get the columns of a data table, and which other tables they refer to.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"table": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Name of a data table, such as CreatureDisplayInfo. See list_tables."
+					}
+				},
+				"required": [
+					"table"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "query_table",
+			"title": "Query a data table",
+			"description": "Get rows of a data table. Only ask for the columns which are needed, as some tables have a lot of them.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"table": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Name of a data table, such as CreatureDisplayInfo. See list_tables."
+					},
+					"columns": {
+						"type": "array",
+						"minItems": 1,
+						"items": {
+							"type": "string",
+							"minLength": 1
+						},
+						"description": "Names of the columns to include, all of them if left out."
+					},
+					"where": {
+						"type": "array",
+						"description": "Conditions which all have to be met. For columns with several values, one of these has to meet it, or all of them for !=. Text is compared without regard to case.",
+						"items": {
+							"type": "object",
+							"properties": {
+								"column": {
+									"type": "string",
+									"minLength": 1
+								},
+								"op": {
+									"type": "string",
+									"enum": [
+										"=",
+										"!=",
+										"<",
+										"<=",
+										">",
+										">=",
+										"contains",
+										"in"
+									],
+									"default": "="
+								},
+								"value": {
+									"type": [
+										"string",
+										"number",
+										"array"
+									],
+									"items": {
+										"type": [
+											"string",
+											"number"
+										]
+									},
+									"description": "A list for the operator in. Use text for numbers with more than 15 digits."
+								}
+							},
+							"required": [
+								"column",
+								"value"
+							],
+							"additionalProperties": false
+						}
+					},
+					"order_by": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Column to sort by."
+					},
+					"is_descending": {
+						"type": "boolean",
+						"default": false,
+						"description": "Whether to start with the highest value of order_by."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 1000,
+						"default": 20,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"required": [
+					"table"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "export_table",
+			"title": "Export a data table",
+			"description": "Export a data table to a file, optionally only some of its rows and columns.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"table": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Name of a data table, such as CreatureDisplayInfo. See list_tables."
+					},
+					"format": {
+						"type": "string",
+						"enum": [
+							"CSV",
+							"SQL",
+							"DB2"
+						],
+						"description": "DB2 is the file of the game, which always has everything."
+					},
+					"columns": {
+						"type": "array",
+						"minItems": 1,
+						"items": {
+							"type": "string",
+							"minLength": 1
+						},
+						"description": "Names of the columns to include, all of them if left out."
+					},
+					"where": {
+						"type": "array",
+						"description": "Conditions which all have to be met. For columns with several values, one of these has to meet it, or all of them for !=. Text is compared without regard to case.",
+						"items": {
+							"type": "object",
+							"properties": {
+								"column": {
+									"type": "string",
+									"minLength": 1
+								},
+								"op": {
+									"type": "string",
+									"enum": [
+										"=",
+										"!=",
+										"<",
+										"<=",
+										">",
+										">=",
+										"contains",
+										"in"
+									],
+									"default": "="
+								},
+								"value": {
+									"type": [
+										"string",
+										"number",
+										"array"
+									],
+									"items": {
+										"type": [
+											"string",
+											"number"
+										]
+									},
+									"description": "A list for the operator in. Use text for numbers with more than 15 digits."
+								}
+							},
+							"required": [
+								"column",
+								"value"
+							],
+							"additionalProperties": false
+						}
+					},
+					"create_table": {
+						"type": "boolean",
+						"description": "Whether SQL files also create the table. The setting of the user if left out."
+					},
+					"folder": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out."
+					},
+					"overwrite": {
+						"type": "boolean",
+						"description": "Whether to replace files which already exist. The setting of the user if left out."
+					}
+				},
+				"required": [
+					"table",
+					"format"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		}
+	]
+}

@@ -10,6 +10,7 @@ const util = require('util');
 const fsp = require('fs').promises;
 const path = require('path');
 const core = require('../../core');
+const recorder = require('../../export-recorder');
 const generics = require('../../generics');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
@@ -537,7 +538,7 @@ class GLTFWriter {
 		const outBIN = ExportHelper.replaceExtension(this.out, '.bin');
 
 		const out_dir = path.dirname(outGLTF);
-		const use_absolute = core.view.config.enableAbsoluteGLTFPaths;
+		const use_absolute = core.config.enableAbsoluteGLTFPaths;
 
 		// If overwriting is disabled, check file existence.
 		if (!overwrite && await generics.fileExists(outGLTF))
@@ -701,7 +702,7 @@ class GLTFWriter {
 				bones.some(bone => BONE_CHANNELS.some(({ track }) => !is_looping(bone[track]) && bone[track].timestamps[i]?.length > 0))
 			);
 
-			if (core.view.config.modelsExportAnimations) {
+			if (core.config.modelsExportAnimations) {
 				for (var animationIndex = 0; animationIndex < this.animations.length; animationIndex++) {
 					var requiredBufferSize = 0;
 					if (has_keyframes[animationIndex]) {
@@ -746,7 +747,7 @@ class GLTFWriter {
 				}
 			}
 			
-			const posed_bones = core.view.config.modelsExportAnimations ? new Set() : this._get_posed_bones();
+			const posed_bones = core.config.modelsExportAnimations ? new Set() : this._get_posed_bones();
 			const stand_index = Math.max(this.animations.findIndex(e => e.id === 0 && e.variationIndex === 0), 0);
 
 			// Add bone nodes.
@@ -776,7 +777,7 @@ class GLTFWriter {
 				};
 
 				// Define how node acts, if we don't use prefixes we need to add position translation
-				const node = core.view.config.modelsExportWithBonePrefix ?
+				const node = core.config.modelsExportWithBonePrefix ?
 				{ name: bone_name } :
 				{ name: bone_name, translation: bone.pivot.map((v, i) => v - parent_pos[i])};
 				
@@ -784,7 +785,7 @@ class GLTFWriter {
 
 				// Without a prefix node, the bone itself carries the pivot offset. Animated
 				// translations replace that of the node, so they need to include it.
-				const joint_index = core.view.config.modelsExportWithBonePrefix ? nodeIndex + 1 : nodeIndex;
+				const joint_index = core.config.modelsExportWithBonePrefix ? nodeIndex + 1 : nodeIndex;
 				const rest_translation = node.translation ?? [0, 0, 0];
 
 				if (posed_bones.has(bi)) {
@@ -803,7 +804,7 @@ class GLTFWriter {
 						node.scale = Array.from(scale);
 				}
 
-				if (core.view.config.modelsExportWithBonePrefix){
+				if (core.config.modelsExportWithBonePrefix){
 					nodes.push(prefix_node);
 					nodes.push(node);
 				}
@@ -814,7 +815,7 @@ class GLTFWriter {
 				this.inverseBindMatrices.push(...vec3_to_mat4x4(bone.pivot));
 
 				// We need to wrap this in ifelse or we will create race condition due to the node push above (what)
-				if (core.view.config.modelsExportWithBonePrefix){
+				if (core.config.modelsExportWithBonePrefix){
 					skin.joints.push(nodeIndex + 1);
 				}
 				else{
@@ -825,7 +826,7 @@ class GLTFWriter {
 
 				
 				// Skip rest of the bone logic if we're not exporting animations.
-				if (!core.view.config.modelsExportAnimations)
+				if (!core.config.modelsExportAnimations)
 					continue;
 
 				for (const { track, name, type, stride } of BONE_CHANNELS) {
@@ -1592,6 +1593,7 @@ class GLTFWriter {
 			// gltf mode: write separate json and bin files
 			root.buffers[0].uri = path.basename(outBIN);
 			await fsp.writeFile(outGLTF, JSON.stringify(root, null, '\t'), 'utf8');
+			recorder.add_file(outGLTF);
 			await bin_combined.writeToFile(outBIN);
 		}
 

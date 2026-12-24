@@ -1,0 +1,45 @@
+! ai assistant claude mcp server cursor agent automation script llm chat
+# KB018: AI Assistants
+AI assistants such as Claude can use WowExport-Blender for you. Describe what you want, for example:
+
+- "Export a murloc with all of its skins as a .blend file."
+- "Find the model of the human farm, and export it as GLB without the furniture."
+- "Export Archmage Arugal and Fenrus with their animations."
+- "Export the names of all maps to a CSV file."
+
+They can search and export models, creatures, NPCs and data tables. Maps, characters, items and textures are not available to them yet.
+
+## Setting It Up
+Your assistant needs to support MCP servers on your own computer, which most of them do. Each assistant has to be set up once.
+
+**Claude Desktop, and most others**
+1. Click `Copy Configuration` next to `Allow AI Assistants` in the settings of WowExport-Blender.
+2. Open the configuration file of your assistant. In Claude, click `Edit Config` under `Developer` in its settings.
+3. Paste it into the file. If the file already has `mcpServers`, only add the part with `wowexport-blender` to it.
+4. Restart your assistant.
+
+**Claude Code**
+Run this in a terminal, with the path of `mcp.exe` on your computer. On Linux and macOS, it is called `mcp`. It is in the folder that WowExport-Blender is installed in, see [KB015](::KB015).
+
+`claude mcp add --scope user wowexport-blender -- "C:\path\to\mcp.exe"`
+
+## Using It
+You do not have to open WowExport-Blender. It starts minimized when your assistant needs it, and stays open until you close it.
+
+Your assistant opens the game you used last. If you have not opened one yet, tell it which folder World of Warcraft is in. Only installed games can be opened, not those from the Battle.net CDN.
+
+While your assistant is using WowExport-Blender, a message shows what it is doing and lets you cancel exports. You can use the app yourself in between, but not both at the same time.
+
+## What Assistants Can Do
+- Files are only created inside of your `Export Directory`. Files of earlier exports can be replaced, unless you turned off `Always Overwrite Existing Files`.
+- Your settings are not changed. They are used for everything that you do not mention, such as whether to include animations.
+- Nothing is sent to anyone by WowExport-Blender, but your assistant sees the results, including the paths of exported files.
+- Other computers and websites can't connect to it.
+
+To turn this off, disable `Allow AI Assistants` in the settings.
+
+## Common Problems
+- **A creature can't be found**: The game only knows some of its creatures by name, as the others are only known to its servers. Ask for its model instead.
+- **Another version of the game has to be opened**: Restart WowExport-Blender first.
+- **WowExport-Blender does not answer**: Open its window, as it can be waiting for you. If that does not help, restart it.
+- **The tools are missing in your assistant**: Check that the path in its configuration is correct, and restart it. The configuration has to be updated if you move the portable version.

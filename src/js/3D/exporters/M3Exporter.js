@@ -73,7 +73,7 @@ class M3Exporter {
 		const outDir = path.dirname(out);
 
 		// Skip export if file exists and overwriting is disabled.
-		if (!core.view.config.overwriteFiles && await generics.fileExists(outGLTF))
+		if (!core.config.overwriteFiles && await generics.fileExists(outGLTF))
 			return log.write('Skipping %s export of %s (already exists, overwrite disabled)', format.toUpperCase(), outGLTF);
 
 		await this.m3.load();
@@ -88,7 +88,7 @@ class M3Exporter {
 		// gltf.setBoneIndexArray(this.m3.boneIndices)
 
 		gltf.addUVArray(this.m3.uv);
-		if ((core.view.config.modelsExportUV2 || ExportHelper.stagingDirectory !== null) && this.m3.uv1 !== undefined)
+		if ((core.config.modelsExportUV2 || ExportHelper.stagingDirectory !== null) && this.m3.uv1 !== undefined)
 			gltf.addUVArray(this.m3.uv1);
 
 		const textureMap = await this.exportTextures(outDir, false, null, helper, true);
@@ -108,7 +108,7 @@ class M3Exporter {
 			}
 		}
 
-		await gltf.write(core.view.config.overwriteFiles, format);
+		await gltf.write(core.config.overwriteFiles, format);
 	}
 
 	/**
@@ -121,9 +121,9 @@ class M3Exporter {
 	async exportAsOBJ(out, exportCollision = false, helper, fileManifest) {
 		await this.m3.load();
 
-		const config = core.view.config;
-		//const exportMeta = core.view.config.exportM2Meta;
-		//const exportBones = core.view.config.exportM2Bones;
+		const config = core.config;
+		//const exportMeta = core.config.exportM2Meta;
+		//const exportBones = core.config.exportM2Bones;
 
 		const obj = new OBJWriter(out);
 		obj.flip_uvs = true;
@@ -142,7 +142,7 @@ class M3Exporter {
 		obj.setNormalArray(this.m3.normals);
 		obj.addUVArray(this.m3.uv);
 
-		if (core.view.config.modelsExportUV2 && this.m3.uv1 !== undefined)
+		if (core.config.modelsExportUV2 && this.m3.uv1 !== undefined)
 			obj.addUVArray(this.m3.uv1);
 
 		// Textures
@@ -198,7 +198,7 @@ class M3Exporter {
 	async exportAsSTL(out, exportCollision = false, helper, fileManifest) {
 		await this.m3.load();
 
-		const config = core.view.config;
+		const config = core.config;
 
 		const stl = new STLWriter(out);
 		const model_name = path.basename(out, '.stl');
@@ -240,7 +240,7 @@ class M3Exporter {
 	 * @param {Array} [fileManifest]
 	 */
 	async exportRaw(out, helper, fileManifest) {
-		const config = core.view.config;
+		const config = core.config;
 
 		const manifestFile = ExportHelper.replaceExtension(out, '.manifest.json');
 		const manifest = new JSONWriter(manifestFile);

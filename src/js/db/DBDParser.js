@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>, Marlamin <marlamin@marlamin.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 
 /**
@@ -107,6 +110,7 @@ class DBDField {
 		this.isID = false;
 		this.isInline = true;
 		this.isRelation = false;
+		this.reference = null; // column which this one refers to, such as 'Map::ID'
 		this.arrayLength = -1;
 		this.size = -1;
 	}
@@ -185,6 +189,7 @@ class DBDParser {
 	constructor(data) {
 		this.entries = new Set();
 		this.columns = new Map();
+		this.references = new Map();
 
 		this.parse(data);
 	}
@@ -280,6 +285,7 @@ class DBDParser {
 						throw new Error('Invalid DBD: No field type defined for ' + fieldName);
 
 					const field = new DBDField(fieldName, fieldType);
+					field.reference = this.references.get(fieldName) ?? null;
 
 					// Parse annotations, (eg 'id,noninline,relation').
 					if (fieldMatch[2] !== undefined) {
@@ -335,12 +341,12 @@ class DBDParser {
 			const match = entry.match(PATTERN_COLUMN);
 			if (match !== null) {
 				const columnType = match[1]; // int|float|locstring|string
-				//const columnForeignKey = match[2]; // <TableName::ColumnName> or undefined
+				const columnForeignKey = match[2]; // <TableName::ColumnName> or undefined
 				const columnName = match[3].replace('?', ''); // Field_6_0_1_18179_000?
 
-				// TODO: Support foreign key support.
-
 				this.columns.set(columnName, columnType);
+				if (columnForeignKey !== undefined)
+					this.references.set(columnName, columnForeignKey.slice(1, -1));
 			}
 		}
 	}

@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const core = require('../core');
 const log = require('../log');
@@ -41,7 +44,7 @@ const exportDataTable = async (headers, rows, tableName, options = {}) => {
 		const fileName = `${tableName}.csv`;
 		const exportPath = ExportHelper.getExportPath(fileName);
 
-		const overwriteFiles = core.view.config.overwriteFiles;
+		const overwriteFiles = core.config.overwriteFiles;
 		if (!overwriteFiles && await generics.fileExists(exportPath)) {
 			log.write('Skipping export of %s (file exists, overwrite disabled)', exportPath);
 			helper.mark(fileName, true);
@@ -106,7 +109,7 @@ const exportRawDB2 = async (tableName, fileDataID, options = {}) => {
 		const fileName = `${tableName}.db2`;
 		const exportPath = ExportHelper.getExportPath(fileName);
 
-		const overwriteFiles = core.view.config.overwriteFiles;
+		const overwriteFiles = core.config.overwriteFiles;
 		if (!overwriteFiles && await generics.fileExists(exportPath)) {
 			log.write('Skipping export of %s (file exists, overwrite disabled)', exportPath);
 			helper.mark(fileName, true);
@@ -165,7 +168,7 @@ const exportDataTableSQL = async (headers, rows, tableName, schema, createTable,
 		const fileName = `${tableName}.sql`;
 		const exportPath = ExportHelper.getExportPath(fileName);
 
-		const overwriteFiles = core.view.config.overwriteFiles;
+		const overwriteFiles = core.config.overwriteFiles;
 		if (!overwriteFiles && await generics.fileExists(exportPath)) {
 			log.write('Skipping export of %s (file exists, overwrite disabled)', exportPath);
 			helper.mark(fileName, true);
@@ -226,7 +229,7 @@ const exportRawDBC = async (tableName, filePath, mpq) => {
 		const fileName = `${tableName}.dbc`;
 		const exportPath = ExportHelper.getExportPath(fileName);
 
-		const overwriteFiles = core.view.config.overwriteFiles;
+		const overwriteFiles = core.config.overwriteFiles;
 		if (!overwriteFiles && await generics.fileExists(exportPath)) {
 			log.write('Skipping export of %s (file exists, overwrite disabled)', exportPath);
 			helper.mark(fileName, true);

@@ -73,11 +73,11 @@ const applyPlaceholders = (value, placeholders) => {
 };
 
 /**
- * Compile one of the Rust applications in this repository (updater, installer).
+ * Compile one of the Rust applications in this repository (updater, installer, mcp).
  * @param {string} name Name of the application.
  * @param {object} config Options from the build config.
  * @param {string} dir Directory to write the application to.
- * @param {string} version Version for the metadata of Windows binaries.
+ * @param {string} version Version of the application, also for the metadata of Windows binaries.
  */
 const compileHelper = async (name, config, dir, version) => {
 	const start = Date.now();
@@ -85,7 +85,7 @@ const compileHelper = async (name, config, dir, version) => {
 	log.info('Compiling %s application (*%s*)...', name, config.target);
 
 	const run = (...cmd) => {
-		const result = Bun.spawnSync({ cmd, stdio: ['inherit', 'inherit', 'inherit'] });
+		const result = Bun.spawnSync({ cmd, stdio: ['inherit', 'inherit', 'inherit'], env: { ...process.env, APP_VERSION: version } });
 		if (result.exitCode !== 0)
 			throw new Error(`Compiling ${name} failed with code ${result.exitCode} (${cmd.join(' ')})`);
 	};
@@ -524,6 +524,10 @@ const deflateBuffer = util.promisify(zlib.deflate);
 		// Compile updater application.
 		if (build.updater)
 			await compileHelper('updater', build.updater, buildDir, meta.version);
+
+		// Compile MCP server, which AI assistants use the application with.
+		if (build.mcp)
+			await compileHelper('mcp', build.mcp, buildDir, meta.version);
 
 		// Compile installer application (output to separate directory for publish).
 		if (build.installer)

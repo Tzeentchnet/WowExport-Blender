@@ -34,7 +34,7 @@ class ExportHelper {
 	 * @returns {string}
 	 */
 	static getExportDirectory() {
-		return ExportHelper.stagingDirectory ?? core.view.config.exportDirectory;
+		return ExportHelper.stagingDirectory ?? core.config.exportDirectory;
 	}
 
 	/**
@@ -43,7 +43,7 @@ class ExportHelper {
 	 */
 	static getExportPath(file) {
 		// Remove whitespace due to MTL incompatibility for textures.
-		if (core.view.config.removePathSpaces)
+		if (core.config.removePathSpaces)
 			file = file.replace(/\s/g, '');
 
 		return path.normalize(path.join(ExportHelper.getExportDirectory(), file));

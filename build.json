@@ -69,6 +69,19 @@
 					}
 				}
 			},
+			"mcp": {
+				"target": "x86_64-pc-windows-msvc",
+				"out": "mcp.exe",
+				"rcedit": {
+					"icon": "./resources/icon.ico",
+					"version-string": {
+						"CompanyName": "Tzeentchnet",
+						"FileDescription": "MCP server for WowExport-Blender",
+						"LegalCopyright": "Tzeentchnet © {{year}}",
+						"ProductName": "WowExport-Blender MCP server"
+					}
+				}
+			},
 			"installer": {
 				"target": "x86_64-pc-windows-msvc",
 				"out": "installer.exe",
@@ -141,6 +154,10 @@
 				"target": "x86_64-unknown-linux-musl",
 				"out": "updater"
 			},
+			"mcp": {
+				"target": "x86_64-unknown-linux-musl",
+				"out": "mcp"
+			},
 			"installer": {
 				"target": "x86_64-unknown-linux-musl",
 				"out": "installer"
@@ -209,6 +226,10 @@
 			"updater": {
 				"target": "aarch64-apple-darwin",
 				"out": "updater"
+			},
+			"mcp": {
+				"target": "aarch64-apple-darwin",
+				"out": "mcp"
 			},
 			"installer": {
 				"target": "aarch64-apple-darwin",

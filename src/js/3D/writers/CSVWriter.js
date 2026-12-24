@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const generics = require('../../generics');
 const path = require('path');
@@ -79,7 +82,7 @@ class CSVWriter {
 			await writer.writeLine(rowOut.join(';'));
 		}
 
-		writer.close();
+		await writer.close();
 	}
 }
 

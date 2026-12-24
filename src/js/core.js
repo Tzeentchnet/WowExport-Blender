@@ -425,6 +425,29 @@ const openLastExportStream = () => {
 	return new FileWriter(constants.LAST_EXPORT, 'utf8');
 };
 
+// settings which exporters use in place of those of the user, see with_config().
+let config_override = null;
+
+/**
+ * Have exporters use other settings until the callback is done. Those of the user are not
+ * changed, as this would show up in the interface and be saved.
+ * @param {object} overrides
+ * @param {function(): Promise} callback
+ * @returns {Promise}
+ */
+const with_config = async (overrides, callback) => {
+	if (config_override !== null)
+		throw new Error('Settings are already being overridden');
+
+	config_override = { ...core.view.config, ...overrides };
+
+	try {
+		return await callback();
+	} finally {
+		config_override = null;
+	}
+};
+
 /**
  * Creates a disposable lock that increments isBusy on creation and
  * decrements on disposal. Use with the `using` keyword.
@@ -578,6 +601,13 @@ const getScrollPosition = (key) => {
 const core = {
 	events,
 	view,
+
+	/** Settings to export with, use view.config for everything else. */
+	get config() {
+		return config_override ?? core.view.config;
+	},
+
+	with_config,
 	makeNewView,
 	create_busy_lock,
 	showLoadingScreen,

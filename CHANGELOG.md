@@ -1,4 +1,5 @@
 ## Unreleased
+- Added support for AI assistants such as Claude, which can search and export models, creatures, NPCs and data tables for you. See the new help article for how to set this up.
 - Added "Batch Blends" to the Models and Creatures tabs, which exports all skins of a model to one .blend file. A menu in Blender switches between them, including their geosets and textures.
 - Added animation events to glTF exports, such as footsteps and attack hits. These become pose markers in Blender, along with the movement speed and blend times of animations.
 - Added animated opacity and tint of surfaces to Blender imports. This hides effects which are only visible during certain animations, and gives some models their proper color.
@@ -10,6 +11,8 @@
 - Improved the camera of model previews, which now frames the visible model. Many characters and creatures were far too small, or out of view.
 - Improved the list of skins, which now has the versions of items with glows and other effects.
 - Fixed many creatures being shown with the skin of another creature.
+- Fixed creatures being exported without textures, with the skin of another creature or with all of their geosets at once, unless they were being previewed.
+- Fixed nothing happening when starting WowExport-Blender again while its window is minimized.
 - Fixed empty slots in the texture list of characters on the Creatures tab. It now shows their skin, hair, eyes and jewelry.
 - Fixed bright blue shapes on items with glows and other effects, and incorrect textures on some items. This also affected exports of characters and NPCs.
 - Fixed bones which move on their own, such as spinning parts, only being animated in the first animation of glTF exports, or not at all.

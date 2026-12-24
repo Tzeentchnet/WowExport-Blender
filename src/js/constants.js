@@ -24,7 +24,7 @@ const UPDATE_ROOT = process.platform === 'darwin'
 	? path.resolve(nw.__dirname, '..', '..', '..', '..')
 	: INSTALL_PATH;
 
-const UPDATER_EXT = { win32: '.exe' };
+const HELPER_EXT = { win32: '.exe' };
 
 const getBlenderBaseDir = () => {
 	const platform = os.platform();
@@ -115,8 +115,11 @@ module.exports = {
 	UPDATE: {
 		ROOT: UPDATE_ROOT, // Root path for update file resolution.
 		DIRECTORY: path.join(UPDATE_ROOT, '.update'), // Temporary directory for storing update data.
-		HELPER: 'updater' + (UPDATER_EXT[process.platform] || '') // Path to update helper application.
+		HELPER: 'updater' + (HELPER_EXT[process.platform] || '') // Path to update helper application.
 	},
+
+	// Program which AI assistants use the application with.
+	MCP_SERVER: path.join(UPDATE_ROOT, 'mcp' + (HELPER_EXT[process.platform] || '')),
 
 	// product: Internal product ID.
 	// title: Label as it appears on the Battle.net launcher.
