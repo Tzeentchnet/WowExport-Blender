@@ -1,4 +1,4 @@
-## 0.3.1 (unreleased)
+## 0.3.1 (23-12-2026)
 - Added help articles about Blender, characters and creatures, installing and updating, missing files, and items of World of Warcraft: Forever.
 - Added "Random Equipment" to the Characters tab.
 - Added names of items which the game received from the server, for local installations. This includes many new items of World of Warcraft: Forever.
