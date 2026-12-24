@@ -194,6 +194,21 @@ const preview_texture_by_id = async (core, state, renderer, file_data_id, name) 
 };
 
 /**
+ * Preview an image of the texture ribbon which is not a file.
+ * @param {object} state - View state object
+ * @param {object} renderer - Active renderer instance
+ * @param {object} slot - Slot of the texture ribbon
+ */
+const preview_ribbon_image = (state, renderer, slot) => {
+	state.texturePreviewURL = slot.src;
+	state.texturePreviewWidth = slot.width;
+	state.texturePreviewHeight = slot.height;
+	state.texturePreviewName = slot.displayName;
+
+	initialize_uv_layers(state, renderer);
+};
+
+/**
  * Create appropriate renderer for model data.
  * @param {BufferWrapper} data - Model file data
  * @param {Symbol} model_type - Model type symbol
@@ -226,7 +241,8 @@ const get_skins = (file_data_id, displays) => {
 		if (display.textures.length === 0)
 			continue;
 
-		const texture = display.textures[0];
+		// items do not always have a texture of the first type
+		const texture = display.textures.find(file_data_id => file_data_id > 0);
 
 		let clean_skin_name = '';
 		let skin_name = listfile.getByID(texture);
@@ -690,6 +706,7 @@ module.exports = {
 	initialize_uv_layers,
 	toggle_uv_layer,
 	preview_texture_by_id,
+	preview_ribbon_image,
 	create_renderer,
 	get_skins,
 	apply_skin_geosets,

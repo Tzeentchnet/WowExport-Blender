@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const path = require('path');
 const core = require('../core');
@@ -89,6 +92,63 @@ const setSlotSrc = (slotIndex, src, syncID) => {
 };
 
 /**
+ * Set the image for a given ribbon slot which is not a file, such as the skin
+ * of a character, which is composed of several textures.
+ * @param {number} slotIndex
+ * @param {string} name
+ * @param {number} width
+ * @param {number} height
+ * @param {Uint8Array} pixels - RGBA
+ * @param {number} syncID
+ */
+const setSlotPixels = (slotIndex, name, width, height, pixels, syncID) => {
+	// Only accept data from the latest preparation.
+	if (syncID !== _syncID)
+		return;
+
+	const slot = core.view.textureRibbonStack[slotIndex];
+	if (!slot)
+		return;
+
+	const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
+
+	// Same as for files, the preview does not show the alpha channel.
+	for (let i = 3; i < image.data.length; i += 4)
+		image.data[i] = 255;
+
+	const canvas = document.createElement('canvas');
+	canvas.width = width;
+	canvas.height = height;
+	canvas.getContext('2d').putImageData(image, 0, 0);
+
+	slot.fileDataID = 0;
+	slot.fileName = '';
+	slot.displayName = name;
+	slot.src = canvas.toDataURL();
+	slot.width = width;
+	slot.height = height;
+};
+
+/**
+ * Make a given ribbon slot empty.
+ * @param {number} slotIndex
+ * @param {number} syncID
+ */
+const clearSlot = (slotIndex, syncID) => {
+	// Only accept data from the latest preparation.
+	if (syncID !== _syncID)
+		return;
+
+	const slot = core.view.textureRibbonStack[slotIndex];
+	if (slot)
+		Object.assign(slot, createEmptySlot());
+};
+
+const createEmptySlot = () => {
+	return { fileDataID: 0, displayName: 'Empty', fileName: '', src: '' };
+};
+
+/**
  * Add an empty slot to the texture ribbon.
  * @returns {number}
  */
@@ -96,7 +156,7 @@ const addSlot = () => {
 	const stack = core.view.textureRibbonStack;
 	const slotIndex = stack.length;
 
-	stack.push({ fileDataID: 0, displayName: 'Empty', fileName: '', src: '' });
+	stack.push(createEmptySlot());
 	return slotIndex;
 };
 
@@ -105,6 +165,8 @@ module.exports = {
 	setSlotFile,
 	setSlotFileLegacy,
 	setSlotSrc,
+	setSlotPixels,
+	clearSlot,
 	onResize,
 	addSlot
 };

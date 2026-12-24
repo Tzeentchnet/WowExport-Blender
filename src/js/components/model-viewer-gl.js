@@ -32,6 +32,7 @@ const CAMERA_FIT_DIAGONAL_ANGLE = 45;
 const CAMERA_FIT_DISTANCE_MULTIPLIER = 2;
 const CAMERA_FIT_ELEVATION_FACTOR = 0.3;
 const CAMERA_FIT_CENTER_OFFSET_Y = -0.5;
+const CAMERA_FIT_MAX_OFFSET_FACTOR = 0.2;
 
 // 90 degrees clockwise, faces characters towards the camera
 const CHARACTER_DEFAULT_ROTATION = -Math.PI / 2;
@@ -168,16 +169,17 @@ function fit_camera_to_bounding_box(bounding_box, camera, controls) {
 	const min = bounding_box.min;
 	const max = bounding_box.max;
 
-	// calculate center with offset
-	const center_x = (min[0] + max[0]) / 2;
-	const center_y = (min[1] + max[1]) / 2 + CAMERA_FIT_CENTER_OFFSET_Y;
-	const center_z = (min[2] + max[2]) / 2;
-
 	// calculate dimensions and max dimension
 	const size_x = max[0] - min[0];
 	const size_y = max[1] - min[1];
 	const size_z = max[2] - min[2];
 	const max_dimension = Math.max(size_x, size_y, size_z);
+
+	// calculate center with offset, which is limited so that small models stay in view
+	const offset = Math.max(CAMERA_FIT_CENTER_OFFSET_Y, -max_dimension * CAMERA_FIT_MAX_OFFSET_FACTOR);
+	const center_x = (min[0] + max[0]) / 2;
+	const center_y = (min[1] + max[1]) / 2 + offset;
+	const center_z = (min[2] + max[2]) / 2;
 
 	// calculate required distance based on camera FOV and object size
 	const fov_radians = camera.fov * (Math.PI / 180);

@@ -739,8 +739,7 @@ async function update_equipment_models(core) {
 					const is_collection_style = false;
 
 					// apply textures
-					if (display.textures)
-						await renderer.applyReplaceableTextures({ textures: display.textures });
+					await renderer.applyReplaceableTextures({ textures: display.modelTextures[i] });
 
 					renderers.push({ renderer, attachment_id, is_collection_style });
 					log.write('Loaded attachment model %d for slot %d attachment %d (item %d)', file_data_id, slot_id, attachment_id, item_id);
@@ -782,8 +781,7 @@ async function update_equipment_models(core) {
 					}
 
 					// use matching texture for this model index
-					if (display.textures)
-						await renderer.applyReplaceableTextures({ textures: display.textures });
+					await renderer.applyReplaceableTextures({ textures: display.modelTextures[i] });
 
 					renderers.push(renderer);
 					log.write('Loaded collection model %d for slot %d (item %d)', file_data_id, slot_id, item_id);
@@ -2060,14 +2058,9 @@ const export_char_model = async (core) => {
 			);
 
 			if (char_exporter.has_equipment()) {
-				const char_info = get_current_race_gender(core);
 				const equipment_data = [];
 
 				for (const geom of char_exporter.get_equipment_geometry(apply_pose)) {
-					// get textures from display info
-					const display = DBItemModels.getItemDisplay(geom.item_id, char_info?.raceID, char_info?.genderIndex, geom.modifier_id);
-					const textures = display?.textures || [];
-
 					equipment_data.push({
 						slot_id: geom.slot_id,
 						item_id: geom.item_id,
@@ -2076,7 +2069,7 @@ const export_char_model = async (core) => {
 						normals: geom.normals,
 						uv: geom.uv,
 						uv2: geom.uv2,
-						textures
+						textures: geom.renderer.replaceable_textures ?? []
 					});
 				}
 
@@ -2117,14 +2110,10 @@ const export_char_model = async (core) => {
 			);
 
 			if (char_exporter.has_equipment()) {
-				const char_info = get_current_race_gender(core);
 				const equipment_data = [];
 
 				// for GLTF, don't apply pose - let the armature handle it
 				for (const geom of char_exporter.get_equipment_geometry(false)) {
-					const display = DBItemModels.getItemDisplay(geom.item_id, char_info?.raceID, char_info?.genderIndex, geom.modifier_id);
-					const textures = display?.textures || [];
-
 					equipment_data.push({
 						slot_id: geom.slot_id,
 						item_id: geom.item_id,
@@ -2135,7 +2124,7 @@ const export_char_model = async (core) => {
 						uv2: geom.uv2,
 						boneIndices: geom.boneIndices,
 						boneWeights: geom.boneWeights,
-						textures,
+						textures: geom.renderer.replaceable_textures ?? [],
 						attachment: geom.attachment,
 						is_collection_style: geom.is_collection_style
 					});

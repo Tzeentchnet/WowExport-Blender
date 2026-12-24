@@ -8,8 +8,10 @@
 const log = require('../../log');
 const db2 = require('../../casc/db2');
 const DBTextureFileData = require('./DBTextureFileData');
+const { ITEM_TEXTURE_TYPES } = require('../../3D/ReplaceableTextures');
 
-const itemDisplays = new Map();
+// maps ItemDisplayInfoID -> textures of each model of the item, see get_model_textures()
+const model_textures = new Map();
 
 // maps ItemDisplayInfoID -> texture of the cloak which is part of the character model
 const cloak_textures = new Map();
@@ -38,10 +40,15 @@ const initializeIDIMMR = async () => {
 		const textureFileDataIDs = DBTextureFileData.getTextureFDIDsByMatID(matresid);
 
 		if (textureFileDataIDs !== undefined) {
-			if (itemDisplays.has(itemdisplayinfoid))
-				itemDisplays.get(itemdisplayinfoid).push(...textureFileDataIDs);
-			else
-				itemDisplays.set(itemdisplayinfoid, [...textureFileDataIDs]);
+			const texture_index = ITEM_TEXTURE_TYPES.indexOf(row.TextureType);
+			if (texture_index !== -1) {
+				if (!model_textures.has(itemdisplayinfoid))
+					model_textures.set(itemdisplayinfoid, []);
+
+				const models = model_textures.get(itemdisplayinfoid);
+				const textures = models[row.ModelIndex] ??= [];
+				textures[texture_index] ??= textureFileDataIDs[0];
+			}
 
 			// other model indices are for models which are attached to the character.
 			if (row.TextureType === CLOAK_TEXTURE_TYPE && !row.ModelIndex)
@@ -49,7 +56,7 @@ const initializeIDIMMR = async () => {
 		}
 	}
 
-	log.write('Loaded %d item display info model mat res items', itemDisplays.size);
+	log.write('Loaded %d item display info model mat res items', model_textures.size);
 	is_initialized = true;
 };
 
@@ -59,12 +66,15 @@ const ensure_initialized = async () => {
 };
 
 /**
- * Get texturefile id's by ItemDisplayInfoId
- * @param {number} ItemDisplayInfoId
- * @returns {number[]|undefined}
+ * Get the replaceable textures for a model of an item, in the order of
+ * ITEM_TEXTURE_TYPES. Types which the item has no texture for are undefined.
+ * @param {number} display_id
+ * @param {number} model_index - index in ModelResourcesID of ItemDisplayInfo
+ * @returns {Array<number|undefined>|undefined}
  */
-const getItemDisplayIdTextureFileIds = (ItemDisplayInfoId) => {
-	return itemDisplays.get(ItemDisplayInfoId);
+const get_model_textures = (display_id, model_index) => {
+	const models = model_textures.get(display_id);
+	return models?.[model_index] ?? models?.find(textures => textures !== undefined);
 };
 
 /**
@@ -81,6 +91,6 @@ module.exports = {
 	CLOAK_TEXTURE_TYPE,
 	initialize: initializeIDIMMR,
 	ensureInitialized: ensure_initialized,
-	getItemDisplayIdTextureFileIds,
+	getModelTextures: get_model_textures,
 	getCloakTexture: get_cloak_texture,
 };

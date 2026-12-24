@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>, Marlamin <marlamin@marlamin.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 
 const log = require('../../log');
@@ -25,19 +28,19 @@ const initializeItemDisplays = async () => {
 
 	// Using the texture mapping, map all model fileDataIDs to used textures.
 	for (const [itemDisplayInfoID, itemDisplayInfoRow] of await db2.ItemDisplayInfo.getAllRows()) {
-		const modelResIDs = itemDisplayInfoRow.ModelResourcesID.filter(e => e > 0);
-		if (modelResIDs.length == 0)
+		const modelIndex = itemDisplayInfoRow.ModelResourcesID.findIndex(e => e > 0);
+		if (modelIndex === -1)
 			continue;
 
 		const matResIDs = itemDisplayInfoRow.ModelMaterialResourcesID.filter(e => e > 0);
 		if (matResIDs.length == 0)
 			continue;
 
-		const modelFileDataIDs = DBModelFileData.getModelFileDataID(modelResIDs[0]);
+		const modelFileDataIDs = DBModelFileData.getModelFileDataID(itemDisplayInfoRow.ModelResourcesID[modelIndex]);
 
 		if (modelFileDataIDs !== undefined) {
 			for (const modelFileDataID of modelFileDataIDs) {
-				const itemDisplayTexFileDataIDs = DBItemDisplayInfoModelMatRes.getItemDisplayIdTextureFileIds(itemDisplayInfoID);
+				const itemDisplayTexFileDataIDs = DBItemDisplayInfoModelMatRes.getModelTextures(itemDisplayInfoID, modelIndex);
 				if (itemDisplayTexFileDataIDs === undefined)
 					continue;
 

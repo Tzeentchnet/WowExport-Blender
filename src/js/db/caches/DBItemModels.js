@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 
 const log = require('../../log');
@@ -13,7 +16,7 @@ const DBComponentModelFileData = require('./DBComponentModelFileData');
 // maps ItemID -> Map<ItemAppearanceModifierID, ItemDisplayInfoID>
 const item_to_display_ids = new Map();
 
-// maps ItemDisplayInfoID -> { modelOptions: [[fdid, ...], ...], textures: [fdid, ...], geosetGroup: [...], attachmentGeosetGroup: [...] }
+// maps ItemDisplayInfoID -> { modelOptions: [[fdid, ...], ...], modelTextures: [[fdid, ...], ...], geosetGroup: [...], attachmentGeosetGroup: [...] }
 const display_to_data = new Map();
 
 let is_initialized = false;
@@ -61,13 +64,18 @@ const initialize = async () => {
 
 		// load model and texture file data IDs from ItemDisplayInfo
 		for (const [display_id, row] of await db2.ItemDisplayInfo.getAllRows()) {
-			const model_res_ids = row.ModelResourcesID.filter(e => e > 0);
-			if (model_res_ids.length === 0)
+			if (!row.ModelResourcesID.some(e => e > 0))
 				continue;
 
 			// store ALL file data IDs per model resource (filter by race/gender at query time)
 			const model_options = [];
-			for (const model_res_id of model_res_ids) {
+			const model_textures = [];
+			for (const [model_index, model_res_id] of row.ModelResourcesID.entries()) {
+				if (model_res_id <= 0)
+					continue;
+
+				model_textures.push(DBItemDisplayInfoModelMatRes.getModelTextures(display_id, model_index) ?? []);
+
 				const file_data_ids = DBModelFileData.getModelFileDataID(model_res_id);
 				if (file_data_ids && file_data_ids.length > 0)
 					model_options.push(file_data_ids);
@@ -78,20 +86,13 @@ const initialize = async () => {
 			if (model_options.every(arr => arr.length === 0))
 				continue;
 
-			// get texture file data IDs from display id
-			const texture_file_data_ids = [];
-			const itemDisplayTexFileDataIDs = DBItemDisplayInfoModelMatRes.getItemDisplayIdTextureFileIds(display_id);
-			if (itemDisplayTexFileDataIDs !== undefined) {
-				texture_file_data_ids.push(...itemDisplayTexFileDataIDs);
-			}
-
 			// geoset groups for character model and attachment/collection models
 			const geoset_group = row.GeosetGroup || [];
 			const attachment_geoset_group = row.AttachmentGeosetGroup || [];
 
 			display_to_data.set(display_id, {
 				modelOptions: model_options,
-				textures: texture_file_data_ids,
+				modelTextures: model_textures,
 				geosetGroup: geoset_group,
 				attachmentGeosetGroup: attachment_geoset_group
 			});
@@ -153,6 +154,62 @@ const get_item_models = (item_id, modifier_id) => {
 };
 
 /**
+ * Get the models of an item which fit a character, with the textures of each.
+ * @param {number} display_id
+ * @param {object} data - entry of display_to_data
+ * @param {number} [race_id]
+ * @param {number} [gender_index]
+ * @param {'left'|'right'} [shoulder_position] - for shoulder items, return only the specified side
+ * @returns {{ID: number, models: number[], modelTextures: Array<Array<number|undefined>>, geosetGroup: number[], attachmentGeosetGroup: number[]}}
+ */
+const select_display_models = (display_id, data, race_id, gender_index, shoulder_position) => {
+	const models = [];
+	const model_textures = [];
+
+	const add_model = (file_data_id, option_index) => {
+		if (!file_data_id)
+			return;
+
+		models.push(file_data_id);
+		model_textures.push(data.modelTextures[option_index]);
+	};
+
+	const has_character = race_id !== undefined && gender_index !== undefined;
+
+	// check if this is a shoulder-type item (2 model options with identical content)
+	// shoulders share the same model pool but use PositionIndex to distinguish left/right
+	const is_shoulder_style = data.modelOptions.length === 2 &&
+		data.modelOptions[0].length > 0 &&
+		data.modelOptions[1].length > 0 &&
+		data.modelOptions[0].length === data.modelOptions[1].length &&
+		data.modelOptions[0].every((v, i) => v === data.modelOptions[1][i]);
+
+	if (is_shoulder_style && has_character) {
+		const candidates = DBComponentModelFileData.getModelsForRaceGenderByPosition(data.modelOptions[0], race_id, gender_index);
+
+		if (shoulder_position !== 'right')
+			add_model(candidates.left, 0);
+
+		if (shoulder_position !== 'left')
+			add_model(candidates.right, 1);
+	} else {
+		// standard logic for non-shoulder items
+		for (const [index, options] of data.modelOptions.entries()) {
+			if (options.length > 0)
+				add_model(has_character ? DBComponentModelFileData.getModelForRaceGender(options, race_id, gender_index) : options[0], index);
+		}
+	}
+
+	return {
+		ID: display_id,
+		models,
+		modelTextures: model_textures,
+		geosetGroup: data.geosetGroup,
+		attachmentGeosetGroup: data.attachmentGeosetGroup
+	};
+};
+
+/**
  * Get display data for an item (models and textures).
  * Filters models by race/gender if provided.
  * @param {number} item_id
@@ -160,7 +217,7 @@ const get_item_models = (item_id, modifier_id) => {
  * @param {number} [gender_index] - 0=male, 1=female for filtering
  * @param {number} [modifier_id] - item appearance modifier (skin index)
  * @param {'left'|'right'} [shoulder_position] - for shoulder items, return only the specified side
- * @returns {{ID: number, textures: number[], models: number[], geosetGroup: number[], attachmentGeosetGroup: number[]}|null}
+ * @returns {{ID: number, models: number[], modelTextures: Array<Array<number|undefined>>, geosetGroup: number[], attachmentGeosetGroup: number[]}|null}
  */
 const get_item_display = (item_id, race_id, gender_index, modifier_id, shoulder_position) => {
 	const display_id = resolve_display_id(item_id, modifier_id);
@@ -171,57 +228,7 @@ const get_item_display = (item_id, race_id, gender_index, modifier_id, shoulder_
 	if (!data)
 		return null;
 
-	// filter models by race/gender
-	const models = [];
-
-	// check if this is a shoulder-type item (2 model options with identical content)
-	// shoulders share the same model pool but use PositionIndex to distinguish left/right
-	const is_shoulder_style = data.modelOptions.length === 2 &&
-		data.modelOptions[0].length > 0 &&
-		data.modelOptions[1].length > 0 &&
-		data.modelOptions[0].length === data.modelOptions[1].length &&
-		data.modelOptions[0].every((v, i) => v === data.modelOptions[1][i]);
-
-	if (is_shoulder_style && race_id !== undefined && gender_index !== undefined) {
-		const options = data.modelOptions[0];
-		const candidates = DBComponentModelFileData.getModelsForRaceGenderByPosition(options, race_id, gender_index);
-
-		if (shoulder_position === 'left') {
-			if (candidates.left)
-				models.push(candidates.left);
-		} else if (shoulder_position === 'right') {
-			if (candidates.right)
-				models.push(candidates.right);
-		} else {
-			if (candidates.left)
-				models.push(candidates.left);
-
-			if (candidates.right)
-				models.push(candidates.right);
-		}
-	} else {
-		// standard logic for non-shoulder items
-		for (const options of data.modelOptions) {
-			if (options.length === 0)
-				continue;
-
-			if (race_id !== undefined && gender_index !== undefined) {
-				const best = DBComponentModelFileData.getModelForRaceGender(options, race_id, gender_index);
-				if (best)
-					models.push(best);
-			} else {
-				models.push(options[0]);
-			}
-		}
-	}
-
-	return {
-		ID: display_id,
-		models: models,
-		textures: data.textures,
-		geosetGroup: data.geosetGroup,
-		attachmentGeosetGroup: data.attachmentGeosetGroup
-	};
+	return select_display_models(display_id, data, race_id, gender_index, shoulder_position);
 };
 
 /**
@@ -252,52 +259,14 @@ const get_item_modifiers = (item_id) => {
  * @param {number} display_id
  * @param {number} [race_id]
  * @param {number} [gender_index]
- * @returns {{ID: number, textures: number[], models: number[], geosetGroup: number[], attachmentGeosetGroup: number[]}|null}
+ * @returns {{ID: number, models: number[], modelTextures: Array<Array<number|undefined>>, geosetGroup: number[], attachmentGeosetGroup: number[]}|null}
  */
 const get_display_data = (display_id, race_id, gender_index) => {
 	const data = display_to_data.get(display_id);
 	if (!data)
 		return null;
 
-	const models = [];
-
-	const is_shoulder_style = data.modelOptions.length === 2 &&
-		data.modelOptions[0].length > 0 &&
-		data.modelOptions[1].length > 0 &&
-		data.modelOptions[0].length === data.modelOptions[1].length &&
-		data.modelOptions[0].every((v, i) => v === data.modelOptions[1][i]);
-
-	if (is_shoulder_style && race_id !== undefined && gender_index !== undefined) {
-		const options = data.modelOptions[0];
-		const candidates = DBComponentModelFileData.getModelsForRaceGenderByPosition(options, race_id, gender_index);
-
-		if (candidates.left)
-			models.push(candidates.left);
-
-		if (candidates.right)
-			models.push(candidates.right);
-	} else {
-		for (const options of data.modelOptions) {
-			if (options.length === 0)
-				continue;
-
-			if (race_id !== undefined && gender_index !== undefined) {
-				const best = DBComponentModelFileData.getModelForRaceGender(options, race_id, gender_index);
-				if (best)
-					models.push(best);
-			} else {
-				models.push(options[0]);
-			}
-		}
-	}
-
-	return {
-		ID: display_id,
-		models,
-		textures: data.textures,
-		geosetGroup: data.geosetGroup,
-		attachmentGeosetGroup: data.attachmentGeosetGroup
-	};
+	return select_display_models(display_id, data, race_id, gender_index);
 };
 
 module.exports = {

@@ -412,11 +412,20 @@ document.addEventListener('click', function(e) {
 			},
 
 			/**
+			 * Returns the slots of the texture ribbon which have a texture.
+			 * Models can have replaceable textures which are not in use.
+			 * @returns {Array}
+			 */
+			textureRibbonSlots: function() {
+				return this.textureRibbonStack.filter(slot => slot.fileDataID || slot.src);
+			},
+
+			/**
 			 * Returns the maximum amount of pages needed for the texture ribbon.
 			 * @returns {number}
 			 */
 			textureRibbonMaxPages: function() {
-				return Math.ceil(this.textureRibbonStack.length / this.textureRibbonSlotCount);
+				return Math.ceil(this.textureRibbonSlots.length / this.textureRibbonSlotCount);
 			},
 
 			/**
@@ -425,7 +434,7 @@ document.addEventListener('click', function(e) {
 			 */
 			textureRibbonDisplay: function() {
 				const startIndex = this.textureRibbonPage * this.textureRibbonSlotCount;
-				return this.textureRibbonStack.slice(startIndex, startIndex + this.textureRibbonSlotCount);
+				return this.textureRibbonSlots.slice(startIndex, startIndex + this.textureRibbonSlotCount);
 			}
 		},
 

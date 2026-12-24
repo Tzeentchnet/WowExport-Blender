@@ -408,9 +408,7 @@ const load_equipment_models = async (core, slot_id, entry, extra, bones) => {
 				}
 			}
 
-			const texture = display.textures?.[i] ?? display.textures?.[0];
-			if (texture)
-				await renderer.applyReplaceableTextures({ textures: [texture] });
+			await renderer.applyReplaceableTextures({ textures: display.modelTextures[i] });
 
 			if (is_attachment)
 				attachments.push({ renderer, attachment_id: attachment_ids[i] });
@@ -1077,9 +1075,9 @@ module.exports = {
 					<div v-for="slot in $core.view.textureRibbonDisplay" :title="slot.displayName" :style="{ backgroundImage: 'url(' + slot.src + ')' }" class="slot" @click="$core.view.contextMenus.nodeTextureRibbon = slot"></div>
 					<div id="texture-ribbon-next" v-if="$core.view.textureRibbonPage < $core.view.textureRibbonMaxPages - 1" @click.self="$core.view.textureRibbonPage++"></div>
 					<component :is="$components.ContextMenu" :node="$core.view.contextMenus.nodeTextureRibbon" v-slot:default="context" @close="$core.view.contextMenus.nodeTextureRibbon = null">
-						<span @click.self="preview_texture(context.node.fileDataID, context.node.displayName)">Preview {{ context.node.displayName }}</span>
-						<span @click.self="export_ribbon_texture(context.node.fileDataID, context.node.displayName)">Export {{ context.node.displayName }}</span>
-						<span @click.self="$core.view.copyToClipboard(context.node.fileDataID)">Copy file data ID to clipboard</span>
+						<span @click.self="preview_texture(context.node)">Preview {{ context.node.displayName }}</span>
+						<span v-if="context.node.fileDataID" @click.self="export_ribbon_texture(context.node.fileDataID, context.node.displayName)">Export {{ context.node.displayName }}</span>
+						<span v-if="context.node.fileDataID" @click.self="$core.view.copyToClipboard(context.node.fileDataID)">Copy file data ID to clipboard</span>
 						<span @click.self="$core.view.copyToClipboard(context.node.displayName)">Copy texture name to clipboard</span>
 					</component>
 				</component>
@@ -1291,9 +1289,14 @@ module.exports = {
 			nw.Clipboard.get().set(ids.join('\n'), 'text');
 		},
 
-		async preview_texture(file_data_id, display_name) {
+		async preview_texture(slot) {
 			const state = modelViewerUtils.create_view_state(this.$core, 'creature');
-			await modelViewerUtils.preview_texture_by_id(this.$core, state, active_renderer, file_data_id, display_name);
+
+			// the skin of a character is composed of several textures, rather than being a file
+			if (slot.fileDataID)
+				await modelViewerUtils.preview_texture_by_id(this.$core, state, active_renderer, slot.fileDataID, slot.displayName);
+			else
+				modelViewerUtils.preview_ribbon_image(state, active_renderer, slot);
 		},
 
 		async export_ribbon_texture(file_data_id, display_name) {

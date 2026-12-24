@@ -21,6 +21,7 @@ const GLContext = require('../gl/GLContext');
 const VertexArray = require('../gl/VertexArray');
 const GLTexture = require('../gl/GLTexture');
 
+const { get_display_texture_index } = require('../ReplaceableTextures');
 const textureRibbon = require('../../ui/texture-ribbon');
 const { create_bones_ubo } = require('./renderer_utils');
 
@@ -50,6 +51,18 @@ const VERTEX_SHADER_IDS = {
 // pixel shader name to ID mapping (matches fragment shader switch cases)
 // must match MAX_BONES in m2.vertex.shader
 const MAX_BONES = 256;
+
+// opaque, alpha key and alpha, the modes after these are for effects
+const LAST_SOLID_BLEND_MODE = 2;
+
+// names of textures which are composed from the customization of a character
+const COMPOSED_TEXTURE_NAMES = {
+	1: 'Skin',
+	6: 'Hair',
+	8: 'Skin Extra',
+	19: 'Eyes',
+	20: 'Jewelry'
+};
 
 const PIXEL_SHADER_IDS = {
 	'Combiners_Opaque': 0,
@@ -1542,7 +1555,7 @@ class M2RendererGL {
 
 		// render each draw call
 		for (const dc of sorted_calls) {
-			if (!dc.visible)
+			if (!dc.visible || this.isUnusedEffect(dc))
 				continue;
 
 			// set material uniforms
@@ -1713,6 +1726,9 @@ class M2RendererGL {
 				old.dispose();
 
 			this.textures.set(i, gl_tex);
+
+			if (this.useRibbon)
+				textureRibbon.setSlotPixels(i, COMPOSED_TEXTURE_NAMES[type] ?? 'Texture ' + type, width, height, pixels, this.syncID);
 		}
 	}
 
@@ -1725,11 +1741,44 @@ class M2RendererGL {
 
 		for (let i = 0; i < this.m2.textureTypes.length; i++) {
 			const textureType = this.m2.textureTypes[i];
-			if (textureType >= 11 && textureType < 14)
-				await this.overrideTextureType(textureType, displays.textures[textureType - 11]);
-			else if (textureType > 1 && textureType < 5)
-				await this.overrideTextureType(textureType, displays.textures[textureType - 2]);
+			const textureIndex = get_display_texture_index(textureType);
+			if (textureIndex === -1)
+				continue;
+
+			// not every display has a texture for all of the types
+			const fileDataID = displays.textures[textureIndex];
+			if (fileDataID > 0)
+				await this.overrideTextureType(textureType, fileDataID);
+			else if (!(this.m2.textures[i].fileDataID > 0))
+				this._clear_texture(i);
 		}
+	}
+
+	/**
+	 * Remove a texture which was set by a previous display
+	 * @param {number} index
+	 */
+	_clear_texture(index) {
+		this.textures.get(index)?.dispose();
+		this.textures.delete(index);
+
+		if (this.useRibbon)
+			textureRibbon.clearSlot(index, this.syncID);
+	}
+
+	/**
+	 * Check if a draw call is an effect which the applied display has no texture
+	 * for. These are not meant to be visible, such as the glow of an item which
+	 * only its other variants have.
+	 * @param {object} draw_call
+	 * @returns {boolean}
+	 */
+	isUnusedEffect(draw_call) {
+		if (!this.replaceable_textures || draw_call.blend_mode <= LAST_SOLID_BLEND_MODE)
+			return false;
+
+		return draw_call.tex_indices.slice(0, draw_call.texture_count).some(index =>
+			get_display_texture_index(this.m2.textureTypes[index]) !== -1 && !this.textures.has(index));
 	}
 
 	/**
@@ -1905,10 +1954,49 @@ class M2RendererGL {
 	}
 
 	/**
+	 * Get bounding box of the visible geosets, without any animation applied
+	 * @returns {{ min: number[], max: number[] } | null}
+	 */
+	_get_visible_bounding_box() {
+		const vertices = this.m2?.vertices;
+		if (!vertices || !this.indices_data)
+			return null;
+
+		const min = [Infinity, Infinity, Infinity];
+		const max = [-Infinity, -Infinity, -Infinity];
+
+		// effects such as light beams can be much larger than the model itself
+		const visible_calls = this.draw_calls.filter(call => call.visible);
+		const solid_calls = visible_calls.filter(call => call.blend_mode <= LAST_SOLID_BLEND_MODE);
+
+		for (const { start, count } of solid_calls.length > 0 ? solid_calls : visible_calls) {
+			for (let i = start; i < start + count; i++) {
+				const vertex = this.indices_data[i] * 3;
+				for (let axis = 0; axis < 3; axis++) {
+					const value = vertices[vertex + axis];
+					if (value < min[axis])
+						min[axis] = value;
+
+					if (value > max[axis])
+						max[axis] = value;
+				}
+			}
+		}
+
+		return min[0] <= max[0] ? { min, max } : null;
+	}
+
+	/**
 	 * Get model bounding box (converted from WoW Z-up to WebGL Y-up)
 	 * @returns {{ min: number[], max: number[] } | null}
 	 */
 	getBoundingBox() {
+		// the box in the file has room for all animations, which can be many times
+		// the size of the model, so it is only used for models without geometry.
+		const visible_box = this._get_visible_bounding_box();
+		if (visible_box)
+			return visible_box;
+
 		if (!this.m2 || !this.m2.boundingBox)
 			return null;
 

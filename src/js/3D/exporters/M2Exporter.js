@@ -22,6 +22,7 @@ const STLWriter = require('../writers/STLWriter');
 const JSONWriter = require('../writers/JSONWriter');
 const GLTFWriter = require('../writers/GLTFWriter');
 const GeosetMapper = require('../GeosetMapper');
+const { get_display_texture_index } = require('../ReplaceableTextures');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
 const { get_slot_name } = require('../../wow/EquipmentSlots');
@@ -57,14 +58,8 @@ const get_gltf_surface = (m2, texUnit) => {
  * @returns {number|undefined}
  */
 const get_variant_texture = (textureType, textures) => {
-	// Creature textures.
-	if (textureType >= 11 && textureType < 14)
-		return textures[textureType - 11];
-
-	if (textureType > 1 && textureType < 5)
-		return textures[textureType - 2];
-
-	return 0;
+	const index = get_display_texture_index(textureType);
+	return index !== -1 ? textures[index] : 0;
 };
 
 /**
@@ -695,7 +690,8 @@ class M2Exporter {
 
 		for (let mI = 0; mI < skin.subMeshes.length; mI++) {
 			// check visibility via draw_calls if available
-			if (renderer.draw_calls && renderer.draw_calls[mI] && !renderer.draw_calls[mI].visible)
+			const drawCall = renderer.draw_calls?.[mI];
+			if (drawCall && (!drawCall.visible || renderer.isUnusedEffect?.(drawCall)))
 				continue;
 
 			const mesh = skin.subMeshes[mI];
@@ -712,12 +708,9 @@ class M2Exporter {
 				const textureType = m2.textureTypes[textureIdx];
 
 				// check for replaceable texture
-				if (textureType >= 11 && textureType < 14) {
-					const texInfo = equipTextures.get(textureType - 11);
-					if (texInfo)
-						matName = texInfo.matName;
-				} else if (textureType > 1 && textureType < 5) {
-					const texInfo = equipTextures.get(textureType - 2);
+				const displayIndex = get_display_texture_index(textureType);
+				if (displayIndex !== -1) {
+					const texInfo = equipTextures.get(displayIndex);
 					if (texInfo)
 						matName = texInfo.matName;
 				} else if (texture?.fileDataID > 0 && textureMap.has(texture.fileDataID)) {
@@ -726,14 +719,8 @@ class M2Exporter {
 			}
 
 			const renderState = this._getRenderState(m2, texUnit, textureMap, textureIndex => {
-				const textureType = m2.textureTypes[textureIndex];
-				if (textureType >= 11 && textureType < 14)
-					return textures?.[textureType - 11];
-
-				if (textureType > 1 && textureType < 5)
-					return textures?.[textureType - 2];
-
-				return m2.textures[textureIndex]?.fileDataID;
+				const displayIndex = get_display_texture_index(m2.textureTypes[textureIndex]);
+				return displayIndex !== -1 ? textures?.[displayIndex] : m2.textures[textureIndex]?.fileDataID;
 			});
 
 			meshes.push({
@@ -854,7 +841,8 @@ class M2Exporter {
 
 		for (let mI = 0; mI < skin.subMeshes.length; mI++) {
 			// check visibility via draw_calls if available
-			if (renderer.draw_calls && renderer.draw_calls[mI] && !renderer.draw_calls[mI].visible)
+			const drawCall = renderer.draw_calls?.[mI];
+			if (drawCall && (!drawCall.visible || renderer.isUnusedEffect?.(drawCall)))
 				continue;
 
 			const mesh = skin.subMeshes[mI];
@@ -871,12 +859,9 @@ class M2Exporter {
 				const textureType = m2.textureTypes[textureIdx];
 
 				// check for replaceable texture
-				if (textureType >= 11 && textureType < 14) {
-					const texInfo = equipTextures.get(textureType - 11);
-					if (texInfo)
-						matName = texInfo.matName;
-				} else if (textureType > 1 && textureType < 5) {
-					const texInfo = equipTextures.get(textureType - 2);
+				const displayIndex = get_display_texture_index(textureType);
+				if (displayIndex !== -1) {
+					const texInfo = equipTextures.get(displayIndex);
 					if (texInfo)
 						matName = texInfo.matName;
 				} else if (texture?.fileDataID > 0 && validTextures.has(texture.fileDataID)) {
@@ -917,7 +902,8 @@ class M2Exporter {
 
 		for (let mI = 0; mI < skin.subMeshes.length; mI++) {
 			// check visibility via draw_calls if available
-			if (renderer.draw_calls && renderer.draw_calls[mI] && !renderer.draw_calls[mI].visible)
+			const drawCall = renderer.draw_calls?.[mI];
+			if (drawCall && (!drawCall.visible || renderer.isUnusedEffect?.(drawCall)))
 				continue;
 
 			const mesh = skin.subMeshes[mI];

@@ -1,5 +1,8 @@
 ## Unreleased
 - Added "Batch Blends" to the Models and Creatures tabs, which exports all skins of a model to one .blend file. A menu in Blender switches between them, including their geosets and textures.
+- Improved the camera of model previews, which now frames the visible model. Many characters and creatures were far too small, or out of view.
+- Fixed empty slots in the texture list of characters on the Creatures tab. It now shows their skin, hair, eyes and jewelry.
+- Fixed bright blue shapes on items with glows and other effects, and incorrect textures on some items. This also affected exports of characters and NPCs.
 
 ## 0.3.1 (23-12-2026)
 - Added help articles about Blender, characters and creatures, installing and updating, missing files, and items of World of Warcraft: Forever.
