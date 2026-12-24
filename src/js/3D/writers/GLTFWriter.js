@@ -75,7 +75,10 @@ function vec3_to_mat4x4(v) {
  * @returns {object|undefined}
  */
 function get_mesh_extras(mesh) {
-	return mesh.renderState ? { wow_export: mesh.renderState } : undefined;
+	if (!mesh.renderState && !mesh.skinImages)
+		return undefined;
+
+	return { wow_export: mesh.renderState, wow_export_skins: mesh.skinImages };
 }
 
 /**
@@ -124,6 +127,18 @@ class GLTFWriter {
 		this.equipment_models = [];
 
 		this.attachments = [];
+
+		this.skins = null;
+	}
+
+	/**
+	 * Set the skins which can be chosen between, see the skinImages of meshes. This is only for the
+	 * Blender extension, other software would show the geosets of all skins at once.
+	 * @param {string[]} names
+	 * @param {number} selected
+	 */
+	setSkins(names, selected) {
+		this.skins = { skins: names, selected };
 	}
 
 	/**
@@ -246,9 +261,10 @@ class GLTFWriter {
 	 * @param {string} matName
 	 * @param {object} [renderState] Game render state, written as glTF extras.
 	 * @param {object} [surface] Transparency and sidedness, see get_surface().
+	 * @param {Array<number[]|null>} [skinImages] Images used by each skin, null for skins without this mesh.
 	 */
-	addMesh(name, triangles, matName, renderState, surface) {
-		this.meshes.push({ name, triangles, matName, renderState, surface });
+	addMesh(name, triangles, matName, renderState, surface, skinImages) {
+		this.meshes.push({ name, triangles, matName, renderState, surface, skinImages });
 	}
 
 	/**
@@ -366,7 +382,8 @@ class GLTFWriter {
 				},
 			],
 			meshes: [],
-			scene: 0
+			scene: 0,
+			extras: this.skins ? { wow_export: this.skins } : undefined
 		};
 
 		const primitive_attributes = {

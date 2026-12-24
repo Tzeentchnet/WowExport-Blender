@@ -51,6 +51,23 @@ const get_gltf_surface = (m2, texUnit) => {
 };
 
 /**
+ * Get the texture which a skin uses in place of a replaceable texture.
+ * @param {number} textureType
+ * @param {number[]} textures - Textures of the skin.
+ * @returns {number|undefined}
+ */
+const get_variant_texture = (textureType, textures) => {
+	// Creature textures.
+	if (textureType >= 11 && textureType < 14)
+		return textures[textureType - 11];
+
+	if (textureType > 1 && textureType < 5)
+		return textures[textureType - 2];
+
+	return 0;
+};
+
+/**
  * Convert the position of an attachment point from the coordinates of the game.
  * @param {number[]} position
  * @returns {number[]}
@@ -150,6 +167,49 @@ class M2Exporter {
 	}
 
 	/**
+	 * Get the geosets of this model as they are before choosing a skin.
+	 * @returns {Promise<Array<{ id: number, checked: boolean }>>}
+	 */
+	async getDefaultGeosets() {
+		await this.m2.load();
+		const skin = await this.m2.getSkin(0);
+		return skin.subMeshes.map(({ submeshID }) => ({ id: submeshID, checked: GeosetMapper.isDefaultGeoset(submeshID) }));
+	}
+
+	/**
+	 * Set the skins to include in a glTF export, which the Blender extension can switch between.
+	 * This replaces the geoset mask and variant textures.
+	 * @param {Array<{ name: string, textures: number[], geosets: Array<{ checked: boolean }> }>} skins
+	 * @param {number} selected - Index of the skin to show at first.
+	 */
+	setSkins(skins, selected) {
+		this.skins = skins;
+		this.selectedSkin = selected;
+		this.variantTextures = skins[selected].textures;
+		this.geosetMask = skins[selected].geosets.map((_, i) => ({ checked: skins.some(skin => skin.geosets[i].checked) }));
+	}
+
+	/**
+	 * Get the textures which are only used by skins other than the selected one.
+	 * @private
+	 * @returns {Array<{ fileDataID: number }>}
+	 */
+	_getSkinTextures() {
+		const get_textures = skin => this.m2.textureTypes.map(type => get_variant_texture(type, skin.textures)).filter(id => id > 0);
+		const known = new Set(this.skins ? get_textures(this.skins[this.selectedSkin]) : []);
+		const textures = [];
+
+		for (const id of this.skins?.flatMap(get_textures) ?? []) {
+			if (!known.has(id)) {
+				known.add(id);
+				textures.push({ fileDataID: id });
+			}
+		}
+
+		return textures;
+	}
+
+	/**
 	 * Set posed geometry to use instead of bind pose
 	 * @param {Float32Array} vertices
 	 * @param {Float32Array} normals
@@ -244,28 +304,22 @@ class M2Exporter {
 		}
 
 		textureIndex = 0;
-		for (const texture of this.m2.textures) {
+		for (const texture of [...this.m2.textures, ...this._getSkinTextures()]) {
 			// Abort if the export has been cancelled.
 			if (helper.isCancelled())
 				return;
 
+			// Textures of other skins are not part of the model, so these do not have a type.
 			const textureType = this.m2.textureTypes[textureIndex];
 			let texFileDataID = texture.fileDataID;
 
 			//TODO: Use m2.materials[texUnit.materialIndex].flags & 0x4 to determine if it's double sided
 			
 			if (textureType > 0) {
-				let targetFileDataID = 0;
-
-				if (this.dataTextures.has(textureType)) {
-					// Not a fileDataID, but a data texture.
-					targetFileDataID = 'data-' + textureType;
-				} else if (textureType >= 11 && textureType < 14) {
-					// Creature textures.
-					targetFileDataID = this.variantTextures[textureType - 11];
-				} else if (textureType > 1 && textureType < 5) {
-					targetFileDataID = this.variantTextures[textureType - 2];
-				}
+				// Data textures do not have a fileDataID.
+				const targetFileDataID = this.dataTextures.has(textureType)
+					? 'data-' + textureType
+					: get_variant_texture(textureType, this.variantTextures);
 
 				texFileDataID = targetFileDataID;
 
@@ -435,6 +489,9 @@ class M2Exporter {
 
 		gltf.setTextureMap(textureMap);
 
+		if (this.skins)
+			gltf.setSkins(this.skins.map(skin => skin.name), this.selectedSkin);
+
 		for (let mI = 0, mC = skin.subMeshes.length; mI < mC; mI++) {
 			// Skip geosets that are not enabled.
 			if (this.geosetMask && !this.geosetMask[mI]?.checked)
@@ -465,7 +522,18 @@ class M2Exporter {
 				return textureMap.has(dataTextureKey) ? dataTextureKey : this.m2.textures[textureIndex]?.fileDataID;
 			});
 
-			gltf.addMesh(GeosetMapper.getGeosetName(mI, mesh.submeshID), indices, matName, renderState, get_gltf_surface(this.m2, texUnit));
+			// The images each skin uses for this geoset, or null if it does not have it.
+			const skinImages = this.skins?.map(({ textures, geosets }) => {
+				if (!geosets[mI].checked)
+					return null;
+
+				return texUnit ? this._getImages(this.m2, texUnit, textureMap, textureIndex => {
+					const textureType = this.m2.textureTypes[textureIndex];
+					return textureType > 0 ? get_variant_texture(textureType, textures) : this.m2.textures[textureIndex]?.fileDataID;
+				}) : [];
+			});
+
+			gltf.addMesh(GeosetMapper.getGeosetName(mI, mesh.submeshID), indices, matName, renderState, get_gltf_surface(this.m2, texUnit), skinImages);
 		}
 
 		// add equipment models for GLTF export
@@ -476,6 +544,25 @@ class M2Exporter {
 		}
 
 		await gltf.write(core.view.config.overwriteFiles, format);
+	}
+
+	/**
+	 * Get the glTF images used by a texture unit, -1 for those which are not exported.
+	 * @private
+	 * @param {M2Loader} m2
+	 * @param {object} texUnit
+	 * @param {Map} textureMap
+	 * @param {function} getTextureKey Maps an M2 texture index to a key of textureMap.
+	 * @returns {number[]}
+	 */
+	_getImages(m2, texUnit, textureMap, getTextureKey) {
+		// glTF images are written in the order of the texture map.
+		const textureKeys = [...textureMap.keys()];
+		const images = [];
+		for (let i = 0; i < texUnit.textureCount; i++)
+			images.push(textureKeys.indexOf(getTextureKey(m2.textureCombos[texUnit.textureComboIndex + i])));
+
+		return images;
 	}
 
 	/**
@@ -492,18 +579,12 @@ class M2Exporter {
 		if (!material)
 			return undefined;
 
-		// glTF images are written in the order of the texture map.
-		const textureKeys = [...textureMap.keys()];
-		const images = [];
-		for (let i = 0; i < texUnit.textureCount; i++)
-			images.push(textureKeys.indexOf(getTextureKey(m2.textureCombos[texUnit.textureComboIndex + i])));
-
 		const state = {
 			blend: material.blendingMode,
 			flags: material.flags,
 			shader: texUnit.shaderID,
 			textureCount: texUnit.textureCount,
-			images
+			images: this._getImages(m2, texUnit, textureMap, getTextureKey)
 		};
 
 		const getTrack = track => track?.values.length > 0 ? { timestamps: track.timestamps, values: track.values } : undefined;

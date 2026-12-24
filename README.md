@@ -31,6 +31,8 @@ The original add-on is still included for older versions of Blender.
 ### Export to .blend
 Models, creatures, decor, characters and maps can be exported straight to `.blend` files with their textures packed inside. This needs Blender 5.0 or newer installed, which the app runs in the background.
 
+**Batch Blends** puts every skin of a model in one file. A menu in Blender switches between them, changing geosets and textures like the skin list in the app does.
+
 ### Faster map imports
 Nine map tiles around Stormwind (about 16,800 objects) import in under 40 seconds, compared with about 13 minutes using the original add-on. This was measured in Blender 5.2.2 on a Ryzen 7 9800X3D; your times will vary.
 

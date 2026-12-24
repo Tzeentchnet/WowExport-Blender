@@ -13,7 +13,7 @@ import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Quaternion
 
-from . import foliage, materials, rig
+from . import foliage, materials, rig, skins
 from .files import DiskFiles
 from .geometry import add_vertex_groups, build_mesh, to_z_up
 from .gltf_reader import Gltf
@@ -585,6 +585,9 @@ class Importer:
 
             return images[index]
 
+        info = gltf.json.get('extras', {}).get('wow_export', {})
+        skin_names = info.get('skins')
+
         # geosets of one model share their vertex data, so that identifies which
         # primitives can be joined; equipment brings its own.
         batches = {}
@@ -595,15 +598,22 @@ class Importer:
             mesh = gltf.json['meshes'][node['mesh']]
             primitive = mesh['primitives'][0]
             attributes = primitive['attributes']
-            key = node['name'] if self.settings.separate_geosets else attributes['POSITION']
+            key = node['name'] if self.settings.separate_geosets and not skin_names else attributes['POSITION']
             joint = skeleton.attachments.get(index) if skeleton else None
             batch = batches.setdefault((key, joint), (attributes, 'skin' in node, []))
             triangles = gltf.accessor(primitive['indices']).reshape(-1, 3).astype(np.int32)
-            batch[2].append((node['name'], triangles, self._gltf_material(gltf, path, mesh, primitive, load)))
+            if skin_names:
+                batch[2].append(skins.Geoset(node['name'], triangles, self._skin_materials(gltf, path, mesh, primitive, load)))
+            else:
+                batch[2].append((node['name'], triangles, self._gltf_material(gltf, path, mesh, primitive, load)))
 
         root = skeleton.object if skeleton else None
         for (_, joint), (attributes, skinned, parts) in batches.items():
-            obj, used = self._gltf_object(gltf, name, attributes, parts, collection)
+            if skin_names:
+                obj, used = self._gltf_skins_object(gltf, name, attributes, parts, collection, skin_names, info['selected'])
+            else:
+                obj, used = self._gltf_object(gltf, name, attributes, parts, collection)
+
             obj.parent = root
             root = root or obj
 
@@ -627,13 +637,29 @@ class Importer:
 
         return root
 
-    def _gltf_object(self, gltf, name, attributes, parts, collection):
+    def _gltf_uvs(self, gltf, attributes):
         uvs = []
         while f'TEXCOORD_{len(uvs)}' in attributes:
             uv = gltf.accessor(attributes[f'TEXCOORD_{len(uvs)}']).copy()
             uv[:, 1] = 1.0 - uv[:, 1]
             uvs.append(uv)
 
+        return uvs
+
+    def _gltf_skins_object(self, gltf, name, attributes, geosets, collection, names, selected):
+        mesh, used = skins.build_skinned_mesh(
+            name,
+            to_z_up(gltf.accessor(attributes['POSITION'])),
+            to_z_up(gltf.accessor(attributes['NORMAL'])),
+            self._gltf_uvs(gltf, attributes),
+            geosets, len(names), selected,
+        )
+        obj = bpy.data.objects.new(name, mesh)
+        collection.objects.link(obj)
+        skins.add_modifier(obj, names, selected)
+        return obj, used
+
+    def _gltf_object(self, gltf, name, attributes, parts, collection):
         if len(parts) == 1:
             name = parts[0][0]
 
@@ -641,7 +667,7 @@ class Importer:
             name,
             to_z_up(gltf.accessor(attributes['POSITION'])),
             to_z_up(gltf.accessor(attributes['NORMAL'])),
-            uvs,
+            self._gltf_uvs(gltf, attributes),
             [(triangles, material) for _, triangles, material in parts],
         )
         obj = bpy.data.objects.new(name, mesh)
@@ -652,16 +678,28 @@ class Importer:
 
         return obj, used
 
-    def _gltf_material(self, gltf, path, mesh, primitive, load):
+    def _skin_materials(self, gltf, path, mesh, primitive, load):
+        """The material of a geoset for each of the skins that have it."""
+        return {
+            skin: self._gltf_material(gltf, path, mesh, primitive, load, images)
+            for skin, images in enumerate(mesh['extras']['wow_export_skins']) if images is not None
+        }
+
+    def _gltf_material(self, gltf, path, mesh, primitive, load, images=None):
+        """images are those of a skin, if there are several."""
         if not self.settings.import_textures or not gltf.json.get('materials'):
             return None
 
         base = gltf.json['materials'][primitive.get('material', 0)]
         info = mesh.get('extras', {}).get('wow_export')
         if info:
-            sources = [i if i >= 0 else None for i in info['images']]
+            sources = [i if i >= 0 else None for i in (info['images'] if images is None else images)]
             # glTF meshes without a texture still have to reference some material.
-            name = base['name'] if sources and sources[0] is not None else 'Untextured'
+            name = 'Untextured'
+            if sources and sources[0] is not None:
+                # the first materials are those of the images, in the same order.
+                name = base['name'] if images is None else gltf.json['materials'][sources[0]]['name']
+
             return self._m2_material(
                 name, sources, load, info['blend'], info['flags'], info['shader'], info['textureCount'], info.get('transforms', []))
 

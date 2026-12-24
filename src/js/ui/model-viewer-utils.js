@@ -213,6 +213,107 @@ const create_renderer = (data, model_type, gl_context, show_textures, file_name 
 };
 
 /**
+ * Get the skins of a model, as they are listed in the sidebar.
+ * @param {number} file_data_id - File data ID of the model
+ * @param {Array} displays - Creature or item displays which use the model
+ * @returns {Array<{ id: string, label: string, display: object }>}
+ */
+const get_skins = (file_data_id, displays) => {
+	const model_name = path.basename(listfile.getByID(file_data_id) ?? '', 'm2');
+	const skins = new Map();
+
+	for (const display of displays) {
+		if (display.textures.length === 0)
+			continue;
+
+		const texture = display.textures[0];
+
+		let clean_skin_name = '';
+		let skin_name = listfile.getByID(texture);
+		if (skin_name !== undefined) {
+			skin_name = path.basename(skin_name, '.blp');
+			clean_skin_name = skin_name.replace(model_name, '').replace('_', '');
+		} else {
+			skin_name = 'unknown_' + texture;
+		}
+
+		if (clean_skin_name.length === 0)
+			clean_skin_name = 'base';
+
+		if (display.extraGeosets?.length > 0)
+			skin_name += display.extraGeosets.join(',');
+
+		if (!skins.has(skin_name))
+			skins.set(skin_name, { id: skin_name, label: clean_skin_name + ' (' + display.ID + ')', display });
+	}
+
+	return [...skins.values()];
+};
+
+/**
+ * Enable the geosets which belong to a skin.
+ * @param {Array<{ id: number, checked: boolean }>} geosets
+ * @param {object} display - Creature or item display of the skin
+ */
+const apply_skin_geosets = (geosets, display) => {
+	if (display.extraGeosets !== undefined) {
+		for (const geoset of geosets) {
+			if (geoset.id > 0 && geoset.id < 900)
+				geoset.checked = false;
+
+			if (display.extraGeosets.includes(geoset.id))
+				geoset.checked = true;
+		}
+	} else {
+		for (const geoset of geosets) {
+			const id = geoset.id.toString();
+			geoset.checked = (id.endsWith('0') || id.endsWith('01'));
+		}
+	}
+};
+
+/**
+ * Get the skins to include when exporting a model, if all of them should be in the same file.
+ * @param {object} core - Core instance
+ * @param {string} format - Export format
+ * @param {number} file_data_id - File data ID of the model
+ * @param {Array} displays - Creature or item displays which use the model
+ * @returns {Array|null} null if there is nothing to choose between
+ */
+const get_batch_skins = (core, format, file_data_id, displays) => {
+	const { modelsExportBatchBlends, modelsExportTextures } = core.view.config;
+	if (format !== 'BLEND' || !modelsExportBatchBlends || !modelsExportTextures)
+		return null;
+
+	const skins = get_skins(file_data_id, displays);
+	return skins.length > 1 ? skins : null;
+};
+
+/**
+ * Have an exporter include several skins, each with its own textures and geosets.
+ * @param {M2Exporter} exporter
+ * @param {Array} skins - Skins from get_batch_skins()
+ * @param {string} [selected_id] - ID of the skin to show at first
+ * @param {Array} [geoset_mask] - Geosets of the preview, which has the selected skin
+ */
+const set_exporter_skins = async (exporter, skins, selected_id, geoset_mask) => {
+	const base_geosets = geoset_mask ?? await exporter.getDefaultGeosets();
+	const selected = Math.max(skins.findIndex(skin => skin.id === selected_id), 0);
+
+	const variants = skins.map(({ label, display }, index) => {
+		const geosets = base_geosets.map(({ id, checked }) => ({ id, checked }));
+
+		// the preview can have geosets which the user changed by hand, so keep those.
+		if (!geoset_mask || index !== selected)
+			apply_skin_geosets(geosets, display);
+
+		return { name: label, textures: display.textures, geosets };
+	});
+
+	exporter.setSkins(variants, selected);
+};
+
+/**
  * Extract animation list from renderer.
  * @param {object} renderer - M2 renderer instance
  * @returns {Array} Animation list
@@ -324,6 +425,8 @@ const export_preview = async (core, format, canvas, export_name, export_subdir =
  * @param {Array} options.file_manifest - File manifest array
  * @param {Array} options.variant_textures - Variant texture IDs
  * @param {Array} options.geoset_mask - Geoset mask (for active model)
+ * @param {Array} options.skins - Skins to include in a .blend file, from get_batch_skins()
+ * @param {string} options.selected_skin - ID of the skin to show at first
  * @param {Array} options.wmo_group_mask - WMO group mask (for active model)
  * @param {Array} options.wmo_set_mask - WMO doodad set mask (for active model)
  * @param {object} options.export_paths - Export paths stream
@@ -340,6 +443,8 @@ const export_model = async (options) => {
 		file_manifest,
 		variant_textures = [],
 		geoset_mask = null,
+		skins = null,
+		selected_skin = null,
 		wmo_group_mask = null,
 		wmo_set_mask = null,
 		export_paths = null,
@@ -458,7 +563,9 @@ const export_model = async (options) => {
 						? new M3Exporter(data, variant_textures, file_data_id)
 						: new M2Exporter(data, variant_textures, file_data_id);
 
-					if (geoset_mask && model_type === MODEL_TYPE_M2)
+					if (skins && model_type === MODEL_TYPE_M2)
+						await set_exporter_skins(exporter, skins, selected_skin, geoset_mask);
+					else if (geoset_mask && model_type === MODEL_TYPE_M2)
 						exporter.setGeosetMask(geoset_mask);
 
 					await exporter.exportAsGLTF(staged_path, helper, 'glb');
@@ -584,6 +691,9 @@ module.exports = {
 	toggle_uv_layer,
 	preview_texture_by_id,
 	create_renderer,
+	get_skins,
+	apply_skin_geosets,
+	get_batch_skins,
 	extract_animations,
 	handle_animation_change,
 	export_preview,

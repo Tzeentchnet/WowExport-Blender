@@ -1,3 +1,6 @@
+## Unreleased
+- Added "Batch Blends" to the Models and Creatures tabs, which exports all skins of a model to one .blend file. A menu in Blender switches between them, including their geosets and textures.
+
 ## 0.3.1 (23-12-2026)
 - Added help articles about Blender, characters and creatures, installing and updating, missing files, and items of World of Warcraft: Forever.
 - Added "Random Equipment" to the Characters tab.

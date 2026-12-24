@@ -17,7 +17,7 @@ def to_z_up(vectors):
     return out
 
 
-def _clean_faces(triangles):
+def clean_faces(triangles):
     """Mask of faces that are neither degenerate nor repeats of an earlier face."""
     ordered = np.sort(triangles, axis=1).astype(np.int64)
     valid = (ordered[:, 0] != ordered[:, 1]) & (ordered[:, 1] != ordered[:, 2])
@@ -63,7 +63,7 @@ def build_mesh(name, positions, normals, uvs, parts, colors=None):
     triangles = np.concatenate(chunks)
     material_index = np.concatenate(chunk_slots)
 
-    keep = _clean_faces(triangles)
+    keep = clean_faces(triangles)
     if not keep.all():
         triangles, material_index = triangles[keep], material_index[keep]
 

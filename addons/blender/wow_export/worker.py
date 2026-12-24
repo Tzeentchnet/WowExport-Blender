@@ -22,7 +22,7 @@ if sys.platform == 'win32':
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from wow_export import compat  # noqa: E402
+from wow_export import compat, skins  # noqa: E402
 from wow_export.files import MemoryFiles  # noqa: E402
 from wow_export.importer import Importer, ImportSettings  # noqa: E402
 
@@ -68,6 +68,22 @@ def _set_up_views():
                 space.clip_end = max(space.clip_end, size * 10)
 
 
+def _show_skins(root):
+    """Have the file open with the menu of skins in view, which is a modifier of the mesh."""
+    modifier = skins.find_modifier(root)
+    if modifier is None:
+        return
+
+    for obj in bpy.context.view_layer.objects:
+        obj.select_set(obj == modifier.id_data)
+
+    bpy.context.view_layer.objects.active = modifier.id_data
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type == 'PROPERTIES':
+                area.spaces.active.context = 'MODIFIER'
+
+
 def _set_frame_range(obj):
     animation = obj.animation_data if obj else None
     action = animation.action if animation else None
@@ -107,6 +123,7 @@ def _convert(job, files):
 
     _set_frame_range(root)
     _set_up_views()
+    _show_skins(root)
 
     os.makedirs(os.path.dirname(job['out']), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=job['out'], compress=True, check_existing=False)

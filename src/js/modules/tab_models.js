@@ -113,40 +113,10 @@ const preview_model = async (core, file_name) => {
 		}
 
 		if (model_type === modelViewerUtils.MODEL_TYPE_M2) {
-			const displays = get_model_displays(file_data_id);
-
 			const skin_list = [];
-			let model_name = listfile.getByID(file_data_id);
-			model_name = path.basename(model_name, 'm2');
-
-			for (const display of displays) {
-				if (display.textures.length === 0)
-					continue;
-
-				const texture = display.textures[0];
-
-				let clean_skin_name = '';
-				let skin_name = listfile.getByID(texture);
-				if (skin_name !== undefined) {
-					skin_name = path.basename(skin_name, '.blp');
-					clean_skin_name = skin_name.replace(model_name, '').replace('_', '');
-				} else {
-					skin_name = 'unknown_' + texture;
-				}
-
-				if (clean_skin_name.length === 0)
-					clean_skin_name = 'base';
-
-				if (display.extraGeosets?.length > 0)
-					skin_name += display.extraGeosets.join(',');
-
-				clean_skin_name += ' (' + display.ID + ')';
-
-				if (active_skins.has(skin_name))
-					continue;
-
-				skin_list.push({ id: skin_name, label: clean_skin_name });
-				active_skins.set(skin_name, display);
+			for (const { id, label, display } of modelViewerUtils.get_skins(file_data_id, get_model_displays(file_data_id))) {
+				skin_list.push({ id, label });
+				active_skins.set(id, display);
 			}
 
 			core.view.modelViewerSkins = skin_list;
@@ -249,9 +219,14 @@ const export_files = async (core, files, is_local = false, export_id = -1) => {
 			const is_active = file_name === active_path;
 			const model_type = modelViewerUtils.detect_model_type_by_name(file_name) ?? modelViewerUtils.detect_model_type(data);
 
+			// files with all skins are not named after one of them.
+			const skins = model_type === modelViewerUtils.MODEL_TYPE_M2
+				? modelViewerUtils.get_batch_skins(core, format, file_data_id, get_model_displays(file_data_id))
+				: null;
+
 			if (is_local) {
 				export_path = file_name;
-			} else if (model_type === modelViewerUtils.MODEL_TYPE_M2 && selected_skin_name !== null && is_active && format !== 'RAW') {
+			} else if (skins === null && model_type === modelViewerUtils.MODEL_TYPE_M2 && selected_skin_name !== null && is_active && format !== 'RAW') {
 				const base_file_name = path.basename(file_name, path.extname(file_name));
 				let skinned_name;
 
@@ -277,6 +252,8 @@ const export_files = async (core, files, is_local = false, export_id = -1) => {
 				file_manifest,
 				variant_textures: get_variant_texture_ids(file_name),
 				geoset_mask: is_active ? core.view.modelViewerGeosets : null,
+				skins,
+				selected_skin: is_active ? selected_skin_name : null,
 				wmo_group_mask: is_active ? core.view.modelViewerWMOGroups : null,
 				wmo_set_mask: is_active ? core.view.modelViewerWMOSets : null,
 				active_renderer: is_active ? active_renderer : null,
@@ -439,6 +416,10 @@ module.exports = {
 				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportModelFormat) && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Include points where weapons, armor and effects are attached">
 					<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
 					<span>Export attachment points</span>
+				</label>
+				<label v-if="$core.view.config.exportModelFormat === 'BLEND' && $core.view.config.modelsExportTextures && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Include every skin of the model and its geosets in one file, with a menu in Blender to choose between them">
+					<input type="checkbox" v-model="$core.view.config.modelsExportBatchBlends"/>
+					<span>Batch Blends</span>
 				</label>
 				<label v-if="($core.view.config.exportModelFormat === 'OBJ' || $core.view.config.exportModelFormat === 'STL') && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Apply current animation pose to exported geometry">
 					<input type="checkbox" v-model="$core.view.config.modelsExportApplyPose"/>
@@ -674,26 +655,7 @@ module.exports = {
 			const display = active_skins.get(selected.id);
 			selected_skin_name = selected.id;
 
-			let curr_geosets = this.$core.view.modelViewerGeosets;
-
-			if (display.extraGeosets !== undefined) {
-				for (const geoset of curr_geosets) {
-					if (geoset.id > 0 && geoset.id < 900)
-						geoset.checked = false;
-				}
-
-				for (const extra_geoset of display.extraGeosets) {
-					for (const geoset of curr_geosets) {
-						if (geoset.id === extra_geoset)
-							geoset.checked = true;
-					}
-				}
-			} else {
-				for (const geoset of curr_geosets) {
-					const id = geoset.id.toString();
-					geoset.checked = (id.endsWith('0') || id.endsWith('01'));
-				}
-			}
+			modelViewerUtils.apply_skin_geosets(this.$core.view.modelViewerGeosets, display);
 
 			if (display.textures.length > 0)
 				selected_variant_texture_ids = [...display.textures];

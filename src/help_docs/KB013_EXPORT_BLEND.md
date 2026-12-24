@@ -1,4 +1,4 @@
-! blender blend export
+! blender blend export batch skins
 # KB013: Exporting .blend Files
 Models, creatures, decor, characters and maps can be exported straight to `.blend` files. These open in Blender with materials, animations and textures in place, and nothing else to import.
 
@@ -18,7 +18,20 @@ Click on the arrow of the export button, and choose `Export Blend`. Then export 
 
 The first file takes a few seconds longer, while Blender starts.
 
+## All Skins in One File
+Many creatures and items have several skins, which are listed in the sidebar of the `Models` and `Creatures` tabs. Enable `Batch Blends` to include all of them in the file, rather than only the selected one.
+
+To choose a skin in Blender, select the model and use the `Skin` menu. It changes the textures and the geosets, just like the list in the app.
+
+- Without the extension, the menu is in the `Modifiers` tab of the properties. The file opens with this in view.
+- With the extension, it is also in the `wow.export` tab of the sidebar. Press `N` in the 3D viewport to open it.
+
+The file opens with the skin you had selected, including any geosets you changed by hand. It is named after the model instead of the skin.
+
+`Batch Blends` requires `Textures` to be enabled. Models with a single skin are exported as usual. In the `Creatures` tab, it does not apply to NPCs which use a character model.
+
 ## Common Problems
 - **The file does not open correctly in an older version of Blender**: Files are made for the version of Blender that created them. Set the `Blender Directory` to the version that you use.
 - **Blender could not be started**: Click `View Log` on the message to see the reason. Check that you can open this version of Blender normally.
+- **All geosets are visible at once in Edit Mode**: The model contains the geosets of every skin, and the menu hides those which are not used. To keep only one skin, choose it and apply the `Skin` modifier.
 - **You want to combine several exports**: Use `File > Append` in Blender, or `Import Last Export` in the extension, see [KB012](::KB012).

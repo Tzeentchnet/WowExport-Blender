@@ -10,7 +10,7 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
 
-from . import foliage, rig
+from . import compat, foliage, rig, skins
 from .importer import Importer, ImportSettings, collision_path
 
 
@@ -248,6 +248,12 @@ class WOWEXPORT_PT_sidebar(bpy.types.Panel):
         layout.operator_context = 'INVOKE_DEFAULT'
         layout.operator(WOWEXPORT_OT_import.bl_idname, text='Import...', icon='IMPORT')
         layout.operator(WOWEXPORT_OT_import_last.bl_idname, icon='FILE_REFRESH')
+
+        modifier = skins.find_modifier(context.object)
+        if modifier:
+            layout.separator()
+            layout.label(text='Skin')
+            compat.draw_modifier_input(layout, modifier, skins.INPUT)
 
         armature = _rig_of(context)
         if armature and armature.animation_data and armature.animation_data.action:

@@ -663,10 +663,7 @@ class M2RendererGL {
 
 			// reactive geoset
 			if (this.reactive) {
-				let is_default = (submesh.submeshID === 0 || submesh.submeshID.toString().endsWith('01') || submesh.submeshID.toString().startsWith('32'));
-				if (submesh.submeshID.toString().startsWith('17') || submesh.submeshID.toString().startsWith('35'))
-					is_default = false;
-
+				const is_default = GeosetMapper.isDefaultGeoset(submesh.submeshID);
 				this.geosetArray[i] = { label: 'Geoset ' + i, checked: is_default, id: submesh.submeshID };
 				draw_call.visible = is_default;
 			}

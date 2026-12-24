@@ -5,7 +5,6 @@
  */
 const log = require('../log');
 const util = require('util');
-const path = require('path');
 const ExportHelper = require('../casc/export-helper');
 const BlendExporter = require('../3D/exporters/BlendExporter');
 const listfile = require('../casc/listfile');
@@ -703,40 +702,10 @@ const preview_creature = async (core, creature) => {
 			await active_renderer.load();
 
 			if (model_type === modelViewerUtils.MODEL_TYPE_M2) {
-				const displays = get_creature_displays(file_data_id);
-
 				const skin_list = [];
-				let model_name = listfile.getByID(file_data_id);
-				model_name = path.basename(model_name, 'm2');
-
-				for (const display of displays) {
-					if (display.textures.length === 0)
-						continue;
-
-					const texture = display.textures[0];
-
-					let clean_skin_name = '';
-					let skin_name = listfile.getByID(texture);
-					if (skin_name !== undefined) {
-						skin_name = path.basename(skin_name, '.blp');
-						clean_skin_name = skin_name.replace(model_name, '').replace('_', '');
-					} else {
-						skin_name = 'unknown_' + texture;
-					}
-
-					if (clean_skin_name.length === 0)
-						clean_skin_name = 'base';
-
-					if (display.extraGeosets?.length > 0)
-						skin_name += display.extraGeosets.join(',');
-
-					clean_skin_name += ' (' + display.ID + ')';
-
-					if (active_skins.has(skin_name))
-						continue;
-
-					skin_list.push({ id: skin_name, label: clean_skin_name });
-					active_skins.set(skin_name, display);
+				for (const { id, label, display } of modelViewerUtils.get_skins(file_data_id, get_creature_displays(file_data_id))) {
+					skin_list.push({ id, label });
+					active_skins.set(id, display);
 				}
 
 				core.view.creatureViewerSkins = skin_list;
@@ -1043,6 +1012,16 @@ const export_files = async (core, entries) => {
 
 			const is_active = file_data_id === active_file_data_id;
 
+			const skins = model_type === modelViewerUtils.MODEL_TYPE_M2
+				? modelViewerUtils.get_batch_skins(core, format, file_data_id, get_creature_displays(file_data_id))
+				: null;
+
+			// other creatures with the same model start with their own skin, not that of the preview.
+			const is_previewed = is_active && active_creature?.id === creature.id;
+			const selected_skin = is_previewed
+				? core.view.creatureViewerSkinsSelection[0]?.id
+				: skins?.find(skin => skin.display.ID === creature.displayID)?.id;
+
 			const mark_name = await modelViewerUtils.export_model({
 				core,
 				data,
@@ -1053,7 +1032,9 @@ const export_files = async (core, entries) => {
 				helper,
 				file_manifest,
 				variant_textures: is_active ? selected_variant_texture_ids : [],
-				geoset_mask: is_active ? core.view.creatureViewerGeosets : null,
+				geoset_mask: (skins ? is_previewed : is_active) ? core.view.creatureViewerGeosets : null,
+				skins,
+				selected_skin,
 				wmo_group_mask: is_active ? core.view.creatureViewerWMOGroups : null,
 				wmo_set_mask: is_active ? core.view.creatureViewerWMOSets : null,
 				active_renderer: is_active ? active_renderer : null,
@@ -1190,6 +1171,10 @@ module.exports = {
 				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCreatureFormat) && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Include points where weapons, armor and effects are attached">
 					<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
 					<span>Export attachment points</span>
+				</label>
+				<label v-if="$core.view.config.exportCreatureFormat === 'BLEND' && $core.view.config.modelsExportTextures && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Include every skin of the model and its geosets in one file, with a menu in Blender to choose between them">
+					<input type="checkbox" v-model="$core.view.config.modelsExportBatchBlends"/>
+					<span>Batch Blends</span>
 				</label>
 				<label v-if="($core.view.config.exportCreatureFormat === 'OBJ' || $core.view.config.exportCreatureFormat === 'STL') && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Apply current animation pose to exported geometry">
 					<input type="checkbox" v-model="$core.view.config.modelsExportApplyPose"/>
@@ -1398,26 +1383,7 @@ module.exports = {
 
 			const display = active_skins.get(selected.id);
 
-			let curr_geosets = this.$core.view.creatureViewerGeosets;
-
-			if (display.extraGeosets !== undefined) {
-				for (const geoset of curr_geosets) {
-					if (geoset.id > 0 && geoset.id < 900)
-						geoset.checked = false;
-				}
-
-				for (const extra_geoset of display.extraGeosets) {
-					for (const geoset of curr_geosets) {
-						if (geoset.id === extra_geoset)
-							geoset.checked = true;
-					}
-				}
-			} else {
-				for (const geoset of curr_geosets) {
-					const id = geoset.id.toString();
-					geoset.checked = (id.endsWith('0') || id.endsWith('01'));
-				}
-			}
+			modelViewerUtils.apply_skin_geosets(this.$core.view.creatureViewerGeosets, display);
 
 			if (display.textures.length > 0)
 				selected_variant_texture_ids = [...display.textures];

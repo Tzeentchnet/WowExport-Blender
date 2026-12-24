@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>, Marlamin <marlamin@marlamin.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 
 const GEOSET_GROUPS = {
@@ -83,4 +86,17 @@ const map = async (geosets) => {
 	}
 };
 
-module.exports = { map, getGeosetName };
+/**
+ * Check if a geoset is enabled by default.
+ * @param {number} id
+ * @returns {boolean}
+ */
+const isDefaultGeoset = (id) => {
+	const str = id.toString();
+	if (str.startsWith('17') || str.startsWith('35'))
+		return false;
+
+	return id === 0 || str.endsWith('01') || str.startsWith('32');
+};
+
+module.exports = { map, getGeosetName, isDefaultGeoset };
