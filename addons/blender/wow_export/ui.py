@@ -18,16 +18,19 @@ def last_export_path():
     """File in which the app lists what it exported last (the nw.js data path).
 
     The original wow.export can be installed as well, so this is whichever was used most recently.
+    Outside of Windows, versions of nw.js differ in whether the path includes the Default folder.
     """
     if sys.platform == 'win32':
         base = os.environ.get('LOCALAPPDATA', os.path.expanduser('~'))
-        path = os.path.join(base, '{}', 'User Data', 'Default', 'last_export')
+        paths = [os.path.join(base, '{}', 'User Data', 'Default', 'last_export')]
     elif sys.platform == 'darwin':
-        path = os.path.expanduser('~/Library/Application Support/{}/last_export')
+        base = os.path.expanduser('~/Library/Application Support/{}')
+        paths = [os.path.join(base, 'Default', 'last_export'), os.path.join(base, 'last_export')]
     else:
-        path = os.path.expanduser('~/.config/{}/last_export')
+        base = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), '{}')
+        paths = [os.path.join(base, 'Default', 'last_export'), os.path.join(base, 'last_export')]
 
-    paths = [path.format(name) for name in ('WowExport-Blender', 'wow.export')]
+    paths = [path.format(name) for name in ('WowExport-Blender', 'wow.export') for path in paths]
     return max(paths, key=lambda file: os.path.getmtime(file) if os.path.isfile(file) else 0)
 
 
