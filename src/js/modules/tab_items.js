@@ -121,9 +121,6 @@ module.exports = {
 
 			await DBItemList.initialize((msg) => this.$core.progressLoadingScreen(msg));
 
-			if (this.$core.view.config.itemViewerShowAll)
-				await DBItemList.loadShowAllItems();
-
 			this.$core.hideLoadingScreen();
 
 			const enabled_types = this.$core.view.config.itemViewerEnabledTypes;

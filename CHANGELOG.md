@@ -1,6 +1,7 @@
 ## 0.3.1 (unreleased)
 - Added help articles about Blender, characters and creatures, installing and updating, and missing files.
 - Added "Random Equipment" to the Characters tab.
+- Added names of items which the game received from the server, for local installations. This includes many new items of World of Warcraft: Forever.
 - Improved existing help articles, with corrections and information about the Blender extension.
 - Improved speed of exporting map tiles, which takes about half the time.
 - Improved speed of opening the Models, Creatures, Items, Maps and Textures tabs.
@@ -9,6 +10,7 @@
 - Fixed "Import Last Export" in Blender not finding the export on macOS/Linux.
 - Fixed links between help articles not working.
 - Fixed export options covering "Clear All Equipment" on the Characters tab. These options are now in its settings.
+- Fixed items without a name having no icon, models or textures, and not being equippable. These are listed with "Show unknown items" enabled.
 - Fixed equipment models being loaded twice, or left behind when quickly changing equipment.
 - Removed the community showcase from the home tab.
 

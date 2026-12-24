@@ -19,7 +19,8 @@ const TWO_HANDED_TYPES = new Set([15, 17, 26]);
 // tabards cover most of the chest, so they are only used occasionally.
 const TABARD_CHANCE = 0.25;
 
-// leftovers of development, which often have placeholder models.
+// leftovers of development, which often have placeholder models. items without a name are
+// skipped as well, since there is no way to tell.
 const PATTERN_INTERNAL_NAME = /^(zz|OLD|Monster - )|\b(test|deprecated|unused|placeholder|DNT|DND|QA)\b/i;
 
 // slot id -> items, built on first use.
@@ -42,7 +43,7 @@ const get_items_by_slot = () => {
 	items_by_slot = new Map();
 	for (const item of DBItemList.getItems()) {
 		const slot_id = get_slot_id_for_inventory_type(item.inventoryType);
-		if (slot_id === null || PATTERN_INTERNAL_NAME.test(item.name))
+		if (slot_id === null || item.isUnknown || PATTERN_INTERNAL_NAME.test(item.name))
 			continue;
 
 		// items which are not in the cache cannot be shown in the list of equipment.

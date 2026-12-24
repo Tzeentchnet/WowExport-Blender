@@ -40,11 +40,11 @@ const initialize_item_sets = async (core) => {
 		if (item_ids.length === 0)
 			continue;
 
-		// get first item for icon/quality
+		// get first item for icon/quality, the quality of items without a name is not known.
 		let first_item = null;
 		for (const item_id of item_ids) {
 			const item = DBItems.getItemById(item_id);
-			if (item) {
+			if (item && (first_item === null || !item.isUnknown)) {
 				const appearance_id = appearance_map.get(item_id);
 				const appearance_row = await db2.ItemAppearance.getRow(appearance_id);
 
@@ -53,7 +53,7 @@ const initialize_item_sets = async (core) => {
 					quality: item.quality
 				};
 
-				if (first_item.icon !== 0)
+				if (first_item.icon !== 0 && !item.isUnknown)
 					break;
 			}
 		}
