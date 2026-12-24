@@ -1,4 +1,9 @@
 @charset "UTF-8";
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 :root {
 	--background: #343a40;
 	--background-trans: #343a40b3;
@@ -118,10 +123,6 @@ a:hover {
 	font-weight: bold;
 	src: local("Segoe UI Bold"), url("fonts/selawkb.woff2") format("woff2");
 }
-@font-face {
-	font-family: "Gambler";
-	src: url("fonts/gmblr.woff2") format("woff2");
-}
 body {
 	background: var(--background);
 	color: var(--font-primary);
@@ -131,7 +132,7 @@ body {
 
 #logo-background {
 	z-index: -5;
-	background: url(./images/logo.png) no-repeat center center;
+	background: url(./images/logo.webp) no-repeat center center;
 	position: absolute;
 	top: 0;
 	left: 0;
@@ -193,7 +194,7 @@ body {
 	display: flex;
 	align-items: center;
 	margin: 0 15px;
-	background: url(./images/logo.png) no-repeat center left;
+	background: url(./images/logo.webp) no-repeat center left;
 	font-size: 25px;
 	font-weight: 700;
 	padding: 0 0 3px 40px;
@@ -776,13 +777,13 @@ body {
 	left: 0;
 	bottom: 0;
 	right: 0;
-	background: url(./images/loading.gif) no-repeat center;
+	background: url(./images/loading.avif) no-repeat center;
 	background-size: cover;
 	z-index: -1;
 	opacity: 0.2;
 }
 #loading-background.xmas {
-	background-image: url(./images/loading-xmas.gif);
+	background-image: url(./images/loading-xmas.avif);
 }
 #loading-title {
 	font-size: 25px;
@@ -2574,7 +2575,7 @@ input[type=text].geoset-filter {
 #sound-player-anim {
 	width: 309px;
 	height: 397px;
-	background: url(./images/audiobox.png) no-repeat;
+	background: url(./images/audiobox.webp) no-repeat;
 	animation: sound-audiobox-anim 0.7s steps(14, end) infinite paused;
 }
 #sound-player-controls {
@@ -2930,26 +2931,43 @@ input[type=text].geoset-filter {
 #tab-characters .left-panel #listbox-chr-choice {
 	height: 313px;
 }
-#tab-characters .right-panel {
+/* equipment uses the space which is left by the export controls below it */
+#tab-characters .right-column {
 	position: absolute;
 	right: 20px;
 	top: 20px;
-	bottom: 200px;
+	bottom: 20px;
 	z-index: 1;
+	pointer-events: none;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	align-items: flex-end;
+	gap: 15px;
+}
+#tab-characters .right-panel {
+	min-height: 0;
 	pointer-events: auto;
 	display: flex;
 	flex-direction: row;
 	gap: 10px;
-	align-items: flex-start;
 	padding-left: 15px;
+}
+#tab-characters .right-panel .equipment-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	width: 250px;
 }
 #tab-characters .right-panel .equipment-list {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
-	width: 250px;
+	min-height: 0;
 	overflow-y: auto;
-	max-height: 100%;
+}
+#tab-characters .right-panel .equipment-list .equipment-slot {
+	flex-shrink: 0;
 }
 #tab-characters .right-panel .equipment-slot {
 	display: flex;
@@ -3524,10 +3542,9 @@ input[type=text].geoset-filter {
 
 /* export controls at bottom-right */
 .character-export-container {
-	position: absolute;
-	right: 20px;
-	bottom: 20px;
-	z-index: 1000;
+	position: relative;
+	z-index: 1;
+	flex-shrink: 0;
 	pointer-events: auto;
 	display: flex;
 	flex-direction: column;
@@ -3552,6 +3569,15 @@ input[type=text].geoset-filter {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
+}
+
+.character-export-header {
+	font-size: 14px;
+	color: var(--font-alt);
+}
+
+.character-export-menu .ui-checkbox.disabled {
+	opacity: 0.5;
 }
 
 .character-export-menu menu-button {
@@ -3768,65 +3794,9 @@ input[type=text].geoset-filter {
 
 #tab-home, #legacy-tab-home {
 	display: grid;
-	grid-template-columns: 1fr 1fr;
-	grid-template-rows: auto 1fr auto auto;
+	grid-template-rows: 1fr;
 	padding: 50px;
-	gap: 0 50px;
-}
-
-#home-showcase-header {
-	grid-column: 1;
-	grid-row: 1;
-	margin-bottom: 10px;
-}
-
-#home-showcase {
-	grid-column: 1;
-	grid-row: 2;
-	display: block;
-	position: relative;
-	border: 1px solid var(--border);
-	border-radius: 10px;
-	cursor: pointer;
-	overflow: hidden;
-}
-
-#home-showcase > video {
-	position: absolute;
-	top: 0;
-	left: 0;
-	width: 100%;
-	height: 100%;
-	object-fit: cover;
-	z-index: -1;
-}
-
-.showcase-title {
-	position: absolute;
-	top: 15px;
-	left: 20px;
-	font-family: "Gambler", sans-serif;
-	font-size: 40px;
-	color: white;
-}
-
-#home-showcase-links {
-	grid-column: 1;
-	grid-row: 3;
-	display: flex;
-	gap: 15px;
-	margin-top: 8px;
-	margin-left: 20px;
-}
-
-#home-showcase-links > a {
-	font-size: 12px;
-	color: #888;
-	cursor: pointer;
-}
-
-#home-showcase-links > a:hover {
-	color: #fff;
+	gap: 30px;
 }
 
 #home-help-buttons > div:nth-child(1)::before {
@@ -3847,7 +3817,6 @@ input[type=text].geoset-filter {
 }
 
 #home-help-buttons {
-	grid-column: 1 / -1;
 	display: flex;
 	justify-content: center;
 	align-items: center;
@@ -3898,8 +3867,6 @@ input[type=text].geoset-filter {
 }
 
 #home-changes {
-	grid-column: 2;
-	grid-row: 2;
 	padding: 0 50px;
 	display: flex;
 	flex-direction: column;
@@ -3912,7 +3879,7 @@ input[type=text].geoset-filter {
 }
 
 #home-changes h1 {
-	font-size: clamp(16px, 4cqi, 28px);
+	font-size: clamp(16px, min(4cqi, 5cqh), 28px);
 	margin-bottom: 1cqi;
 }
 
@@ -3923,7 +3890,12 @@ input[type=text].geoset-filter {
 }
 
 #home-changelog p {
-	font-size: clamp(12px, 3cqi, 20px);
+	font-size: clamp(12px, min(3cqi, 3.2cqh), 20px);
+}
+
+#home-changes > a {
+	align-self: flex-start;
+	margin-top: 1cqi;
 }
 
 @media (max-height: 899px) {

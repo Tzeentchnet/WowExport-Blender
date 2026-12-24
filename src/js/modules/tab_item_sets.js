@@ -1,8 +1,13 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const log = require('../log');
 const db2 = require('../casc/db2');
 const DBItems = require('../db/caches/DBItems');
 const InstallType = require('../install-type');
-const { get_slot_name } = require('../wow/EquipmentSlots');
+const { get_slot_name, SHOULDER_SLOT_L, SHOULDER_SLOT_R } = require('../wow/EquipmentSlots');
 
 class ItemSet {
 	constructor(id, name, item_ids, first_item) {
@@ -40,11 +45,11 @@ const initialize_item_sets = async (core) => {
 		if (item_ids.length === 0)
 			continue;
 
-		// get first item for icon/quality
+		// get first item for icon/quality, the quality of items without a name is not known.
 		let first_item = null;
 		for (const item_id of item_ids) {
 			const item = DBItems.getItemById(item_id);
-			if (item) {
+			if (item && (first_item === null || !item.isUnknown)) {
 				const appearance_id = appearance_map.get(item_id);
 				const appearance_row = await db2.ItemAppearance.getRow(appearance_id);
 
@@ -53,7 +58,7 @@ const initialize_item_sets = async (core) => {
 					quality: item.quality
 				};
 
-				if (first_item.icon !== 0)
+				if (first_item.icon !== 0 && !item.isUnknown)
 					break;
 			}
 		}
@@ -99,8 +104,13 @@ module.exports = {
 			for (const item_id of set.item_ids) {
 				const slot_id = DBItems.getItemSlotId(item_id);
 				if (slot_id) {
-					this.$core.view.chrEquippedItems[slot_id] = item_id;
-					delete this.$core.view.chrEquippedItemSkins[slot_id];
+					// shoulders are a single item, but have a slot for each side.
+					const slot_ids = slot_id === SHOULDER_SLOT_L ? [SHOULDER_SLOT_L, SHOULDER_SLOT_R] : [slot_id];
+					for (const id of slot_ids) {
+						this.$core.view.chrEquippedItems[id] = item_id;
+						delete this.$core.view.chrEquippedItemSkins[id];
+					}
+
 					equipped_count++;
 				}
 			}

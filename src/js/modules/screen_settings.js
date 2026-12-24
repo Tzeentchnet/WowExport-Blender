@@ -1,3 +1,8 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const generics = require('../generics');
 const constants = require('../constants');
 const tactKeys = require('../casc/tact-keys');
@@ -267,7 +272,7 @@ module.exports = {
 			</div>
 			<div>
 				<h1>Show unknown items</h1>
-				<p>When enabled, WowExport-Blender will list all items in the items tab, even those without a name.</p>
+				<p>When enabled, WowExport-Blender will list all items in the items tab, even those without a name. These can be found by searching for their ID.</p>
 				<label class="ui-checkbox">
 					<input type="checkbox" v-model="$core.view.configEdit.itemViewerShowAll"/>
 					<span>Enable</span>

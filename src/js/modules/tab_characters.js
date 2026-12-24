@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>, Marlamin <marlamin@marlamin.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const log = require('../log');
 const util = require('util');
@@ -31,6 +34,7 @@ const DBItemGeosets = require('../db/caches/DBItemGeosets');
 const DBItemModels = require('../db/caches/DBItemModels');
 const DBItemDisplayInfoModelMatRes = require('../db/caches/DBItemDisplayInfoModelMatRes');
 const DBItemList = require('../db/caches/DBItemList');
+const { get_random_equipment } = require('../wow/random-equipment');
 const DBGuildTabard = require('../db/caches/DBGuildTabard');
 const DBCharacterCustomization = require('../db/caches/DBCharacterCustomization');
 const character_appearance = require('../ui/character-appearance');
@@ -124,6 +128,8 @@ let current_char_component_texture_layout_id = 0;
 let default_model_file_data_id = 0;
 let watcher_cleanup_funcs = [];
 let is_importing = false;
+let appearance_refresh = null;
+let is_appearance_outdated = false;
 let auto_select_in_progress = false;
 
 // thumbnail camera presets by race_id, then gender (0=male, 1=female)
@@ -285,14 +291,35 @@ async function refresh_character_appearance(core) {
 	if (await check_cond_model_swap(core))
 		return;
 
-	log.write('Refreshing character appearance...');
+	if (!active_renderer)
+		return;
 
-	update_geosets(core);
-	await update_textures(core);
-	await update_skinned_models(core);
-	await update_equipment_models(core);
+	// only one refresh runs at a time, as they would otherwise load the same models twice, or
+	// leave models of an earlier choice behind. changes made in the meantime are applied after.
+	if (appearance_refresh !== null)
+		is_appearance_outdated = true;
+	else
+		appearance_refresh = Promise.resolve().then(() => run_appearance_refresh(core));
 
-	log.write('Character appearance refresh complete');
+	return appearance_refresh;
+}
+
+async function run_appearance_refresh(core) {
+	try {
+		do {
+			is_appearance_outdated = false;
+			log.write('Refreshing character appearance...');
+
+			update_geosets(core);
+			await update_textures(core);
+			await update_skinned_models(core);
+			await update_equipment_models(core);
+
+			log.write('Character appearance refresh complete');
+		} while (is_appearance_outdated && active_renderer);
+	} finally {
+		appearance_refresh = null;
+	}
 }
 
 async function check_cond_model_swap(core) {
@@ -2425,21 +2452,70 @@ module.exports = {
 						<input type="button" value="Remove Baked Texture" @click="remove_baked_npc_texture" style="background-color: #d9534f; color: white; border: none; padding: 8px 16px; cursor: pointer; font-weight: bold;"/>
 					</div>
 				</div>
+			</div>
+			<div class="right-column">
+				<div class="right-panel">
+					<div v-if="is_guild_tabard_equipped()" class="guild-tabard-panel">
+						<div class="guild-tabard-header">Guild Tabard</div>
+						<template v-for="opt in tabard_options" :key="opt.key">
+							<div v-if="opt.type === 'value'" class="equipment-slot tabard-control">
+								<span class="slot-label">{{ opt.label }}:</span>
+								<div class="tabard-option-control">
+									<span class="tabard-arrow" @click="adjust_tabard_config(opt.key, -1)">&lt;</span>
+									<input type="text" class="tabard-value" :value="$core.view.chrGuildTabardConfig[opt.key]" @change="set_tabard_config(opt.key, $event.target.value)">
+									<span class="tabard-arrow" @click="adjust_tabard_config(opt.key, 1)">&gt;</span>
+								</div>
+							</div>
+							<div v-else class="customization-color-container">
+								<div class="customization-color-label" @click="toggle_tabard_color_picker(opt.key, $event)">
+									<span class="prefix-label">{{ opt.label }}:</span>
+									<div class="customization-color-selected">
+										<div class="swatch swatch-single" :style="{backgroundColor: get_tabard_color_css(opt.key)}"></div>
+									</div>
+								</div>
+								<div v-if="$core.view.colorPickerOpenFor === 'tabard_' + opt.key" class="color-picker-popup" :style="{left: $core.view.colorPickerPosition.x + 'px', top: $core.view.colorPickerPosition.y + 'px'}" @click.self="$core.view.colorPickerOpenFor = null">
+									<div class="color-picker-grid">
+										<div
+											v-for="[color_id, color] in get_tabard_color_list(opt.colors)"
+											:key="color_id"
+											:class="['swatch', 'swatch-clickable', {selected: $core.view.chrGuildTabardConfig[opt.key] === color_id}]"
+											@click="select_tabard_color(opt.key, color_id)">
+											<div class="swatch-single" :style="{backgroundColor: 'rgb(' + color.r + ',' + color.g + ',' + color.b + ')'}"></div>
+										</div>
+									</div>
+								</div>
+							</div>
+						</template>
+					</div>
+					<div class="equipment-panel">
+						<div class="equipment-list">
+							<div v-for="slot in equipment_slots" :key="slot.id" class="equipment-slot" @click="open_slot_context($event, slot.id)" @contextmenu.prevent="open_slot_context($event, slot.id)">
+								<span class="slot-label">{{ slot.name }}:</span>
+								<span v-if="get_equipped_item(slot.id)" :class="'slot-item item-quality-' + get_equipped_item(slot.id).quality" :title="get_equipped_item(slot.id).name + ' (' + get_equipped_item(slot.id).id + ')'">{{ get_equipped_item(slot.id).name }}</span>
+								<span v-else class="slot-empty">Empty</span>
+								<span v-if="get_item_skin_count(slot.id) > 1" class="slot-skin-controls" @click.stop>
+									<span class="slot-skin-arrow" @click="cycle_item_skin(slot.id, -1)">&lt;</span>
+									<span class="slot-skin-label">{{ get_item_skin_index(slot.id) + 1 }}/{{ get_item_skin_count(slot.id) }}</span>
+									<span class="slot-skin-arrow" @click="cycle_item_skin(slot.id, 1)">&gt;</span>
+								</span>
+							</div>
+							<component :is="$components.ContextMenu" :node="$core.view.chrEquipmentSlotContext" v-slot:default="context" @close="$core.view.chrEquipmentSlotContext = null">
+								<span @click.self="replace_slot_item(context.node)">Replace Item</span>
+								<span @click.self="unequip_slot(context.node)">Remove Item</span>
+								<span v-if="get_item_skin_count(context.node) > 1" @click.self="cycle_item_skin(context.node, 1)">Next Skin ({{ get_item_skin_index(context.node) + 1 }}/{{ get_item_skin_count(context.node) }})</span>
+								<span @click.self="copy_item_id(context.node)">Copy Item ID ({{ get_equipped_item(context.node)?.id }})</span>
+								<span @click.self="copy_item_name(context.node)">Copy Item Name</span>
+							</component>
+						</div>
+						<div class="chr-cust-controls">
+							<span class="chr-randomize-toggle" @click="randomize_equipment">Random Equipment</span>
+							<span @click="clear_all_equipment">Clear All Equipment</span>
+						</div>
+					</div>
+				</div>
 				<div class="character-export-container">
 					<div class="character-export-controls">
 						<div class="character-export-menu" v-show="$core.view.chrExportMenu == 'export'">
-							<label class="ui-checkbox" v-show="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCharacterFormat)" title="Include Animations in Export">
-								<input type="checkbox" v-model="$core.view.config.modelsExportAnimations"/>
-								<span>Export animations</span>
-							</label>
-							<label class="ui-checkbox" v-show="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCharacterFormat)" title="Include points where weapons, armor and effects are attached">
-								<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
-								<span>Export attachment points</span>
-							</label>
-							<label class="ui-checkbox" v-show="$core.view.config.exportCharacterFormat === 'OBJ' || $core.view.config.exportCharacterFormat === 'STL'" title="Apply current animation pose to exported geometry">
-								<input type="checkbox" v-model="$core.view.config.chrExportApplyPose"/>
-								<span>Apply pose</span>
-							</label>
 							<component :is="$components.MenuButton" :options="$core.view.menuButtonCharacterExport" :default="$core.view.config.exportCharacterFormat" @change="$core.view.config.exportCharacterFormat = $event" :disabled="$core.view.chrModelLoading" @click="export_character"></component>
 						</div>
 						<div class="character-export-menu" v-show="$core.view.chrExportMenu == 'textures'">
@@ -2452,6 +2528,20 @@ module.exports = {
 							</div>
 						</div>
 						<div class="character-export-menu" v-show="$core.view.chrExportMenu == 'settings'">
+							<span class="character-export-header">Export</span>
+							<label class="ui-checkbox" :class="{ disabled: !is_rigged_export() }" :title="is_rigged_export() ? 'Include animations in the export' : 'Only for glTF, GLB and Blend'">
+								<input type="checkbox" v-model="$core.view.config.modelsExportAnimations" :disabled="!is_rigged_export()"/>
+								<span>Export animations</span>
+							</label>
+							<label class="ui-checkbox" :class="{ disabled: !is_rigged_export() }" :title="is_rigged_export() ? 'Include points where weapons, armor and effects are attached' : 'Only for glTF, GLB and Blend'">
+								<input type="checkbox" v-model="$core.view.config.modelsExportAttachments" :disabled="!is_rigged_export()"/>
+								<span>Export attachment points</span>
+							</label>
+							<label class="ui-checkbox" :class="{ disabled: !is_posed_export() }" :title="is_posed_export() ? 'Apply current animation pose to exported geometry' : 'Only for OBJ and STL'">
+								<input type="checkbox" v-model="$core.view.config.chrExportApplyPose" :disabled="!is_posed_export()"/>
+								<span>Apply pose</span>
+							</label>
+							<span class="character-export-header">Viewport</span>
 							<label class="ui-checkbox" title="Render Shadow">
 								<input type="checkbox" v-model="$core.view.config.chrRenderShadow"/>
 								<span>Render shadow</span>
@@ -2475,62 +2565,6 @@ module.exports = {
 						<li :class="{ selected: $core.view.chrExportMenu == 'textures' }" @click.stop="$core.view.chrExportMenu = 'textures'">Textures</li>
 						<li :class="{ selected: $core.view.chrExportMenu == 'settings' }" @click.stop="$core.view.chrExportMenu = 'settings'">Settings</li>
 					</ul>
-				</div>
-			</div>
-			<div class="right-panel">
-				<div v-if="is_guild_tabard_equipped()" class="guild-tabard-panel">
-					<div class="guild-tabard-header">Guild Tabard</div>
-					<template v-for="opt in tabard_options" :key="opt.key">
-						<div v-if="opt.type === 'value'" class="equipment-slot tabard-control">
-							<span class="slot-label">{{ opt.label }}:</span>
-							<div class="tabard-option-control">
-								<span class="tabard-arrow" @click="adjust_tabard_config(opt.key, -1)">&lt;</span>
-								<input type="text" class="tabard-value" :value="$core.view.chrGuildTabardConfig[opt.key]" @change="set_tabard_config(opt.key, $event.target.value)">
-								<span class="tabard-arrow" @click="adjust_tabard_config(opt.key, 1)">&gt;</span>
-							</div>
-						</div>
-						<div v-else class="customization-color-container">
-							<div class="customization-color-label" @click="toggle_tabard_color_picker(opt.key, $event)">
-								<span class="prefix-label">{{ opt.label }}:</span>
-								<div class="customization-color-selected">
-									<div class="swatch swatch-single" :style="{backgroundColor: get_tabard_color_css(opt.key)}"></div>
-								</div>
-							</div>
-							<div v-if="$core.view.colorPickerOpenFor === 'tabard_' + opt.key" class="color-picker-popup" :style="{left: $core.view.colorPickerPosition.x + 'px', top: $core.view.colorPickerPosition.y + 'px'}" @click.self="$core.view.colorPickerOpenFor = null">
-								<div class="color-picker-grid">
-									<div
-										v-for="[color_id, color] in get_tabard_color_list(opt.colors)"
-										:key="color_id"
-										:class="['swatch', 'swatch-clickable', {selected: $core.view.chrGuildTabardConfig[opt.key] === color_id}]"
-										@click="select_tabard_color(opt.key, color_id)">
-										<div class="swatch-single" :style="{backgroundColor: 'rgb(' + color.r + ',' + color.g + ',' + color.b + ')'}"></div>
-									</div>
-								</div>
-							</div>
-						</div>
-					</template>
-				</div>
-				<div class="equipment-list">
-					<div v-for="slot in equipment_slots" :key="slot.id" class="equipment-slot" @click="open_slot_context($event, slot.id)" @contextmenu.prevent="open_slot_context($event, slot.id)">
-						<span class="slot-label">{{ slot.name }}:</span>
-						<span v-if="get_equipped_item(slot.id)" :class="'slot-item item-quality-' + get_equipped_item(slot.id).quality" :title="get_equipped_item(slot.id).name + ' (' + get_equipped_item(slot.id).id + ')'">{{ get_equipped_item(slot.id).name }}</span>
-						<span v-else class="slot-empty">Empty</span>
-						<span v-if="get_item_skin_count(slot.id) > 1" class="slot-skin-controls" @click.stop>
-							<span class="slot-skin-arrow" @click="cycle_item_skin(slot.id, -1)">&lt;</span>
-							<span class="slot-skin-label">{{ get_item_skin_index(slot.id) + 1 }}/{{ get_item_skin_count(slot.id) }}</span>
-							<span class="slot-skin-arrow" @click="cycle_item_skin(slot.id, 1)">&gt;</span>
-						</span>
-					</div>
-					<component :is="$components.ContextMenu" :node="$core.view.chrEquipmentSlotContext" v-slot:default="context" @close="$core.view.chrEquipmentSlotContext = null">
-						<span @click.self="replace_slot_item(context.node)">Replace Item</span>
-						<span @click.self="unequip_slot(context.node)">Remove Item</span>
-						<span v-if="get_item_skin_count(context.node) > 1" @click.self="cycle_item_skin(context.node, 1)">Next Skin ({{ get_item_skin_index(context.node) + 1 }}/{{ get_item_skin_count(context.node) }})</span>
-						<span @click.self="copy_item_id(context.node)">Copy Item ID ({{ get_equipped_item(context.node)?.id }})</span>
-						<span @click.self="copy_item_name(context.node)">Copy Item Name</span>
-					</component>
-					<div class="chr-cust-controls">
-						<span @click="clear_all_equipment">Clear All Equipment</span>
-					</div>
 				</div>
 			</div>
 			</div>
@@ -2792,6 +2826,19 @@ module.exports = {
 				nw.Clipboard.get().set(item.name, 'text');
 
 			this.$core.view.chrEquipmentSlotContext = null;
+		},
+
+		randomize_equipment() {
+			this.$core.view.chrEquippedItemSkins = {};
+			this.$core.view.chrEquippedItems = get_random_equipment();
+		},
+
+		is_rigged_export() {
+			return ['GLTF', 'GLB', 'BLEND'].includes(this.$core.view.config.exportCharacterFormat);
+		},
+
+		is_posed_export() {
+			return ['OBJ', 'STL'].includes(this.$core.view.config.exportCharacterFormat);
 		},
 
 		clear_all_equipment() {

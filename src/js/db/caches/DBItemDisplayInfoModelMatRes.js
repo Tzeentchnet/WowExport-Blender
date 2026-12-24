@@ -1,6 +1,9 @@
 /*!
 	wow.export (https://github.com/Kruithne/wow.export)
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const log = require('../../log');
 const db2 = require('../../casc/db2');

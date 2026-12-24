@@ -1,3 +1,7 @@
+# Part of wow.export (https://github.com/Kruithne/wow.export), License: GPL-2.0-or-later
+# Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+# Changes copyright (c) 2026 Wobblucy, last modified 2026-08-02
+
 import bpy
 import bmesh
 import os

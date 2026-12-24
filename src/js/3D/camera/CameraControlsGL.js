@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const MOUSE_BUTTON_LEFT = 0;
@@ -198,8 +201,12 @@ class CameraControlsGL {
 	init() {
 		this.dom_element.addEventListener('contextmenu', e => e.preventDefault(), false);
 
-		this.dom_element.addEventListener('mousedown', e => this.on_mouse_down(e), false);
-		this.dom_element.addEventListener('wheel', e => this.on_mouse_wheel(e), false);
+		this.down_listener = e => this.on_mouse_down(e);
+		this.wheel_listener = e => this.on_mouse_wheel(e);
+		this.key_listener = e => this.on_key_down(e);
+
+		this.dom_element.addEventListener('mousedown', this.down_listener, false);
+		this.dom_element.addEventListener('wheel', this.wheel_listener, false);
 
 		this.move_listener = e => this.on_mouse_move(e);
 		this.up_listener = e => this.on_mouse_up(e);
@@ -207,7 +214,7 @@ class CameraControlsGL {
 		document.addEventListener('mousemove', this.move_listener, false);
 		document.addEventListener('mouseup', this.up_listener, false);
 
-		this.dom_element.addEventListener('keydown', e => this.on_key_down(e), false);
+		this.dom_element.addEventListener('keydown', this.key_listener, false);
 
 		if (this.dom_element.tabIndex === -1)
 			this.dom_element.tabIndex = 0;
@@ -216,6 +223,9 @@ class CameraControlsGL {
 	}
 
 	dispose() {
+		this.dom_element.removeEventListener('mousedown', this.down_listener, false);
+		this.dom_element.removeEventListener('wheel', this.wheel_listener, false);
+		this.dom_element.removeEventListener('keydown', this.key_listener, false);
 		document.removeEventListener('mousemove', this.move_listener, false);
 		document.removeEventListener('mouseup', this.up_listener, false);
 	}

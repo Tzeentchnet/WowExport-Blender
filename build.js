@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 import fs from 'node:fs/promises';
 import AdmZip from 'adm-zip';
@@ -16,6 +19,7 @@ const argv = process.argv.splice(2);
 
 const CONFIG_FILE = './build.json';
 const MANIFEST_FILE = './package.json';
+const CARGO_DIR = './bin/cargo';
 
 const log_colour_array = (arr, color = 'cyan') => arr.map(e => log_color(color, e.name || e)).join(', ');
 
@@ -66,6 +70,50 @@ const applyPlaceholders = (value, placeholders) => {
 		});
 	}
 	return value;
+};
+
+/**
+ * Compile one of the Rust applications in this repository (updater, installer).
+ * @param {string} name Name of the application.
+ * @param {object} config Options from the build config.
+ * @param {string} dir Directory to write the application to.
+ * @param {string} version Version for the metadata of Windows binaries.
+ */
+const compileHelper = async (name, config, dir, version) => {
+	const start = Date.now();
+	const output = path.join(dir, config.out);
+	log.info('Compiling %s application (*%s*)...', name, config.target);
+
+	const run = (...cmd) => {
+		const result = Bun.spawnSync({ cmd, stdio: ['inherit', 'inherit', 'inherit'] });
+		if (result.exitCode !== 0)
+			throw new Error(`Compiling ${name} failed with code ${result.exitCode} (${cmd.join(' ')})`);
+	};
+
+	run('rustup', 'target', 'add', config.target);
+	run('cargo', 'build', '--release', '--locked', '--package', name, '--target', config.target, '--target-dir', CARGO_DIR);
+
+	await fs.mkdir(dir, { recursive: true });
+	await fs.copyFile(path.join(CARGO_DIR, config.target, 'release', config.out), output);
+	await fs.chmod(output, 0o755);
+
+	if (config.rcedit) {
+		const placeholders = { year: new Date().getFullYear() };
+		const strings = Object.entries(config.rcedit['version-string']).map(([key, value]) => [key, applyPlaceholders(value, placeholders)]);
+
+		await rcedit(output, {
+			'file-version': version,
+			'product-version': version,
+			...config.rcedit,
+			'version-string': Object.fromEntries(strings)
+		});
+	}
+
+	// ad-hoc codesign binaries for macOS
+	if (config.target.includes('darwin') && process.platform === 'darwin')
+		run('codesign', '--force', '-s', '-', output);
+
+	log.success('Compiled %s in *%ds* -> *%s*', name, (Date.now() - start) / 1000, output);
 };
 
 // Create a promisified version of zlib.deflate.
@@ -245,6 +293,19 @@ const deflateBuffer = util.promisify(zlib.deflate);
 		const extractElapsed = (Date.now() - extractStart) / 1000;
 		log.success('Extracted *%d* files (*%d* filtered) in *%ds*', extractCount, filterCount, extractElapsed);
 
+		// Remove debug symbols from libraries which are distributed with them.
+		if (build.strip) {
+			if (process.platform === 'linux') {
+				const strip_res = Bun.spawnSync({ cmd: ['strip', '--strip-unneeded', ...build.strip.map(e => path.join(buildDir, e))] });
+				if (strip_res.exitCode !== 0)
+					throw new Error(`Failed to strip debug symbols: ${strip_res.stderr?.toString() || 'Unknown error'}`);
+
+				log.success('Stripped debug symbols from *%d* files', build.strip.length);
+			} else {
+				log.warn('Debug symbols can only be stripped on Linux, this build will be larger');
+			}
+		}
+
 		log.info('Remapping files and merging additional sources...');
 		const mappings = [];
 
@@ -406,6 +467,7 @@ const deflateBuffer = util.promisify(zlib.deflate);
 				outdir: sourceTarget,
 				target: 'node',
 				format: 'cjs',
+				minify: { whitespace: true, syntax: true }, // names are kept, for readable errors.
 				define: {
 					'process.env.BUILD_RELEASE': '"true"'
 				}
@@ -417,6 +479,7 @@ const deflateBuffer = util.promisify(zlib.deflate);
 
 		if (sourceType === 'CLONE' || isBundle) {
 			const filterExt = isBundle ? build.bundleConfig.filterExt || [] : [];
+			const exclude = (isBundle ? build.bundleConfig.exclude || [] : []).map(e => path.join(sourceDirectory, e));
 
 			// Clone all of the sources files to the build output.
 			log.info('Cloning sources *%s* -> *%s*...', sourceDirectory, sourceTarget);
@@ -425,7 +488,7 @@ const deflateBuffer = util.promisify(zlib.deflate);
 			await fs.mkdir(sourceTarget, { recursive: true });
 			const files = await collectFiles(sourceDirectory);
 			for (const file of files) {
-				if (isBundle && filterExt.some(e => file.endsWith(e)))
+				if (filterExt.some(e => file.endsWith(e)) || exclude.includes(file))
 					continue;
 
 				const targetPath = path.join(sourceTarget, path.relative(sourceDirectory, file));
@@ -459,126 +522,12 @@ const deflateBuffer = util.promisify(zlib.deflate);
 		}
 
 		// Compile updater application.
-		if (build.updater) {
-			const updaterStart = Date.now();
-			const updaterOutput = path.join(buildDir, build.updater.out);
-
-			log.info('Compiling updater application (*%s*)...', build.updater.target);
-
-			const bunArgs = [
-				'build',
-				config.updaterScript,
-				'--compile',
-				'--target=' + build.updater.target,
-				'--outfile',
-				updaterOutput
-			];
-
-			if (build.updater.metadata) {
-				const metadata = build.updater.metadata;
-				const placeholders = { year: new Date().getFullYear() };
-
-				if (build.updater.target.includes('windows')) {
-					if (metadata.title)
-						bunArgs.push('--windows-title=' + applyPlaceholders(metadata.title, placeholders));
-
-					if (metadata.publisher)
-						bunArgs.push('--windows-publisher=' + applyPlaceholders(metadata.publisher, placeholders));
-
-					if (metadata.description)
-						bunArgs.push('--windows-description=' + applyPlaceholders(metadata.description, placeholders));
-
-					if (metadata.copyright)
-						bunArgs.push('--windows-copyright=' + applyPlaceholders(metadata.copyright, placeholders));
-
-					if (metadata.icon)
-						bunArgs.push('--windows-icon=' + path.resolve(metadata.icon));
-
-					bunArgs.push('--windows-version=' + meta.version);
-				}
-
-				log.info('Applied updater metadata: *%s*', metadata.title || 'unknown');
-			}
-
-			const result = Bun.spawnSync({ cmd: ['bun', ...bunArgs], stdio: ['inherit', 'inherit', 'inherit'] });
-			if (result.exitCode !== 0)
-				throw new Error(`Bun build failed with code ${result.exitCode}`);
-
-			const updaterElapsed = (Date.now() - updaterStart) / 1000;
-			log.success('Updater application compiled in *%ds* -> *%s*', updaterElapsed, updaterOutput);
-
-			// ad-hoc codesign bun-compiled binaries for macOS
-			if (build.updater.target.includes('darwin') && process.platform === 'darwin') {
-				log.info('Ad-hoc codesigning updater binary...');
-				const sign_result = Bun.spawnSync({ cmd: ['codesign', '--force', '-s', '-', updaterOutput], stdio: ['inherit', 'inherit', 'inherit'] });
-				if (sign_result.exitCode !== 0)
-					throw new Error('Codesigning updater binary failed');
-
-				log.success('Updater binary codesigned');
-			}
-		}
+		if (build.updater)
+			await compileHelper('updater', build.updater, buildDir, meta.version);
 
 		// Compile installer application (output to separate directory for publish).
-		if (build.installer) {
-			const installerStart = Date.now();
-			const installerDir = path.join(outDir, build.name + '-installer');
-			await fs.mkdir(installerDir, { recursive: true });
-			const installerOutput = path.join(installerDir, build.installer.out);
-
-			log.info('Compiling installer application (*%s*)...', build.installer.target);
-
-			const bunArgs = [
-				'build',
-				config.installerScript,
-				'--compile',
-				'--target=' + build.installer.target,
-				'--outfile',
-				installerOutput
-			];
-
-			if (build.installer.metadata) {
-				const metadata = build.installer.metadata;
-				const placeholders = { year: new Date().getFullYear() };
-
-				if (build.installer.target.includes('windows')) {
-					if (metadata.title)
-						bunArgs.push('--windows-title=' + applyPlaceholders(metadata.title, placeholders));
-
-					if (metadata.publisher)
-						bunArgs.push('--windows-publisher=' + applyPlaceholders(metadata.publisher, placeholders));
-
-					if (metadata.description)
-						bunArgs.push('--windows-description=' + applyPlaceholders(metadata.description, placeholders));
-
-					if (metadata.copyright)
-						bunArgs.push('--windows-copyright=' + applyPlaceholders(metadata.copyright, placeholders));
-
-					if (metadata.icon)
-						bunArgs.push('--windows-icon=' + path.resolve(metadata.icon));
-
-					bunArgs.push('--windows-version=' + meta.version);
-				}
-
-				log.info('Applied installer metadata: *%s*', metadata.title || 'unknown');
-			}
-
-			const result = Bun.spawnSync({ cmd: ['bun', ...bunArgs], stdio: ['inherit', 'inherit', 'inherit'] });
-			if (result.exitCode !== 0)
-				throw new Error(`Bun installer build failed with code ${result.exitCode}`);
-
-			const installerElapsed = (Date.now() - installerStart) / 1000;
-			log.success('Installer application compiled in *%ds* -> *%s*', installerElapsed, installerOutput);
-
-			// ad-hoc codesign bun-compiled binaries for macOS
-			if (build.installer.target.includes('darwin') && process.platform === 'darwin') {
-				log.info('Ad-hoc codesigning installer binary...');
-				const sign_result = Bun.spawnSync({ cmd: ['codesign', '--force', '-s', '-', installerOutput], stdio: ['inherit', 'inherit', 'inherit'] });
-				if (sign_result.exitCode !== 0)
-					throw new Error('Codesigning installer binary failed');
-
-				log.success('Installer binary codesigned');
-			}
-		}
+		if (build.installer)
+			await compileHelper('installer', build.installer, path.join(outDir, build.name + '-installer'), meta.version);
 
 		// Build a manifest (package.json) file for the build.
 		const manifest = {};
@@ -612,9 +561,15 @@ const deflateBuffer = util.promisify(zlib.deflate);
 		if (build.updateBundle) {
 			log.info('Building update package...');
 
+			// List all files (including the list itself), so that files which are removed from
+			// later versions can be deleted by the updater and installer.
+			const fileList = path.join(buildDir, 'files.txt');
+			await fs.writeFile(fileList, '');
+
 			const contents = {};
 			const bundleOut = path.join(buildDir, build.updateBundle.bundle);
 			const files = await collectFiles(buildDir);
+			await fs.writeFile(fileList, files.map(e => path.relative(buildDir, e).replace(/\\/g, '/') + '\n').join(''));
 
 			let entryCount = 0;
 			let totalSize = 0;

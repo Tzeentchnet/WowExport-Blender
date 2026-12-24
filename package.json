@@ -2,7 +2,7 @@
 	"name": "wowexport-blender",
 	"description": "Export Toolkit for World of Warcraft, focused on Blender",
 	"license": "MIT",
-	"version": "0.3.0",
+	"version": "0.3.1",
 	"contributors": [
 		"Kruithne <kruithne@gmail.com> (https://kruithne.net/)",
 		"Marlamin <marlamin@marlamin.com> (https://marlamin.com/)",
@@ -17,7 +17,7 @@
 	},
 	"homepage": "https://github.com/Tzeentchnet/WowExport-Blender#readme",
 	"engines": {
-		"bun": ">=1.2.0"
+		"bun": ">=1.2.14"
 	},
 	"dependencies": {
 		"adm-zip": "git+https://github.com/cthackers/adm-zip.git#1c7860ff5005cd30bf5dc6e557c9b312fedc0a66",

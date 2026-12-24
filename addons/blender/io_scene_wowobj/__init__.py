@@ -16,12 +16,15 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
+# Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+# Changes copyright (c) 2026 Tzeentchnet, last modified 2026-12-23
+
 # <pep8-80 compliant>
 
 bl_info = {
     'name': 'Import WoW OBJ files with doodads',
     'author': 'Marlamin, Kruithne',
-    'version': (0, 3, 18),
+    'version': (0, 3, 19),
     'blender': (5, 0, 0),
     'location': 'File > Import-Export > Import WoW Object (.obj)',
     'description': 'Import OBJ files exported by wow.export with WMOs and doodads',
@@ -49,16 +52,19 @@ def get_last_export_path():
     """Get the platform-specific path to the last_export file (nw.js data path).
 
     WowExport-Blender and wow.export can both be installed, so this is whichever was used most recently.
+    Outside of Windows, versions of nw.js differ in whether the path includes the Default folder.
     """
     if sys.platform == 'win32':
         base = os.environ.get('LOCALAPPDATA', os.path.expanduser('~'))
-        path = os.path.join(base, '{}', 'User Data', 'Default', 'last_export')
+        paths = [os.path.join(base, '{}', 'User Data', 'Default', 'last_export')]
     elif sys.platform == 'darwin':
-        path = os.path.expanduser('~/Library/Application Support/{}/last_export')
+        base = os.path.expanduser('~/Library/Application Support/{}')
+        paths = [os.path.join(base, 'Default', 'last_export'), os.path.join(base, 'last_export')]
     else:
-        path = os.path.expanduser('~/.config/{}/last_export')
+        base = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), '{}')
+        paths = [os.path.join(base, 'Default', 'last_export'), os.path.join(base, 'last_export')]
 
-    paths = [path.format(name) for name in ('WowExport-Blender', 'wow.export')]
+    paths = [path.format(name) for name in ('WowExport-Blender', 'wow.export') for path in paths]
     return max(paths, key=lambda file: os.path.getmtime(file) if os.path.isfile(file) else 0)
 
 @orientation_helper(axis_forward='-Z', axis_up='Y')

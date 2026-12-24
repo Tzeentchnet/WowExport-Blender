@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const BufferWrapper = require('../buffer');
 const PNGWriter = require('../png-writer');
@@ -17,28 +20,95 @@ const BLP_MAGIC = 0x32504c42;
 const DDS_MAGIC = 0x20534444;
 const DDS_HEADER_SIZE = 128;
 
+// reused for each block of a compressed image, as allocating these is slow.
+const BLOCK_COLOURS = new Float64Array(4 * 4); // not rounded, as that depends on what they are written to.
+const BLOCK_ALPHA = new Uint8Array(16);
+const BLOCK_ALPHA_PALETTE = new Uint8Array(8);
+
 /**
- * Unpack a colour value.
- * @param {Array} block
- * @param {number} index
+ * Unpack the four colours (RGBA) used by a compressed block into BLOCK_COLOURS.
+ * @param {Buffer} data
  * @param {number} ofs
- * @param {Array} colour
- * @param {number} colourOfs
+ * @param {boolean} isDXT1
  * @private
  */
-const unpackColour = (block, index, ofs, colour, colourOfs) => {
-	let value = block[index + ofs] | (block[index + 1 + ofs] << 8);
+const unpackColours = (data, ofs, isDXT1) => {
+	const a = data[ofs] | (data[ofs + 1] << 8);
+	const b = data[ofs + 2] | (data[ofs + 3] << 8);
 
-	let r = (value >> 11) & 0x1F;
-	let g = (value >> 5) & 0x3F;
-	let b = value & 0x1F;
+	for (let i = 0; i < 2; i++) {
+		const value = i === 0 ? a : b;
+		const red = (value >> 11) & 0x1F;
+		const green = (value >> 5) & 0x3F;
+		const blue = value & 0x1F;
 
-	colour[colourOfs] = (r << 3) | (r >> 2);
-	colour[colourOfs + 1] = (g << 2) | (g >> 4);
-	colour[colourOfs + 2] = (b << 3) | (b >> 2);
-	colour[colourOfs + 3] = 255;
+		BLOCK_COLOURS[i * 4] = (red << 3) | (red >> 2);
+		BLOCK_COLOURS[i * 4 + 1] = (green << 2) | (green >> 4);
+		BLOCK_COLOURS[i * 4 + 2] = (blue << 3) | (blue >> 2);
+		BLOCK_COLOURS[i * 4 + 3] = 255;
+	}
 
-	return value;
+	const hasTransparent = isDXT1 && a <= b;
+	for (let i = 0; i < 3; i++) {
+		const c = BLOCK_COLOURS[i];
+		const d = BLOCK_COLOURS[i + 4];
+
+		BLOCK_COLOURS[i + 8] = hasTransparent ? (c + d) / 2 : (2 * c + d) / 3;
+		BLOCK_COLOURS[i + 12] = hasTransparent ? 0 : (c + 2 * d) / 3;
+	}
+
+	BLOCK_COLOURS[8 + 3] = 255;
+	BLOCK_COLOURS[12 + 3] = hasTransparent ? 0 : 255;
+};
+
+/**
+ * Unpack the alpha of a DXT3 block into BLOCK_ALPHA.
+ * @param {Buffer} data
+ * @param {number} ofs
+ * @private
+ */
+const unpackAlphaDXT3 = (data, ofs) => {
+	for (let i = 0; i < 8; i++) {
+		const quant = data[ofs + i];
+		const low = quant & 0x0F;
+		const high = quant & 0xF0;
+
+		BLOCK_ALPHA[2 * i] = low | (low << 4);
+		BLOCK_ALPHA[2 * i + 1] = high | (high >> 4);
+	}
+};
+
+/**
+ * Unpack the alpha of a DXT5 block into BLOCK_ALPHA.
+ * @param {Buffer} data
+ * @param {number} ofs
+ * @private
+ */
+const unpackAlphaDXT5 = (data, ofs) => {
+	const a0 = data[ofs];
+	const a1 = data[ofs + 1];
+
+	BLOCK_ALPHA_PALETTE[0] = a0;
+	BLOCK_ALPHA_PALETTE[1] = a1;
+
+	if (a0 <= a1) {
+		for (let i = 1; i < 5; i++)
+			BLOCK_ALPHA_PALETTE[i + 1] = ((5 - i) * a0 + i * a1) / 5;
+
+		BLOCK_ALPHA_PALETTE[6] = 0;
+		BLOCK_ALPHA_PALETTE[7] = 255;
+	} else {
+		for (let i = 1; i < 7; i++)
+			BLOCK_ALPHA_PALETTE[i + 1] = ((7 - i) * a0 + i * a1) / 7;
+	}
+
+	for (let i = 0; i < 2; i++) {
+		const pos = ofs + 2 + i * 3;
+		const value = data[pos] | (data[pos + 1] << 8) | (data[pos + 2] << 16);
+
+		for (let j = 0; j < 8; j++)
+			BLOCK_ALPHA[i * 8 + j] = BLOCK_ALPHA_PALETTE[(value >> 3 * j) & 0x07];
+	}
 };
 
 class BLPImage {
@@ -182,7 +252,7 @@ class BLPImage {
 		dds.seek(108);
 		dds.writeUInt32LE(0x1000); // texture
 		dds.seek(DDS_HEADER_SIZE);
-		dds.writeBuffer(Buffer.from(this.rawData.slice(0, size)));
+		dds.writeBuffer(this.rawData.subarray(0, size));
 		dds.seek(0);
 
 		return dds;
@@ -269,7 +339,7 @@ class BLPImage {
 
 		// Extract the raw data we need..
 		this.data.seek(this.mapOffsets[mipmap]);
-		this.rawData = this.data.readUInt8(this.mapSizes[mipmap]);
+		this.rawData = this.data.readBuffer(this.mapSizes[mipmap], false);
 	}
 
 	/**
@@ -389,127 +459,47 @@ class BLPImage {
 		const flags = this._getCompression();
 		const data = canvasData ? canvasData : Buffer.alloc(this.scaledWidth * this.scaledHeight * 4);
 
+		const raw = this.rawData;
+		const sw = this.scaledWidth;
+		const sh = this.scaledHeight;
+
+		const isDXT1 = flags === DXT1;
+		const blockBytes = isDXT1 ? 8 : 16;
+
 		let pos = 0;
-		const blockBytes = (flags & DXT1) !== 0 ? 8 : 16;
-		const target = new Array(4 * 16);
-
-		for (let y = 0, sh = this.scaledHeight; y < sh; y += 4) {
-			for (let x = 0, sw = this.scaledWidth; x < sw; x+= 4) {
-				let blockPos = 0;
-
-				if (this.rawData.length === pos)
+		for (let y = 0; y < sh; y += 4) {
+			for (let x = 0; x < sw; x += 4) {
+				if (raw.length === pos)
 					continue;
 
-				let colourIndex = pos;
-				if ((flags & (DXT3 | DXT5)) !== 0)
-					colourIndex += 8;
+				const colourPos = isDXT1 ? pos : pos + 8;
+				unpackColours(raw, colourPos, isDXT1);
 
-				// Decompress colour..
-				let isDXT1 = (flags & DXT1) !== 0;
-				let colours = [];
-				let a = unpackColour(this.rawData, colourIndex, 0, colours, 0);
-				let b = unpackColour(this.rawData, colourIndex, 2, colours, 4);
+				if (flags === DXT3)
+					unpackAlphaDXT3(raw, pos);
+				else if (flags === DXT5)
+					unpackAlphaDXT5(raw, pos);
 
-				for (let i = 0; i < 3; i++) {
-					let c = colours[i];
-					let d = colours[i + 4];
+				for (let pY = 0; pY < 4 && y + pY < sh; pY++) {
+					const packed = raw[colourPos + 4 + pY];
+					let pixel = 4 * (sw * (y + pY) + x);
 
-					if (isDXT1 && a <= b) {
-						colours[i + 8] = (c + d) / 2;
-						colours[i + 12] = 0;
-					} else {
-						colours[i + 8] = (2 * c + d) / 3;
-						colours[i + 12] = (c + 2 * d) / 3;
+					for (let pX = 0; pX < 4 && x + pX < sw; pX++) {
+						const colour = ((packed >> (2 * pX)) & 0x3) * 4;
+						const alpha = isDXT1 ? BLOCK_COLOURS[colour + 3] : BLOCK_ALPHA[pY * 4 + pX];
+
+						data[pixel] = (mask & 0b1) ? BLOCK_COLOURS[colour] : 0;
+						data[pixel + 1] = (mask & 0b10) ? BLOCK_COLOURS[colour + 1] : 0;
+						data[pixel + 2] = (mask & 0b100) ? BLOCK_COLOURS[colour + 2] : 0;
+						data[pixel + 3] = (mask & 0b1000) ? alpha : 255;
+						pixel += 4;
 					}
 				}
 
-				colours[8 + 3] = 255;
-				colours[12 + 3] = (isDXT1 && a <= b) ? 0 : 255;
-
-				let index = [];
-				for (let i = 0; i < 4; i++) {
-					let packed = this.rawData[colourIndex + 4 + i];
-					index[i * 4] = packed & 0x3;
-					index[1 + i * 4] = (packed >> 2) & 0x3;
-					index[2 + i * 4] = (packed >> 4) & 0x3;
-					index[3 + i * 4] = (packed >> 6) & 0x3;
-				}
-
-				for (let i = 0; i < 16; i++) {
-					let ofs = index[i] * 4;
-					target[4 * i] = colours[ofs];
-					target[4 * i + 1] = colours[ofs + 1];
-					target[4 * i + 2] = colours[ofs + 2];
-					target[4 * i + 3] = colours[ofs + 3];
-				}
-
-				if ((flags & DXT3) !== 0) {
-					for (let i = 0; i < 8; i++) {
-						let quant = this.rawData[pos + i];
-
-						let low = (quant & 0x0F);
-						let high = (quant & 0xF0);
-
-						target[8 * i + 3] = (low | (low << 4));
-						target[8 * i + 7] = (high | (high >> 4));
-					}
-				} else if ((flags & DXT5) !== 0) {
-					let a0 = this.rawData[pos];
-					let a1 = this.rawData[pos + 1];
-
-					let colours = [];
-					colours[0] = a0;
-					colours[1] = a1;
-
-					if (a0 <= a1) {
-						for (let i = 1; i < 5; i++)
-							colours[i + 1] = (((5 - i) * a0 + i * a1) / 5) | 0;
-
-						colours[6] = 0;
-						colours[7] = 255;
-					} else {
-						for (let i = 1; i < 7; i++)
-							colours[i + 1] = (((7 - i) * a0 + i * a1) / 7) | 0;
-					}
-
-					let indices = [];
-					let blockPos = 2;
-					let indicesPos = 0;
-
-					for (let i = 0; i < 2; i++) {
-						let value = 0;
-						for (let j = 0; j < 3; j++) {
-							let byte = this.rawData[pos + blockPos++];
-							value |= (byte << 8 * j);
-						}
-
-						for (let j = 0; j < 8; j++)
-							indices[indicesPos++] = (value >> 3 * j) & 0x07;
-					}
-
-					for (let i = 0; i < 16; i++)
-						target[4 * i + 3] = colours[indices[i]];
-				}
-
-				for (let pY = 0; pY < 4; pY++) {
-					for (let pX = 0; pX < 4; pX++) {
-						let sX = x + pX;
-						let sY = y + pY;
-
-						if (sX < sw && sY < sh) {
-							let pixel = 4 * (sw * sY + sX);
-							data[pixel + 0] = (mask & 0b1) ? target[blockPos + 0] : 0;
-							data[pixel + 1] = (mask & 0b10) ? target[blockPos + 1] : 0;
-							data[pixel + 2] = (mask & 0b100) ? target[blockPos + 2] : 0;
-							data[pixel + 3] = (mask & 0b1000) ? target[blockPos + 3] : 255;
-						}
-						blockPos += 4;
-					}
-				}
 				pos += blockBytes;
 			}
 		}
-		
+
 		if (!canvasData)
 			return new BufferWrapper(data);
 	}

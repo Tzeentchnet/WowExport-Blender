@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const util = require('util');
 const BufferWrapper = require('../buffer');
@@ -318,6 +321,29 @@ class BLTEReader extends BufferWrapper {
 			if (this._processBlock() === false)
 				return;
 		}
+	}
+
+	/**
+	 * Get the index of the given byte from start.
+	 * Only processes the blocks which are needed to find it.
+	 * @param {number} byte
+	 * @param {number} start
+	 * @returns {number}
+	 */
+	indexOf(byte, start = this.offset) {
+		const resetPos = this.offset;
+		this.seek(start);
+
+		while (this.remainingBytes > 0) {
+			const mark = this.offset;
+			if (this.readUInt8() === byte) {
+				this.seek(resetPos);
+				return mark;
+			}
+		}
+
+		this.seek(resetPos);
+		return -1;
 	}
 
 	/**

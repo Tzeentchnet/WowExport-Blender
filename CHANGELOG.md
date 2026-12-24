@@ -1,3 +1,21 @@
+## 0.3.1 (23-12-2026)
+- Added help articles about Blender, characters and creatures, installing and updating, missing files, and items of World of Warcraft: Forever.
+- Added "Random Equipment" to the Characters tab.
+- Added names of items which the game received from the server, for local installations. This includes many new items of World of Warcraft: Forever.
+- Improved existing help articles, with corrections and information about the Blender extension.
+- Improved speed of exporting map tiles, which takes about half the time.
+- Improved speed of opening the Models, Creatures, Items, Maps and Textures tabs.
+- Improved download size, with the Windows installer being a third of the size of the original.
+- Improved disk usage, by compressing installed files on Windows and removing unused files of previous versions.
+- Fixed "Import Last Export" in Blender not finding the export on macOS/Linux.
+- Fixed links between help articles not working.
+- Fixed export options covering "Clear All Equipment" on the Characters tab. These options are now in its settings.
+- Fixed items without a name having no icon, models or textures, and not being equippable. These are listed with "Show unknown items" enabled.
+- Fixed "Use 3D camera" on the Characters tab moving the character up, and not returning to the default view when disabled.
+- Fixed equipping an item set only adding the left shoulder.
+- Fixed equipment models being loaded twice, or left behind when quickly changing equipment.
+- Removed the community showcase from the home tab.
+
 ## 0.3.0 (23-12-2026)
 First release of WowExport-Blender, an independent fork of wow.export. It has its own name, install folder and settings, so it can be installed alongside wow.export.
 - Added an extension for Blender 5.0+, which imports OBJ, glTF/GLB and complete map tiles.

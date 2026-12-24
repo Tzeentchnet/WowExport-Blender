@@ -1,3 +1,8 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const ExternalLinks = require('../external-links');
 const InstallType = require('../install-type');
 const DBItemList = require('../db/caches/DBItemList');
@@ -120,9 +125,6 @@ module.exports = {
 			this.$core.showLoadingScreen(2);
 
 			await DBItemList.initialize((msg) => this.$core.progressLoadingScreen(msg));
-
-			if (this.$core.view.config.itemViewerShowAll)
-				await DBItemList.loadShowAllItems();
 
 			this.$core.hideLoadingScreen();
 
