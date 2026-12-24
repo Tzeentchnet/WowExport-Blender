@@ -1,4 +1,4 @@
-! terrain map empty blender
+! terrain map empty blender missing models import
 # KB008: Map Tile Empty (Blender)
 If you've tried to import a map tile into Blender and found there are no models (buildings, fences, etc) on it, there are a few things to check.
 
@@ -12,14 +12,24 @@ Before doing anything else, ensure that you exported the tile with the correct s
 - **Export M2**: This includes tile decoration such as fences, trees, bushes, etc.
 
 ## Step 2: Importing
-When importing into Blender, make sure you are using the wow.export Blender add-on.
+When importing into Blender, make sure you are using our extension or the original add-on, rather than the OBJ importer that comes with Blender. See [KB011](::KB011) for how to install it.
 
-On the import dialog, check the left-hand side and ensure that you have the correct import options checked.
+Import the `.obj` file of the tile, which starts with `adt_`. Keep it in the folder it was exported to, as the models are loaded from there.
+
+**Extension (Blender 5.0+)**
+In the import dialog, open `Maps and WMOs` and check that `WMOs`, `WMO Doodads` and `Doodads` are enabled.
+
+**Original add-on**
+In the import dialog, ensure that you have the correct import options checked.
 
 ![import options](res/KB008_import_options.webp)
 
+If models are still missing, Blender may not have been able to find them. Open `Window > Toggle System Console` in Blender (Windows only) to see which files were skipped.
+
 ## Step 3: ADT Duplication
 If all of the above has failed, you may be experiencing duplication protection.
+
+This mostly affects the original add-on. The extension only skips models that were already placed by the same import, so importing a tile again always works. It does mean that you should import neighbouring tiles together, by selecting several files at once. Otherwise, buildings on the border are placed once for each import.
 
 **Boring Explanation Starts Here (Skip Ahead)**
 
@@ -29,10 +39,10 @@ Every tile which the model touches includes that model as a model on itself. Sin
 
 Because of this, Stormwind City appears on hundreds of tiles. If we imported every model on the tiles you import, Elwynn Forest would result in 300+ copies of the city - and this would happen in-game too!
 
-To resolve this, each instance of a model has a unique ID. As you fly through the game, it skips loading any model that's already loaded, using that ID. We do the same thing in our Blender add-on. If a specific model ID has already been loaded, we skip it.
+To resolve this, each instance of a model has a unique ID. As you fly through the game, it skips loading any model that's already loaded, using that ID. We do the same thing in Blender. If a specific model ID has already been loaded, we skip it.
 
 This becomes a problem if you import a map tile, delete it, and then try to re-import it again.
 
 **Boring Explanation Over - Solution Here**
 
-In this scenario, you have two options. Create a new Blender scene and import it again, or enable the `Allow Duplicates (ADT)` option on the import dialog and re-import it.
+In this scenario, you have two options with the original add-on. Create a new Blender scene and import it again, or enable the `Allow Duplicates (ADT)` option on the import dialog and re-import it.

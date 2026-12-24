@@ -12,4 +12,6 @@ This is caused by an optimization called alpha pre-multiplication. To bypass thi
 
 ![channel packed](res/KB004_channel_packed.webp)
 
-Tip: When importing models using the wow.export Blender add-on, we automatically apply this to all textures.
+Tip: The Blender extension applies this to all textures automatically, see [KB012](::KB012). So does the original add-on.
+
+If you do not need transparency at all, you can also turn off `Texture Alpha` in the sidebar before exporting.

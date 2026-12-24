@@ -14,4 +14,6 @@ Note: A lot of models in World of Warcraft carry non-transparency data in the al
 
 ![channel packed](res/KB004_channel_packed.webp)
 
-Tip: Using the wow.export Blender add-on to import models, all of this is handled for you automatically.
+If you import glTF files, transparency is already part of the materials. Glowing surfaces are exported as transparent, as glTF has no equivalent.
+
+Tip: The Blender extension handles all of this for you automatically, see [KB012](::KB012). So does the original add-on.

@@ -4,15 +4,15 @@ Terrain in World of Warcraft is rendered using `alpha maps`. This article is goi
 
 WARNING: It's important to note that this is a complicated process not intended for inexperienced users. WowExport-Blender does offer simpler methods of exporting terrain, such as pre-baking, outlined in [KB007](::KB007).
 
-BLENDER USERS: The wow.export Blender add-on automatically sets up this shader for you if you import ADT terrain using it.
+BLENDER USERS: Our extension automatically sets up this shader for you if you import ADT terrain using it, see [KB012](::KB012). So does the original add-on.
 
 ### Exporting Alpha Maps
 
 To export terrain with alpha maps, change the `Terrain Texture Quality` to `Alpha Maps`.
 
-A terrain tile is made up of 256 chunks. By default, WowExport-Blender is going to export each chunk as *at least* 2 files - an alpha map image and a JSON metadata.
+A terrain tile is made up of 256 chunks. By default, WowExport-Blender is going to export each chunk as *at least* 2 files - a 64x64 alpha map image and a JSON metadata file.
 
-If you desire the alpha map channels to be compacted into a single image, disable the `Split Alpha Maps` option in settings.
+If you would rather have the alpha maps of all chunks in a single 1024x1024 image, with a single JSON metadata file, disable the `Split Alpha Maps` option in settings.
 
 ![split alpha maps](res/KB010_split_alpha_maps.webp)
 
@@ -24,35 +24,51 @@ For efficiency, WowExport-Blender combines these masks into fewer images by plac
 
 ![rgb](res/KB007_rgb.webp)
 
-NOTE: As of Midnight, terrain can now have more than 3 layers. We compact this into one or more images using the `Red`, `Green`, `Blue` and `Alpha` channels of each image.
+NOTE: As of Midnight, terrain can have more than 3 layers on top of the base layer. We compact this into one or more images using the `Red`, `Green`, `Blue` and `Alpha` channels of each image.
 
 ### Using Alpha Maps
 
-To render the terrain using alpha maps, you will need to load the exported alpha map textures, the specular (_s) and height (_h) textures, and the JSON metadata for each tile.
+To render the terrain using alpha maps, you will need to load the exported alpha map textures, the diffuse and height (_h) textures of each layer, and the JSON metadata.
 
 With this data, you can now begin constructing the terrain via a shader.
 
+The `layers` in the JSON metadata have these properties:
+
+- `index`: Number of the layer. Layer 0 is the base layer, which has no alpha map.
+- `chunkIndex`: Which of the 256 chunks this is for. Only included if alpha maps are not split.
+- `imageIndex` and `channelIndex`: Which alpha map image and channel to use, both starting from 0.
+- `file`: Path of the diffuse texture.
+- `heightFile`: Path of the height texture. The height is in its *alpha* channel.
+- `heightScale` and `heightOffset`: How to use the height. If these are missing, use 0 and 1.
+- `scale`: Size of the texture. It repeats `8 / scale` times along each side of a chunk.
+
 Inputs (per layer 0-7):
 
-diffuse_{i}     : Color texture
-height_{i}      : Height/displacement map
-alpha_{i}       : Blend weight (layers 1-7 only)
-height_scale_{i} : Height multiplier
-height_offset_{i}: Height bias
+```
+diffuse_{i}       : Color texture
+height_{i}        : Height texture (alpha channel)
+alpha_{i}         : Blend weight (layers 1-7 only)
+height_scale_{i}  : Height multiplier
+height_offset_{i} : Height bias
+```
 
-Alpha Map Structure:
+Alpha Map Structure (for chunk 0 of tile 30, 25):
 
+```
 Alpha Map 0: tex_30_25_0.png
 ├── Red   → alpha_1
 ├── Green → alpha_2
 ├── Blue  → alpha_3
 └── Alpha → alpha_4
 
-Alpha Map 1: tex_30_25_0_1.png (if >4 layers)
+Alpha Map 1: tex_30_25_0_1.png (if more than 5 layers)
 ├── Red   → alpha_5
 ├── Green → alpha_6
 ├── Blue  → alpha_7
 └── Alpha → (unused)
+```
+
+NOTE: Channels without a layer are black, except for alpha, which is then 255. Only use the alpha channel if there is a layer with a `channelIndex` of 3 for that image.
 
 1. Base Layer Weight Calculation:
 
@@ -105,4 +121,12 @@ final_color = (0,0,0)
 FOR each layer i:
 	weighted_color = diffuse_{i} * normalized_pct[i]
 	final_color += weighted_color
+```
+
+6. Vertex Colors (optional):
+
+The game darkens and tints terrain using the `vertexColors` in the JSON metadata. There is one for each of the 145 vertices of a chunk, in the same order as the vertices in the `.obj` file. Each is a signed 32-bit integer, made up of these bytes from highest to lowest: blue, green, red, alpha. A value of 127 means that the color does not change.
+
+```
+final_color = final_color * vertex_color * 2
 ```

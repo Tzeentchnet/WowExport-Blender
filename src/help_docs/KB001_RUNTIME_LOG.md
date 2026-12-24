@@ -13,12 +13,19 @@ There may be situations where you are unable to access this menu - loading loops
 `%LOCALAPPDATA%\WowExport-Blender\User Data\Default`
 
 **Linux**
-`~/.config/WowExport-Blender/User Data/Default`
+`~/.config/WowExport-Blender/Default`
 
 **macOS**
-`~/Library/Application Support/WowExport-Blender/User Data/Default`
+`~/Library/Application Support/WowExport-Blender/Default`
+
+The log is replaced each time WowExport-Blender starts. If it crashed, copy the file before you start it again.
+
+If the problem happened during an update, there is a separate log in the `logs` folder of the installation. See [KB015](::KB015) for where that is.
 
 ## Privacy
-The runtime log provides developers with diagnostic information from WowExport-Blender. This will include the path to your user directory, which references your computer username.
+The runtime log provides developers with diagnostic information from WowExport-Blender. Look through it before you post it publicly, as it can include:
 
-No other personal information, nor your networking information such as IP address, is included in the runtime log.
+- Paths on your computer, such as your user directory, which references your computer username.
+- The name and realm of characters you imported from Battle.net.
+
+Your networking information, such as your IP address, is not included.

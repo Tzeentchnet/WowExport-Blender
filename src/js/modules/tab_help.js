@@ -94,12 +94,20 @@ let filter_timeout = null;
 
 let pending_kb_id = null;
 
+// set while the tab is open, as activating it again has no effect.
+let active_instance = null;
+
 module.exports = {
 	register() {
 		this.registerContextMenuOption('Help', 'help.svg');
 	},
 
 	open_article(kb_id) {
+		if (active_instance) {
+			active_instance.selected_article = help_articles.find(a => a.kb_id === kb_id) ?? active_instance.selected_article;
+			return;
+		}
+
 		pending_kb_id = kb_id;
 		this.setActive();
 	},
@@ -170,5 +178,11 @@ module.exports = {
 			const kb002 = help_articles.find(a => a.kb_id === 'KB002');
 			this.selected_article = kb002 ?? null;
 		}
+
+		active_instance = this;
+	},
+
+	unmounted() {
+		active_instance = null;
 	}
 };
