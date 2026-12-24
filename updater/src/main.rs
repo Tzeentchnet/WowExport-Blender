@@ -175,7 +175,9 @@ fn update(log: &mut Log, install_dir: &Path) -> io::Result<()> {
 		return Ok(());
 	}
 
+	let previous_files = common::get_previous_files(install_dir);
 	let mut files = Vec::new();
+	let mut failed = false;
 	collect_files(&update_dir, &mut files)?;
 
 	for file in files {
@@ -184,6 +186,21 @@ fn update(log: &mut Log, install_dir: &Path) -> io::Result<()> {
 
 		if let Err(error) = install_file(&file, &target) {
 			log.write(format!("WARN: Failed to write update file due to system error: {error}"));
+			failed = true;
+		}
+	}
+
+	if let Some(current_files) = common::read_file_list(install_dir) {
+		// what remains of the previous version may still be needed if the update is not complete.
+		if !failed {
+			for file in common::remove_unused_files(install_dir, &previous_files, &current_files) {
+				log.write(format!("Removed unused file {}", file.display()));
+			}
+		}
+
+		if cfg!(windows) {
+			log.write("Compressing files...".into());
+			common::compress_files(install_dir, &current_files);
 		}
 	}
 

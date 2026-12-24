@@ -1,0 +1,199 @@
+/*!
+	wow.export (https://github.com/Kruithne/wow.export)
+	Authors: Kruithne <kruithne@gmail.com>, Tzeentchnet
+	License: MIT
+*/
+
+// Shared by the installer and updater, to keep the install directory as small as possible.
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+/// Lists the files of a build, relative to the install directory. Created by build.js
+const FILE_LIST: &str = "files.txt";
+
+/// Files of 0.3.0 which were removed since. It is the only release without a list of its files.
+const REMOVED_FILES: &str = include_str!("removed-files.txt");
+
+fn parse_list(list: &str) -> Vec<String> {
+	list.lines().filter(|line| !line.is_empty()).map(String::from).collect()
+}
+
+/// Get the files of the build in the install directory, or None if it does not have a list of them.
+pub fn read_file_list(install_dir: &Path) -> Option<Vec<String>> {
+	fs::read_to_string(install_dir.join(FILE_LIST)).ok().map(|list| parse_list(&list))
+}
+
+/// Get the files which may need to be removed after installing another build. Needs to be called
+/// before that, as it replaces the list.
+pub fn get_previous_files(install_dir: &Path) -> Vec<String> {
+	read_file_list(install_dir).unwrap_or_else(|| parse_list(REMOVED_FILES))
+}
+
+/// If a path can only refer to something in the directory it is relative to.
+pub fn is_relative(path: &Path) -> bool {
+	path.components().next().is_some() && path.components().all(|part| matches!(part, Component::Normal(_)))
+}
+
+/// Remove files of the previous build which are not part of the current one. The install directory can
+/// also contain settings and exports, so files that are not from a build are never removed.
+pub fn remove_unused_files(install_dir: &Path, previous: &[String], current: &[String]) -> Vec<PathBuf> {
+	let mut removed = Vec::new();
+
+	// would remove everything if the list is damaged.
+	if current.is_empty() {
+		return removed;
+	}
+
+	// some systems ignore case, where a renamed file could otherwise be removed.
+	let current: HashSet<String> = current.iter().map(|name| name.to_lowercase()).collect();
+
+	for name in previous {
+		let relative = Path::new(name);
+		if current.contains(&name.to_lowercase()) || !is_relative(relative) {
+			continue;
+		}
+
+		let file = install_dir.join(relative);
+		if fs::remove_file(&file).is_err() {
+			continue; // most likely does not exist.
+		}
+
+		// fails for the first directory that is not empty.
+		for dir in file.ancestors().skip(1).take_while(|dir| *dir != install_dir) {
+			if fs::remove_dir(dir).is_err() {
+				break;
+			}
+		}
+
+		removed.push(file);
+	}
+
+	removed
+}
+
+/// Compress files using a feature of Windows, which has no effect on programs that read them.
+/// Files that can't be compressed are left as they are, such as when the drive does not support it.
+#[cfg(windows)]
+pub fn compress_files(install_dir: &Path, files: &[String]) {
+	use std::ffi::c_void;
+	use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+	use std::ptr::{null, null_mut};
+
+	#[link(name = "kernel32")]
+	extern "system" {
+		fn DeviceIoControl(
+			handle: *mut c_void,
+			code: u32,
+			input: *const c_void,
+			input_size: u32,
+			output: *mut c_void,
+			output_size: u32,
+			returned: *mut u32,
+			overlapped: *mut c_void,
+		) -> i32;
+	}
+
+	const FSCTL_SET_EXTERNAL_BACKING: u32 = 0x9030C;
+	const FSCTL_GET_EXTERNAL_BACKING: u32 = 0x90310;
+	const FILE_SHARE_READ: u32 = 1;
+
+	// WOF_EXTERNAL_INFO { version, provider: file } and
+	// FILE_PROVIDER_EXTERNAL_INFO_V1 { version, algorithm: LZX, flags }
+	const BACKING: [u32; 5] = [1, 2, 1, 1, 0];
+	const BACKING_SIZE: u32 = size_of_val(&BACKING) as u32;
+
+	for name in files {
+		let path = install_dir.join(name);
+		let Ok(file) = fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path) else { continue };
+
+		let handle = file.as_raw_handle();
+		let mut current = [0u32; 5];
+		let mut returned = 0;
+
+		// SAFETY: the handle is valid until the file is dropped, and the sizes match the arrays.
+		unsafe {
+			let output = current.as_mut_ptr().cast();
+			let is_compressed =
+				DeviceIoControl(handle, FSCTL_GET_EXTERNAL_BACKING, null(), 0, output, BACKING_SIZE, &mut returned, null_mut()) != 0;
+
+			if !is_compressed {
+				let input = BACKING.as_ptr().cast();
+				DeviceIoControl(handle, FSCTL_SET_EXTERNAL_BACKING, input, BACKING_SIZE, null_mut(), 0, &mut returned, null_mut());
+			}
+		}
+	}
+}
+
+#[cfg(not(windows))]
+pub fn compress_files(_install_dir: &Path, _files: &[String]) {}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn list(names: &[&str]) -> Vec<String> {
+		names.iter().map(|name| name.to_string()).collect()
+	}
+
+	fn create_dir(test: &str, files: &[&str]) -> PathBuf {
+		let dir = std::env::temp_dir().join(format!("wowexport-{test}-{}", std::process::id()));
+		for name in files {
+			let file = dir.join(name);
+			fs::create_dir_all(file.parent().unwrap()).unwrap();
+			fs::write(file, "text ".repeat(20000)).unwrap();
+		}
+		dir
+	}
+
+	#[test]
+	fn removes_only_unused_files() {
+		let dir = create_dir("unused", &["app/a.js", "app/old/b.js", "app/Case.js", "app/old/mine.txt", "gone/c/d.js", "config.json"]);
+		let outside = dir.with_extension("outside");
+		fs::write(&outside, "").unwrap();
+
+		let outside_name = format!("../{}", outside.file_name().unwrap().to_str().unwrap());
+		let previous = list(&["app/a.js", "app/old/b.js", "app/Case.js", "gone/c/d.js", "missing.js", &outside_name, outside.to_str().unwrap(), ""]);
+		let removed = remove_unused_files(&dir, &previous, &list(&["app/a.js", "app/case.js"]));
+
+		assert_eq!(removed, [dir.join("app/old/b.js"), dir.join("gone/c/d.js")]);
+		assert!(!dir.join("gone").exists());
+		for name in ["app/a.js", "app/Case.js", "app/old/mine.txt", "config.json"] {
+			assert!(dir.join(name).exists(), "{name} was removed");
+		}
+		assert!(outside.exists());
+
+		fs::remove_file(outside).unwrap();
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn keeps_everything_without_a_list() {
+		let dir = create_dir("empty", &["a.js"]);
+		assert!(remove_unused_files(&dir, &list(&["a.js"]), &[]).is_empty());
+		assert!(dir.join("a.js").exists());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn uses_the_list_of_the_build() {
+		let dir = create_dir("list", &["src/a.js"]);
+		assert!(get_previous_files(&dir).contains(&"src/images/loading.gif".to_string()));
+
+		fs::write(dir.join(FILE_LIST), "src/a.js\r\nfiles.txt\n").unwrap();
+		assert_eq!(get_previous_files(&dir), ["src/a.js", "files.txt"]);
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn compressed_files_are_unchanged() {
+		let dir = create_dir("compress", &["a.txt"]);
+		let content = fs::read(dir.join("a.txt")).unwrap();
+		let files = list(&["a.txt", "missing.txt"]);
+		compress_files(&dir, &files);
+		compress_files(&dir, &files);
+		assert!(fs::read(dir.join("a.txt")).unwrap() == content);
+		fs::remove_dir_all(dir).unwrap();
+	}
+}

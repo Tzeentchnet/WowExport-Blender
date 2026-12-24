@@ -558,9 +558,15 @@ const deflateBuffer = util.promisify(zlib.deflate);
 		if (build.updateBundle) {
 			log.info('Building update package...');
 
+			// List all files (including the list itself), so that files which are removed from
+			// later versions can be deleted by the updater and installer.
+			const fileList = path.join(buildDir, 'files.txt');
+			await fs.writeFile(fileList, '');
+
 			const contents = {};
 			const bundleOut = path.join(buildDir, build.updateBundle.bundle);
 			const files = await collectFiles(buildDir);
+			await fs.writeFile(fileList, files.map(e => path.relative(buildDir, e).replace(/\\/g, '/') + '\n').join(''));
 
 			let entryCount = 0;
 			let totalSize = 0;

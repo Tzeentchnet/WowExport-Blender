@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::{env, process};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -120,7 +120,8 @@ fn extract_file(data: &mut File, ofs: u64, comp_size: u64, size: u64, target: &P
 	Ok(())
 }
 
-fn extract_data_pak(source_dir: &Path, install_path: &Path) -> Result<()> {
+/// Extract all files, returns their names.
+fn extract_data_pak(source_dir: &Path, install_path: &Path) -> Result<Vec<String>> {
 	let manifest_path = source_dir.join("data.pak.json");
 	let data_path = source_dir.join("data.pak");
 
@@ -144,7 +145,7 @@ fn extract_data_pak(source_dir: &Path, install_path: &Path) -> Result<()> {
 
 	for (index, (name, entry)) in files.iter().enumerate() {
 		let relative = Path::new(name);
-		if !relative.components().all(|part| matches!(part, Component::Normal(_))) {
+		if !common::is_relative(relative) {
 			return Err(format!("data.pak.json contains an invalid path: {name}").into());
 		}
 
@@ -175,7 +176,7 @@ fn extract_data_pak(source_dir: &Path, install_path: &Path) -> Result<()> {
 		set_permissions(&install_path.join("updater"), 0o755)?;
 	}
 
-	Ok(())
+	Ok(files.keys().cloned().collect())
 }
 
 fn install() -> Result<()> {
@@ -185,7 +186,18 @@ fn install() -> Result<()> {
 	let install_path = get_install_path()?;
 	println!("Install location: {}\n", install_path.display());
 
-	extract_data_pak(installer.parent().ok_or("Unable to find the installer")?, &install_path)?;
+	let previous_files = common::get_previous_files(&install_path);
+	let files = extract_data_pak(installer.parent().ok_or("Unable to find the installer")?, &install_path)?;
+
+	let removed = common::remove_unused_files(&install_path, &previous_files, &files);
+	if !removed.is_empty() {
+		println!("Removed {} files of the previous version", removed.len());
+	}
+
+	if cfg!(windows) {
+		println!("\nCompressing files to save disk space, this takes a few seconds...");
+		common::compress_files(&install_path, &files);
+	}
 
 	println!("\nCreating shortcuts...");
 	match create_shortcut(&install_path) {
