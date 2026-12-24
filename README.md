@@ -32,6 +32,23 @@ Models, creatures, decor, characters and maps can be exported straight to `.blen
 ### Faster map imports
 Nine map tiles around Stormwind (about 16,800 objects) import in under 40 seconds, compared with about 13 minutes using the original add-on. This was measured in Blender 5.2.2 on a Ryzen 7 9800X3D; your times will vary.
 
+### Faster app
+**Map tiles export about twice as fast**, and tabs with a lot of content open sooner:
+
+| | Before | After | |
+| --- | --- | --- | --- |
+| Export a map tile (787 files) | 19.0 s | **9.3 s** | **51% less time** |
+| Open the Creatures tab | 5.1 s | **2.9 s** | **43% less time** |
+| Open the Items tab | 4.9 s | **3.6 s** | **26% less time** |
+| Open the Models tab | 2.3 s | **1.4 s** | **40% less time** |
+| Open the Maps tab | 1.2 s | **0.1 s** | **90% less time** |
+
+- File names are looked up without reserving memory for the whole list each time, which kept the app busy cleaning up. This is most of the difference when exporting.
+- Rows of game data tables are found with an index, instead of searching the table for each of them.
+- Textures are decoded and saved as PNG with less work, and OBJ files are written in large pieces instead of line by line.
+
+The exported files are identical to those of version 0.3.0, which the times are compared with. These are the middle of three runs on a Ryzen 7 9800X3D, using a local installation of the game. The tile is in Azeroth and was exported as OBJ without buildings.
+
 ### Character and NPC fixes
 - Weapons, helmets and shoulders are placed correctly in glTF and posed OBJ character exports, and keep the right size during glTF animations ([#437](https://github.com/Kruithne/wow.export/issues/437)).
 - Nightborne and other allied races use their own animations in glTF exports instead of those of the race they are based on.
@@ -55,13 +72,19 @@ Nine map tiles around Stormwind (about 16,800 objects) import in under 40 second
 - Large buildings export without decoding the same textures repeatedly ([#591](https://github.com/Kruithne/wow.export/pull/591) by Wobblucy).
 
 ### Streamlined builds
-**The Windows installer is a third of the size of the original**, with the same export features:
+**The Windows installer is a third of the size of the original, and the installed app takes up a quarter of the space**, with the same export features:
 
 | Windows | wow.export 0.2.21 | WowExport-Blender | |
 | --- | --- | --- | --- |
 | Installer download | 361 MB | **121 MB** | **66% smaller** |
 | Portable download | 320 MB | **157 MB** | **51% smaller** |
-| Installed | 591 MB | **346 MB** | **41% smaller** |
+| Installed (space on disk) | 591 MB | **148 MB** | **75% smaller** |
+
+| Linux | wow.export 0.2.21 | WowExport-Blender | |
+| --- | --- | --- | --- |
+| Installer download | 358 MB | **111 MB** | **69% smaller** |
+| Portable download | 319 MB | **143 MB** | **55% smaller** |
+| Installed (space on disk) | 679 MB | **337 MB** | **50% smaller** |
 
 What was removed:
 - The community showcase on the home tab, with its videos (77 MB). The list of what's new now uses the whole tab.
@@ -72,6 +95,8 @@ What was removed:
 What was changed:
 - The updater and installer were rewritten in Rust. Each is now about 0.5 MB instead of 110 MB.
 - The installer uses stronger compression (zstd), and checks that its files are not damaged.
+- On Windows, installed files are compressed using a feature of Windows, going from 346 MB to 148 MB on disk. This adds a few seconds to installing, and about 0.15 seconds to the first start of the app after restarting the computer. The portable version is only compressed once it updates itself.
+- Installing or updating removes files of the previous version that are no longer used, which is about 136 MB when coming from 0.3.0. Your settings and exports are not touched.
 - Loading animations are now AVIF instead of GIF, going from 19 MB to 0.6 MB.
 - Images in the help articles are now WebP instead of PNG, going from 14 MB to 1.5 MB.
 
