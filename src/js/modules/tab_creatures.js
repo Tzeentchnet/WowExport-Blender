@@ -701,7 +701,7 @@ const preview_creature = async (core, creature) => {
 
 			if (model_type === modelViewerUtils.MODEL_TYPE_M2) {
 				const skin_list = [];
-				for (const { id, label, display } of modelViewerUtils.get_skins(file_data_id, get_creature_displays(file_data_id))) {
+				for (const { id, label, display } of modelViewerUtils.get_skins(file_data_id, get_creature_displays(file_data_id), creature.displayID)) {
 					skin_list.push({ id, label });
 					active_skins.set(id, display);
 				}
@@ -1011,7 +1011,7 @@ const export_files = async (core, entries) => {
 			const is_active = file_data_id === active_file_data_id;
 
 			const skins = model_type === modelViewerUtils.MODEL_TYPE_M2
-				? modelViewerUtils.get_batch_skins(core, format, file_data_id, get_creature_displays(file_data_id))
+				? modelViewerUtils.get_batch_skins(core, format, file_data_id, get_creature_displays(file_data_id), creature.displayID)
 				: null;
 
 			// other creatures with the same model start with their own skin, not that of the preview.

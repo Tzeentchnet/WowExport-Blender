@@ -228,14 +228,25 @@ const create_renderer = (data, model_type, gl_context, show_textures, file_name 
 };
 
 /**
- * Get the skins of a model, as they are listed in the sidebar.
+ * Get the skins of a model, as they are listed in the sidebar. Displays with the same
+ * main texture are listed once, as the one with the most textures. The others are often
+ * the same without its glow or other effects.
  * @param {number} file_data_id - File data ID of the model
  * @param {Array} displays - Creature or item displays which use the model
+ * @param {number} [preferred_id] - ID of a display to list instead of others with its main texture
  * @returns {Array<{ id: string, label: string, display: object }>}
  */
-const get_skins = (file_data_id, displays) => {
+const get_skins = (file_data_id, displays, preferred_id) => {
 	const model_name = path.basename(listfile.getByID(file_data_id) ?? '', 'm2');
 	const skins = new Map();
+
+	const get_texture_count = display => display.textures.filter(id => id > 0).length;
+	const is_preferred = (display, current) => {
+		if (display.ID === preferred_id || current.ID === preferred_id)
+			return display.ID === preferred_id;
+
+		return get_texture_count(display) > get_texture_count(current);
+	};
 
 	for (const display of displays) {
 		if (display.textures.length === 0)
@@ -259,7 +270,8 @@ const get_skins = (file_data_id, displays) => {
 		if (display.extraGeosets?.length > 0)
 			skin_name += display.extraGeosets.join(',');
 
-		if (!skins.has(skin_name))
+		const current = skins.get(skin_name)?.display;
+		if (!current || is_preferred(display, current))
 			skins.set(skin_name, { id: skin_name, label: clean_skin_name + ' (' + display.ID + ')', display });
 	}
 
@@ -294,14 +306,15 @@ const apply_skin_geosets = (geosets, display) => {
  * @param {string} format - Export format
  * @param {number} file_data_id - File data ID of the model
  * @param {Array} displays - Creature or item displays which use the model
+ * @param {number} [preferred_id] - See get_skins()
  * @returns {Array|null} null if there is nothing to choose between
  */
-const get_batch_skins = (core, format, file_data_id, displays) => {
+const get_batch_skins = (core, format, file_data_id, displays, preferred_id) => {
 	const { modelsExportBatchBlends, modelsExportTextures } = core.view.config;
 	if (format !== 'BLEND' || !modelsExportBatchBlends || !modelsExportTextures)
 		return null;
 
-	const skins = get_skins(file_data_id, displays);
+	const skins = get_skins(file_data_id, displays, preferred_id);
 	return skins.length > 1 ? skins : null;
 };
 
