@@ -1,3 +1,24 @@
+## 0.3.0 (23-12-2026)
+First release of WowExport-Blender, an independent fork of wow.export. It has its own name, install folder and settings, so it can be installed alongside wow.export.
+- Added an extension for Blender 5.0+, which imports OBJ, glTF/GLB and complete map tiles.
+- Added terrain foliage, liquids of maps and WMOs, texture animations and Actions to Blender imports.
+- Added exporting straight to .blend files (requires Blender 5.0 or newer).
+- Added transparency and double-sided materials to glTF exports.
+- Added options to export attachment points (glTF) and the collision of WMOs.
+- Added "Split Geosets" to export each geoset to its own OBJ file.
+- Added filtering and resizing to lists of geosets, WMO groups and equipment.
+- Added equipment models to NPC exports.
+- Improved speed of map imports in Blender.
+- Improved speed of exporting large WMOs (thanks Wobblucy).
+- Fixed placement and size of equipment in character exports.
+- Fixed animations of allied races in glTF exports.
+- Fixed glTF animations when exporting without bone prefixes.
+- Fixed missing cloak textures and incorrect geosets of customization choices.
+- Fixed NPCs sharing skins when exported together.
+- Fixed missing textures and doodads after cancelling an export.
+- Fixed black textures in the original Blender add-on on newer Blender versions (thanks Wobblucy).
+- Updates are now downloaded from the releases of this fork.
+
 ## 0.2.21 (06-11-2026)
 - Fixed issue with CDN fallback for local builds for wowf and wow_anniversary.
 

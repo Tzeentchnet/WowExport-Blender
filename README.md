@@ -7,7 +7,7 @@ WowExport-Blender is an independent fork of **[Kruithne/wow.export](https://gith
 For everything else, including official downloads, the full feature list and the roadmap, go to the [original project](https://github.com/Kruithne/wow.export).
 
 > [!NOTE]
-> This fork is developed separately and is not affiliated with or supported by the original project. There are no prebuilt downloads of it yet.
+> This fork is developed separately and is not affiliated with or supported by the original project.
 >
 > It has its own name, install folder and settings, so it can be installed alongside the official version.
 
@@ -52,26 +52,40 @@ Nine map tiles around Stormwind (about 16,800 objects) import in under 40 second
 - Textures no longer turn black in the original add-on on newer Blender versions ([#594](https://github.com/Kruithne/wow.export/pull/594) by Wobblucy).
 - Large buildings export without decoding the same textures repeatedly ([#591](https://github.com/Kruithne/wow.export/pull/591) by Wobblucy).
 
-## Trying it out
+## Installing
 
-Build it from source:
+Download the [latest release](https://github.com/Tzeentchnet/WowExport-Blender/releases/latest) for your system:
+
+| System | File |
+| --- | --- |
+| Windows | `WowExport-Blender-win-x64` |
+| Linux | `WowExport-Blender-linux-x64` |
+| macOS (Apple Silicon) | `WowExport-Blender-osx-arm64` |
+| macOS (Intel) | `WowExport-Blender-osx-x64` |
+
+Extract the whole archive and run the installer inside it. The files starting with `portable` can be used without installing. The app is not signed with a paid certificate, so your system may warn you about it.
+
+Then choose **Install Blender Add-on** from the top-right menu of the app.
+
+### Building from source
 
 ```
 git clone https://github.com/Tzeentchnet/WowExport-Blender.git
 cd WowExport-Blender
 ```
 
-Then follow the build steps in [CONTRIBUTING.md](CONTRIBUTING.md#building-developers-only), starting from `bun install`. In the finished app, choose **Install Blender Add-on** from the top-right menu.
+Then follow the build steps in [CONTRIBUTING.md](CONTRIBUTING.md#building-developers-only), starting from `bun install`.
 
+### Foliage
 For plants to show up in Blender, export map tiles with this version and **Export Foliage** turned on. They are not supported yet on terrain with more than four texture layers, which is new in Midnight.
 
 ### Updates
-On startup, the app updates itself if there is a newer [release](https://github.com/Tzeentchnet/WowExport-Blender/releases) of this fork. Start it with `--disable-auto-update` to turn this off. Until the first release, update by pulling the latest changes and building it again.
+On startup, the app updates itself if there is a newer [release](https://github.com/Tzeentchnet/WowExport-Blender/releases) of this fork. Start it with `--disable-auto-update` to turn this off.
 
 The Blender extension and add-on are part of the app. If they are newer than what is installed in Blender, the app offers to update them.
 
 ### Tested on
-So far this has been tested on Windows with Blender 5.2 and 5.3.
+So far this has been tested on Windows with Blender 5.2 and 5.3. The Linux and macOS versions have not been tested yet.
 
 ## Credits
 
