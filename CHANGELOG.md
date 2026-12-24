@@ -3,6 +3,7 @@
 - Improved the camera of model previews, which now frames the visible model. Many characters and creatures were far too small, or out of view.
 - Fixed empty slots in the texture list of characters on the Creatures tab. It now shows their skin, hair, eyes and jewelry.
 - Fixed bright blue shapes on items with glows and other effects, and incorrect textures on some items. This also affected exports of characters and NPCs.
+- Fixed white shapes in exports of items, for glows and other effects which the selected skin does not have.
 
 ## 0.3.1 (23-12-2026)
 - Added help articles about Blender, characters and creatures, installing and updating, missing files, and items of World of Warcraft: Forever.

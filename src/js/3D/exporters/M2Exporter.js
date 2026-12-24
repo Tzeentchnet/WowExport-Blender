@@ -40,6 +40,9 @@ const get_equipment_name = ({ slot_id, item_id, display_id }) => {
 // Same as in M2RendererGL.
 const M2_ALPHA_CUTOFF = 128 / 255;
 
+// opaque, alpha key and alpha, the modes after these are for effects
+const LAST_SOLID_BLEND_MODE = 2;
+
 /**
  * Get the glTF material properties for a texture unit.
  * @param {M2Loader} m2
@@ -59,7 +62,7 @@ const get_gltf_surface = (m2, texUnit) => {
  */
 const get_variant_texture = (textureType, textures) => {
 	const index = get_display_texture_index(textureType);
-	return index !== -1 ? textures[index] : 0;
+	return index !== -1 ? textures?.[index] : 0;
 };
 
 /**
@@ -173,7 +176,7 @@ class M2Exporter {
 
 	/**
 	 * Set the skins to include in a glTF export, which the Blender extension can switch between.
-	 * This replaces the geoset mask and variant textures.
+	 * This is used in place of the geoset mask and variant textures.
 	 * @param {Array<{ name: string, textures: number[], geosets: Array<{ checked: boolean }> }>} skins
 	 * @param {number} selected - Index of the skin to show at first.
 	 */
@@ -181,7 +184,47 @@ class M2Exporter {
 		this.skins = skins;
 		this.selectedSkin = selected;
 		this.variantTextures = skins[selected].textures;
-		this.geosetMask = skins[selected].geosets.map((_, i) => ({ checked: skins.some(skin => skin.geosets[i].checked) }));
+	}
+
+	/**
+	 * Check if a mesh is an effect which a skin has no texture for. These are not
+	 * meant to be visible, see isUnusedEffect() of M2RendererGL.
+	 * @private
+	 * @param {Skin} skin
+	 * @param {number} index - Index of the mesh.
+	 * @param {number[]} textures - Textures of the skin.
+	 * @returns {boolean}
+	 */
+	_isUnusedEffect(skin, index, textures) {
+		// without any textures, it is not known which skin the model has.
+		if (!textures?.some(id => id > 0))
+			return false;
+
+		const texUnit = skin.textureUnits.find(tex => tex.skinSectionIndex === index);
+		if (!(this.m2.materials[texUnit?.materialIndex]?.blendingMode > LAST_SOLID_BLEND_MODE))
+			return false;
+
+		return this.m2.textureCombos.slice(texUnit.textureComboIndex, texUnit.textureComboIndex + texUnit.textureCount).some(textureIndex => {
+			const type = this.m2.textureTypes[textureIndex];
+			return get_display_texture_index(type) !== -1 && !this.dataTextures.has(type) && !(get_variant_texture(type, textures) > 0);
+		});
+	}
+
+	/**
+	 * Check if a mesh is part of the export, which depends on its geoset and textures.
+	 * @private
+	 * @param {Skin} skin
+	 * @param {number} index - Index of the mesh.
+	 * @returns {boolean}
+	 */
+	_isMeshEnabled(skin, index) {
+		if (this.skins)
+			return this.skins.some(({ textures, geosets }) => geosets[index].checked && !this._isUnusedEffect(skin, index, textures));
+
+		if (this.geosetMask && !this.geosetMask[index]?.checked)
+			return false;
+
+		return !this._isUnusedEffect(skin, index, this.variantTextures);
 	}
 
 	/**
@@ -489,7 +532,7 @@ class M2Exporter {
 
 		for (let mI = 0, mC = skin.subMeshes.length; mI < mC; mI++) {
 			// Skip geosets that are not enabled.
-			if (this.geosetMask && !this.geosetMask[mI]?.checked)
+			if (!this._isMeshEnabled(skin, mI))
 				continue;
 
 			const mesh = skin.subMeshes[mI];
@@ -519,7 +562,7 @@ class M2Exporter {
 
 			// The images each skin uses for this geoset, or null if it does not have it.
 			const skinImages = this.skins?.map(({ textures, geosets }) => {
-				if (!geosets[mI].checked)
+				if (!geosets[mI].checked || this._isUnusedEffect(skin, mI, textures))
 					return null;
 
 				return texUnit ? this._getImages(this.m2, texUnit, textureMap, textureIndex => {
@@ -1026,8 +1069,7 @@ class M2Exporter {
 			// in the actual geometry file.
 			const subMeshes = Array(skin.subMeshes.length);
 			for (let i = 0, n = subMeshes.length; i < n; i++) {
-				const subMeshEnabled = !this.geosetMask || this.geosetMask[i].checked;
-				subMeshes[i] = Object.assign({ enabled: subMeshEnabled }, skin.subMeshes[i]);
+				subMeshes[i] = Object.assign({ enabled: this._isMeshEnabled(skin, i) }, skin.subMeshes[i]);
 			}
 
 			// Clone M2 textures array and expand the entries to include internal
@@ -1078,7 +1120,7 @@ class M2Exporter {
 		// Faces
 		for (let mI = 0, mC = skin.subMeshes.length; mI < mC; mI++) {
 			// Skip geosets that are not enabled.
-			if (this.geosetMask && !this.geosetMask[mI].checked)
+			if (!this._isMeshEnabled(skin, mI))
 				continue;
 
 			const mesh = skin.subMeshes[mI];
@@ -1179,7 +1221,7 @@ class M2Exporter {
 		// faces
 		for (let mI = 0, mC = skin.subMeshes.length; mI < mC; mI++) {
 			// skip geosets that are not enabled
-			if (this.geosetMask && !this.geosetMask[mI].checked)
+			if (!this._isMeshEnabled(skin, mI))
 				continue;
 
 			const mesh = skin.subMeshes[mI];
