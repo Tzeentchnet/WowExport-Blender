@@ -30,6 +30,9 @@ const CAMERA_FIT_DISTANCE_MULTIPLIER = 2;
 const CAMERA_FIT_ELEVATION_FACTOR = 0.3;
 const CAMERA_FIT_CENTER_OFFSET_Y = -0.5;
 
+// 90 degrees clockwise, faces characters towards the camera
+const CHARACTER_DEFAULT_ROTATION = -Math.PI / 2;
+
 const ORTHO_MIN_SIZE = 0.001;
 
 // simple perspective camera implementation
@@ -205,15 +208,17 @@ function fit_camera_to_bounding_box(bounding_box, camera, controls) {
  * Fit camera for character view - fixed position tuned for humanoid models
  * @param {PerspectiveCamera} camera
  * @param {CameraControlsGL|CharacterCameraControlsGL} controls
+ * @param {boolean} orbit - target the character's vertical axis, so that orbiting keeps it centered
  */
-function fit_camera_for_character(bounding_box, camera, controls) {
+function fit_camera_for_character(camera, controls, orbit) {
 	camera.position[0] = 0;
 	camera.position[1] = 1.609;
 	camera.position[2] = 2.347;
 
+	// both targets are on the same line of sight, so the view is identical
 	const target_x = 0;
-	const target_y = 1.247;
-	const target_z = 0.537;
+	const target_y = orbit ? 1.1396 : 1.247;
+	const target_z = orbit ? 0 : 0.537;
 
 	camera.lookAt(target_x, target_y, target_z);
 
@@ -439,17 +444,23 @@ module.exports = {
 						active_renderer.setTransform([0, 0, 0], [0, rotation_y, 0], [1, 1, 1]);
 				};
 
-				// initial 90 degree clockwise rotation
-				this.controls.model_rotation_y = -Math.PI / 2;
+				this.controls.model_rotation_y = CHARACTER_DEFAULT_ROTATION;
 				this.controls.on_model_rotate(this.controls.model_rotation_y);
 
 				this.use_character_controls = true;
 			} else {
 				this.controls = new CameraControlsGL(this.camera, this.canvas);
 				this.use_character_controls = false;
+
+				if (this.context.useCharacterControls)
+					this.model_rotation_y = CHARACTER_DEFAULT_ROTATION;
 			}
 
 			this.context.controls = this.controls;
+
+			// new controls target the origin (the feet of a character), so restore the default view
+			if (this.context.useCharacterControls)
+				this.fit_camera();
 		},
 
 		update_shadow_visibility: function() {
@@ -472,10 +483,16 @@ module.exports = {
 			if (!bounding_box)
 				return;
 
-			if (this.context.useCharacterControls)
-				fit_camera_for_character(bounding_box, this.camera, this.controls);
-			else
+			if (this.context.useCharacterControls) {
+				const orbit = !this.use_character_controls;
+				fit_camera_for_character(this.camera, this.controls, orbit);
+
+				// 3D camera controls do not rotate the model, so face it towards the camera here
+				if (orbit && active_renderer.setTransform)
+					active_renderer.setTransform([0, 0, 0], [0, this.model_rotation_y, 0], [1, 1, 1]);
+			} else {
 				fit_camera_to_bounding_box(bounding_box, this.camera, this.controls);
+			}
 		}
 	},
 
