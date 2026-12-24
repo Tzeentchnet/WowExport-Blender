@@ -7,7 +7,7 @@ WowExport-Blender is an independent fork of **[Kruithne/wow.export](https://gith
 For everything else, including official downloads, the full feature list and the roadmap, go to the [original project](https://github.com/Kruithne/wow.export).
 
 > [!NOTE]
-> This fork is developed separately and is not affiliated with or supported by the original project.
+> The original project was not interested in accepting pull requests for these improvements, which is why they are in an independent fork. It is developed separately and is not affiliated with or supported by the original project.
 >
 > It has its own name, install folder and settings, so it can be installed alongside the official version.
 
