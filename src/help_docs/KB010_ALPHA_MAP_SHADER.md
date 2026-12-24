@@ -2,7 +2,7 @@
 # KB010: Rendering Alpha Maps
 Terrain in World of Warcraft is rendered using `alpha maps`. This article is going to walk through how to set these up for rendering.
 
-WARNING: It's important to note that this is a complicated process not intended for inexperienced users. wow.export does offer simpler methods of exporting terrain, such as pre-baking, outlined in [KB007](::KB007).
+WARNING: It's important to note that this is a complicated process not intended for inexperienced users. WowExport-Blender does offer simpler methods of exporting terrain, such as pre-baking, outlined in [KB007](::KB007).
 
 BLENDER USERS: The wow.export Blender add-on automatically sets up this shader for you if you import ADT terrain using it.
 
@@ -10,7 +10,7 @@ BLENDER USERS: The wow.export Blender add-on automatically sets up this shader f
 
 To export terrain with alpha maps, change the `Terrain Texture Quality` to `Alpha Maps`.
 
-A terrain tile is made up of 256 chunks. By default, wow.export is going to export each chunk as *at least* 2 files - an alpha map image and a JSON metadata.
+A terrain tile is made up of 256 chunks. By default, WowExport-Blender is going to export each chunk as *at least* 2 files - an alpha map image and a JSON metadata.
 
 If you desire the alpha map channels to be compacted into a single image, disable the `Split Alpha Maps` option in settings.
 
@@ -20,7 +20,7 @@ Note: This may result in more than one image due to variable layer counts. See b
 
 An alpha map is a 64x64 mask which dictates how a specific layer (texture) is painted onto the terrain. These are stacked together and computed with height data to produce the final terrain.
 
-For efficiency, wow.export combines these masks into fewer images by placing one layer in each channel of the output image.
+For efficiency, WowExport-Blender combines these masks into fewer images by placing one layer in each channel of the output image.
 
 ![rgb](res/KB007_rgb.png)
 

@@ -117,7 +117,7 @@ for (const build_tag of PUBLISH_BUILDS) {
 		await fs.rename(update_manifest_path, path.join(pub_dir, 'update.json'));
 
 		// create portable archive (raw program files)
-		const portable_archive_name = util.format('portable-wow-export-%s-%s%s', build_tag, manifest.version, archive_ext);
+		const portable_archive_name = util.format('portable-WowExport-Blender-%s-%s%s', build_tag, manifest.version, archive_ext);
 		const portable_archive_path = path.join(pub_dir, portable_archive_name);
 
 		console.log('  Creating portable archive...');
@@ -140,7 +140,7 @@ for (const build_tag of PUBLISH_BUILDS) {
 		console.log('  Copied installer: %s', installer_name);
 
 		// create installer archive
-		const installer_archive_name = util.format('wow-export-%s-%s%s', build_tag, manifest.version, archive_ext);
+		const installer_archive_name = util.format('WowExport-Blender-%s-%s%s', build_tag, manifest.version, archive_ext);
 		const installer_archive_path = path.join(pub_dir, installer_archive_name);
 
 		console.log('  Creating installer archive...');

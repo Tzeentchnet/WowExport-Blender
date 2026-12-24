@@ -29,16 +29,19 @@ async function wait_for_exit() {
 
 const PLATFORM = process.platform;
 
+// used for the install directory, executable and shortcuts, must match build.json
+const APP_NAME = 'WowExport-Blender';
+
 function get_install_path() {
 	switch (PLATFORM) {
 		case 'win32':
-			return path.join(process.env.LOCALAPPDATA, 'wow.export');
+			return path.join(process.env.LOCALAPPDATA, APP_NAME);
 
 		case 'darwin':
-			return path.join(os.homedir(), 'Library', 'Application Support', 'wow.export');
+			return path.join(os.homedir(), 'Library', 'Application Support', APP_NAME);
 
 		case 'linux':
-			return path.join(os.homedir(), '.local', 'share', 'wow.export');
+			return path.join(os.homedir(), '.local', 'share', APP_NAME);
 
 		default:
 			throw new Error('Unsupported platform: ' + PLATFORM);
@@ -48,13 +51,13 @@ function get_install_path() {
 function get_executable_name() {
 	switch (PLATFORM) {
 		case 'win32':
-			return 'wow.export.exe';
+			return APP_NAME + '.exe';
 
 		case 'darwin':
-			return 'wow.export.app/Contents/MacOS/wow.export';
+			return `${APP_NAME}.app/Contents/MacOS/${APP_NAME}`;
 
 		case 'linux':
-			return 'wow.export';
+			return APP_NAME;
 	}
 }
 
@@ -64,7 +67,7 @@ function get_icon_path(install_path) {
 			return path.join(install_path, 'res', 'icon.png');
 
 		case 'darwin':
-			return path.join(install_path, 'wow.export.app', 'Contents', 'Resources', 'app.icns');
+			return path.join(install_path, APP_NAME + '.app', 'Contents', 'Resources', 'app.icns');
 
 		case 'linux':
 			return path.join(install_path, 'res', 'icon.png');
@@ -91,7 +94,7 @@ async function create_desktop_shortcut(install_path) {
 
 async function create_windows_shortcut(exec_path) {
 	const desktop = path.join(os.homedir(), 'Desktop');
-	const shortcut_path = path.join(desktop, 'wow.export.lnk');
+	const shortcut_path = path.join(desktop, APP_NAME + '.lnk');
 	const working_dir = path.dirname(exec_path);
 
 	const ps_script = `
@@ -113,8 +116,8 @@ async function create_windows_shortcut(exec_path) {
 }
 
 async function create_macos_shortcut(install_path) {
-	const app_path = path.join(install_path, 'wow.export.app');
-	const applications_link = '/Applications/wow.export.app';
+	const app_path = path.join(install_path, APP_NAME + '.app');
+	const applications_link = `/Applications/${APP_NAME}.app`;
 
 	try {
 		await fsp.unlink(applications_link);
@@ -134,9 +137,9 @@ async function create_linux_shortcut(exec_path, icon_path) {
 	const applications_dir = path.join(os.homedir(), '.local', 'share', 'applications');
 	await fsp.mkdir(applications_dir, { recursive: true });
 
-	const desktop_file = path.join(applications_dir, 'wow-export.desktop');
+	const desktop_file = path.join(applications_dir, APP_NAME + '.desktop');
 	const content = `[Desktop Entry]
-Name=wow.export
+Name=${APP_NAME}
 Comment=Export Toolkit for World of Warcraft
 Exec="${exec_path}"
 Icon=${icon_path}
@@ -222,12 +225,7 @@ async function extract_data_pak(install_path) {
 		validate_data_pak();
 
 		console.log('');
-		console.log('                                                  _   ');
-		console.log(' __      _______      _______  ___ __   ___  _ __| |_ ');
-		console.log(' \\ \\ /\\ / / _ \\ \\ /\\ / / _ \\ \\/ / \'_ \\ / _ \\| \'__| __|');
-		console.log('  \\ V  V / (_) \\ V  V /  __/>  <| |_) | (_) | |  | |_ ');
-		console.log('   \\_/\\_/ \\___/ \\_/\\_(_)___/_/\\_\\ .__/ \\___/|_|   \\__|');
-		console.log('                                |_|                   ');
+		console.log(APP_NAME);
 		console.log('');
 
 		const install_path = get_install_path();
@@ -247,7 +245,7 @@ async function extract_data_pak(install_path) {
 		console.log('  Installation complete!');
 		console.log('===========================================');
 		console.log('');
-		console.log('You can now launch wow.export from your desktop.');
+		console.log('You can now launch %s from your desktop.', APP_NAME);
 		console.log('');
 
 		await wait_for_exit();

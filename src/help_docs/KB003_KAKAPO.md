@@ -1,12 +1,12 @@
 ! kakapo kākāpō exploded crash error
 # KB003: Oh no! The kākāpō has exploded!
-In the event of most errors, wow.export will show a simple error message at the top of the screen and try to gracefully continue.
+In the event of most errors, WowExport-Blender will show a simple error message at the top of the screen and try to gracefully continue.
 
 In the event that it cannot continue, you may be faced with the following screen, informing you the kākāpō has exploded.
 
 ![oh no](res/KB003_kakapo.png)
 
-In this scenario, you'll need to restart wow.export and try again - however this should never happen, so if it does, you should report it to us immediately so we can work on a fix.
+In this scenario, you'll need to restart WowExport-Blender and try again - however this should never happen, so if it does, you should report it to us immediately so we can work on a fix.
 
 The best place to report these issues is our [GitHub issue tracker](::ISSUE_TRACKER).
 

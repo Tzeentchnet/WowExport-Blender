@@ -1,6 +1,6 @@
 {
-	"name": "wow.export",
-	"description": "Export Toolkit for World of Warcraft",
+	"name": "wowexport-blender",
+	"description": "Export Toolkit for World of Warcraft, focused on Blender",
 	"license": "MIT",
 	"version": "0.2.21",
 	"contributors": [

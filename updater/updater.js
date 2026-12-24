@@ -117,10 +117,10 @@ async function is_file_locked(file) {
 		let command = [];
 		switch (process.platform) {
 			case 'win32':
-				command = ['taskkill', '/f', '/im', 'wow.export.exe'];
+				command = ['taskkill', '/f', '/im', 'WowExport-Blender.exe'];
 				break;
 			default: // linux, darwin
-				command = ['pkill', '-f', 'wow.export'];
+				command = ['pkill', '-f', 'WowExport-Blender'];
 				break;
 		}
 	
@@ -168,7 +168,7 @@ async function is_file_locked(file) {
 			log('WARN: Update directory does not exist. No update to apply.');
 		}
 		
-		const binary = process.platform === 'win32' ? 'wow.export.exe' : 'wow.export';
+		const binary = process.platform === 'win32' ? 'WowExport-Blender.exe' : 'WowExport-Blender';
 		log('Re-launching main process %s (%s)', binary, process.platform);
 		if (binary) {
 			const child = Bun.spawn([path.join(install_dir, binary)], {
@@ -176,7 +176,7 @@ async function is_file_locked(file) {
 				stdio: ['ignore', 'ignore', 'ignore']
 			});
 			child.unref();
-			log('wow.export has been updated, have fun!');
+			log('WowExport-Blender has been updated, have fun!');
 			await Bun.sleep(5000);
 		}
 

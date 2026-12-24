@@ -51,7 +51,7 @@ module.exports = {
 			</div>
 			<div>
 				<h1>Find Unknown Files (Requires Restart)</h1>
-				<p>If enabled, wow.export will use various methods to locate unknown files.</p>
+				<p>If enabled, WowExport-Blender will use various methods to locate unknown files.</p>
 				<label class="ui-checkbox">
 					<input type="checkbox" v-model="$core.view.configEdit.enableUnknownFiles"/>
 					<span>Enable</span>
@@ -59,7 +59,7 @@ module.exports = {
 			</div>
 			<div>
 				<h1>Load Model Skins (Requires Restart)</h1>
-				<p>If enabled, wow.export will parse creature and item skins from data tables for M2 models.</p>
+				<p>If enabled, WowExport-Blender will parse creature and item skins from data tables for M2 models.</p>
 				<p>Disabling this will reduce memory usage and improve loading, but will disable M2 skin functionality.</p>
 				<label class="ui-checkbox">
 					<input type="checkbox" v-model="$core.view.configEdit.enableM2Skins"/>
@@ -68,7 +68,7 @@ module.exports = {
 			</div>
 			<div>
 				<h1>Include Bone Prefixes</h1>
-				<p>If enabled, wow.export will Include _p Bone prefixes in model skeleton/armature.</p>
+				<p>If enabled, WowExport-Blender will Include _p Bone prefixes in model skeleton/armature.</p>
 				<p>Disabling this will break backwards compatibility with previous glTF model and animation exports.</p>
 				<label class="ui-checkbox" title="">
 					<input type="checkbox" v-model="$core.view.configEdit.modelsExportWithBonePrefix"/>
@@ -267,7 +267,7 @@ module.exports = {
 			</div>
 			<div>
 				<h1>Show unknown items</h1>
-				<p>When enabled, wow.export will list all items in the items tab, even those without a name.</p>
+				<p>When enabled, WowExport-Blender will list all items in the items tab, even those without a name.</p>
 				<label class="ui-checkbox">
 					<input type="checkbox" v-model="$core.view.configEdit.itemViewerShowAll"/>
 					<span>Enable</span>
@@ -314,7 +314,7 @@ module.exports = {
 			</div>
 			<div>
 				<h1>Use Binary Listfile Format (Requires Restart)</h1>
-				<p>If enabled, wow.export will use the optimized binary listfile format instead of the legacy CSV format.</p>
+				<p>If enabled, WowExport-Blender will use the optimized binary listfile format instead of the legacy CSV format.</p>
 				<label class="ui-checkbox">
 					<input type="checkbox" v-model="$core.view.configEdit.enableBinaryListfile"/>
 					<span>Enable</span>
@@ -350,7 +350,7 @@ module.exports = {
 			</div>
 			<div>
 				<h1>Allow Cache Collection</h1>
-				<p>If enabled, wow.export will anonymously collect cache data from your client for community usage.</p>
+				<p>If enabled, WowExport-Blender will anonymously collect cache data from your client for community usage.</p>
 				<label class="ui-checkbox">
 					<input type="checkbox" v-model="$core.view.configEdit.allowCacheCollection"/>
 					<span>Enable</span>

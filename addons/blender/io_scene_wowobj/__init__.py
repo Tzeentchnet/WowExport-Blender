@@ -21,7 +21,7 @@
 bl_info = {
     'name': 'Import WoW OBJ files with doodads',
     'author': 'Marlamin, Kruithne',
-    'version': (0, 3, 17),
+    'version': (0, 3, 18),
     'blender': (5, 0, 0),
     'location': 'File > Import-Export > Import WoW Object (.obj)',
     'description': 'Import OBJ files exported by wow.export with WMOs and doodads',
@@ -46,14 +46,20 @@ preview_collections = {}
 
 
 def get_last_export_path():
-    """Get the platform-specific path to the last_export file (nw.js data path)."""
+    """Get the platform-specific path to the last_export file (nw.js data path).
+
+    WowExport-Blender and wow.export can both be installed, so this is whichever was used most recently.
+    """
     if sys.platform == 'win32':
         base = os.environ.get('LOCALAPPDATA', os.path.expanduser('~'))
-        return os.path.join(base, 'wow.export', 'User Data', 'Default', 'last_export')
+        path = os.path.join(base, '{}', 'User Data', 'Default', 'last_export')
     elif sys.platform == 'darwin':
-        return os.path.expanduser('~/Library/Application Support/wow.export/last_export')
+        path = os.path.expanduser('~/Library/Application Support/{}/last_export')
     else:
-        return os.path.expanduser('~/.config/wow.export/last_export')
+        path = os.path.expanduser('~/.config/{}/last_export')
+
+    paths = [path.format(name) for name in ('WowExport-Blender', 'wow.export')]
+    return max(paths, key=lambda file: os.path.getmtime(file) if os.path.isfile(file) else 0)
 
 @orientation_helper(axis_forward='-Z', axis_up='Y')
 

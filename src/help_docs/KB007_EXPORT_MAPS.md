@@ -1,6 +1,6 @@
 ! export maps terrain world
 # KB007: Exporting Maps
-To export a map (or sections of a map) from wow.export, navigate to the `Maps` tab and find a map of your choosing.
+To export a map (or sections of a map) from WowExport-Blender, navigate to the `Maps` tab and find a map of your choosing.
 
 Once selected, you should see an overview of all the tiles available on the map.
 
@@ -41,7 +41,7 @@ For Blender users, the wow.export Blender add-on will automatically import these
 ![liquids](res/KB007_liquids.png)
 
 ## Terrain Texture Quality
-wow.export offers a number of different quality options for terrain exporting.
+WowExport-Blender offers a number of different quality options for terrain exporting.
 
 ### Terrain Baking
 `Low (1k)`, `Medium (4k)`, `High (8k)` and `Ultra (16k)` use a pre-baking method where the terrain textures are blended together to produce a finalized PNG for your terrain tile.

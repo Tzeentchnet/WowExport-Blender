@@ -37,16 +37,16 @@ jobs:
         run: npm install -g node-gyp@latest
       - name: bun install
         run: bun install
-      - name: Compile wow.export ${{ matrix.platform }}
+      - name: Compile WowExport-Blender ${{ matrix.platform }}
         run: bun build.js ${{ matrix.platform }}
       - name: Ad-hoc codesign (macOS)
         if: startsWith(matrix.platform, 'osx')
-        run: codesign --force --deep -s - bin/${{ matrix.platform }}/wow.export.app
+        run: codesign --force --deep -s - bin/${{ matrix.platform }}/WowExport-Blender.app
       - name: Publish
         run: bun publish.js ${{ matrix.platform }}
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: wow-export-${{ matrix.platform }}
+          name: WowExport-Blender-${{ matrix.platform }}
           path: publish/${{ matrix.platform }}/*
           retention-days: 7

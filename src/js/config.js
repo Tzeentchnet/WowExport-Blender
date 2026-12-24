@@ -43,7 +43,7 @@ const load = async () => {
 	} catch (e) {
 		if (e.code === 'EPERM') {
 			log.write('Failed to load user config due to restricted permissions (EPERM)');
-			core.setToast('info', 'Restricted permissions detected. Restart wow.export using "Run as Administrator".', null, -1, true);
+			core.setToast('info', 'Restricted permissions detected. Restart WowExport-Blender using "Run as Administrator".', null, -1, true);
 		} else {
 			throw e;
 		}

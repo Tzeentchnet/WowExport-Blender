@@ -1,13 +1,15 @@
 <p align="center"><img width="150" src="src/images/logo.png"></p>
 
-# wow.export: Blender modernization
+# WowExport-Blender
 
-This is an independent fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
+WowExport-Blender is an independent fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
 
 For everything else, including official downloads, the full feature list and the roadmap, go to the [original project](https://github.com/Kruithne/wow.export).
 
 > [!NOTE]
 > This fork is developed separately and is not affiliated with or supported by the original project. There are no prebuilt downloads of it yet.
+>
+> It has its own name, install folder and settings, so it can be installed alongside the official version.
 
 ## What this fork adds
 
@@ -18,12 +20,12 @@ For everything else, including official downloads, the full feature list and the
 - Imports water, lava and slime, both on map tiles and inside buildings and dungeons ([#488](https://github.com/Kruithne/wow.export/issues/488)).
 - Turns exported animations into Blender Actions.
 - Uses features of Blender 5.2 where available, such as texture animations without keyframes.
-- Can be installed from the Blender screen in wow.export.
+- Can be installed from the Blender screen in the app.
 
 The original add-on is still included for older versions of Blender.
 
 ### Export to .blend
-Models, creatures, decor, characters and maps can be exported straight to `.blend` files with their textures packed inside. This needs Blender 5.0 or newer installed, which wow.export runs in the background.
+Models, creatures, decor, characters and maps can be exported straight to `.blend` files with their textures packed inside. This needs Blender 5.0 or newer installed, which the app runs in the background.
 
 ### Faster map imports
 Nine map tiles around Stormwind (about 16,800 objects) import in under 40 seconds, compared with about 13 minutes using the original add-on. This was measured in Blender 5.2.2 on a Ryzen 7 9800X3D; your times will vary.
@@ -66,7 +68,7 @@ For plants to show up in Blender, export map tiles with this version and **Expor
 ### Updates
 Automatic updates are off by default in this fork. The update server hosts the official releases, so updating would replace this version with one that does not have the changes above. To update this fork, pull the latest changes and build it again.
 
-If you do want to switch to the official version that way, start wow.export with `--enable-auto-update`.
+To use the official version too, install it separately.
 
 ### Tested on
 So far this has been tested on Windows with Blender 5.2 and 5.3.

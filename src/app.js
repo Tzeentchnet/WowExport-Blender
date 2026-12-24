@@ -481,7 +481,7 @@ document.addEventListener('click', function(e) {
 
 	// register static context menu options
 	modules.registerContextMenuOption('runtime-log', 'Open Runtime Log', 'timeline.svg', () => log.openRuntimeLog());
-	modules.registerContextMenuOption('restart', 'Restart wow.export', 'arrow-rotate-left.svg', () => chrome.runtime.reload());
+	modules.registerContextMenuOption('restart', 'Restart WowExport-Blender', 'arrow-rotate-left.svg', () => chrome.runtime.reload());
 	modules.registerContextMenuOption('reload-style', 'Reload Styling', 'palette.svg', () => core.view.reloadStylesheet(), true);
 	modules.registerContextMenuOption('reload-shaders', 'Reload Shaders', 'cube.svg', () => Shaders.reload_all(), true);
 	modules.registerContextMenuOption('reload-active', 'Reload Active Module', 'gear.svg', () => modules.reloadActiveModule(), true);
@@ -501,7 +501,7 @@ document.addEventListener('click', function(e) {
 	// Log some basic information for potential diagnostics.
 	const manifest = nw.App.manifest;
 	const cpus = os.cpus();
-	log.write('wow.export has started v%s %s [%s]', manifest.version, manifest.flavour, manifest.guid);
+	log.write('WowExport-Blender has started v%s %s [%s]', manifest.version, manifest.flavour, manifest.guid);
 	log.write('Host %s (%s), CPU %s (%d cores), Memory %s / %s', os.platform, os.arch, cpus[0].model, cpus.length, generics.filesize(os.freemem), generics.filesize(os.totalmem));
 	log.write('INSTALL_PATH %s DATA_PATH %s', constants.INSTALL_PATH, constants.DATA_PATH);
 

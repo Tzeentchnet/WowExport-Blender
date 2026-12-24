@@ -106,7 +106,7 @@ const applyUpdate = async () => {
 		}
 	}catch(e){
 		log.write('Failed to create directory for update files: %s', e.message);
-		core.view.loadingTitle = 'wow.export couldn\'t create the update directory. Ensure it has write permissions to its folder and restart the app, or update manually.';
+		core.view.loadingTitle = 'WowExport-Blender couldn\'t create the update directory. Ensure it has write permissions to its folder and restart the app, or update manually.';
 		return;
 	}
 

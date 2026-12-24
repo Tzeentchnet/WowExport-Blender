@@ -15,15 +15,20 @@ from .importer import Importer, ImportSettings, collision_path
 
 
 def last_export_path():
-    """File in which wow.export lists what it exported last (the nw.js data path)."""
-    if sys.platform == 'win32':
-        base = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')), 'wow.export', 'User Data', 'Default')
-    elif sys.platform == 'darwin':
-        base = os.path.expanduser('~/Library/Application Support/wow.export')
-    else:
-        base = os.path.expanduser('~/.config/wow.export')
+    """File in which the app lists what it exported last (the nw.js data path).
 
-    return os.path.join(base, 'last_export')
+    The original wow.export can be installed as well, so this is whichever was used most recently.
+    """
+    if sys.platform == 'win32':
+        base = os.environ.get('LOCALAPPDATA', os.path.expanduser('~'))
+        path = os.path.join(base, '{}', 'User Data', 'Default', 'last_export')
+    elif sys.platform == 'darwin':
+        path = os.path.expanduser('~/Library/Application Support/{}/last_export')
+    else:
+        path = os.path.expanduser('~/.config/{}/last_export')
+
+    paths = [path.format(name) for name in ('WowExport-Blender', 'wow.export')]
+    return max(paths, key=lambda file: os.path.getmtime(file) if os.path.isfile(file) else 0)
 
 
 def _append_blend(context, path):

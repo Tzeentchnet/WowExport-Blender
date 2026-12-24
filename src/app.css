@@ -198,6 +198,7 @@ body {
 	font-weight: 700;
 	padding: 0 0 3px 40px;
 	background-size: 32px;
+	white-space: nowrap;
 }
 #container #footer {
 	border-top: 1px solid var(--border);

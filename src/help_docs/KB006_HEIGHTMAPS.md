@@ -33,6 +33,6 @@ Bringing multiple tiles together in `local height space` results in terrain that
 
 To ensure that the tiles are exported with `global height space` or at least `relative height space`, ensure that you select all the tiles you want and generate their heightmaps together.
 
-Before exporting, wow.export will iterate over all of the tiles and calculate the absolute highest and lowest points, and scale the heightmaps relative to this, resulting in seamless terrain.
+Before exporting, WowExport-Blender will iterate over all of the tiles and calculate the absolute highest and lowest points, and scale the heightmaps relative to this, resulting in seamless terrain.
 
 ![relative height space](res/KB006_relative_height_space.png)

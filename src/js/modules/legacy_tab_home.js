@@ -12,7 +12,7 @@ module.exports = {
 				</div>
 				<div data-external="::GITHUB">
 					<b>Gnomish Heritage?</b>
-					<span>wow.export is open-source, tinkerers are welcome!</span>
+					<span>WowExport-Blender is open-source, tinkerers are welcome!</span>
 				</div>
 			</div>
 		</div>

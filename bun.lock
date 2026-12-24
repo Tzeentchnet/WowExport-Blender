@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "workspaces": {
     "": {
-      "name": "wow.export",
+      "name": "wowexport-blender",
       "dependencies": {
         "adm-zip": "git+https://github.com/cthackers/adm-zip.git#ff17ae85000b62b9d159e2520564902724d26c17",
         "rcedit": "^2.0.0",
