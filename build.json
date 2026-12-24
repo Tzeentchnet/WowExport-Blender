@@ -180,56 +180,6 @@
 			}
 		},
 		{
-			"name": "osx-x64",
-			"arch": "x64",
-			"bundle": "nwjs-v%s-osx-x64.zip",
-			"bundleType": "ZIP",
-			"buildArchive": "ZIP",
-			"sourceMethod": "BUNDLE",
-			"bundleConfig": {
-				"filterExt": [".js"],
-				"jsEntry": "app.js"
-			},
-			"updater": {
-				"target": "bun-darwin-x64",
-				"out": "updater"
-			},
-			"installer": {
-				"target": "bun-darwin-x64",
-				"out": "installer"
-			},
-			"updateBundle": {
-				"bundle": "update",
-				"manifest": "update.json"
-			},
-			"sourceTarget": "./WowExport-Blender.app/Contents/Resources/app.nw/src",
-			"manifestTarget": "./WowExport-Blender.app/Contents/Resources/app.nw/package.json",
-			"include": {
-				"./resources/wet.icns": "./WowExport-Blender.app/Contents/Resources/app.icns",
-				"LEGAL": "./WowExport-Blender.app/Contents/Resources/License/LEGAL",
-				"CHANGELOG.md": "./WowExport-Blender.app/Contents/Resources/app.nw/src/CHANGELOG.md",
-				"addons/blender/io_scene_wowobj/*": "./WowExport-Blender.app/Contents/Resources/app.nw/addon/io_scene_wowobj",
-				"addons/blender/wow_export/*": "./WowExport-Blender.app/Contents/Resources/app.nw/addon/wow_export",
-				"node_modules/webp-wasm/webp_node_enc.wasm": "./WowExport-Blender.app/Contents/Resources/app.nw/src/webp_node_enc.wasm",
-				"node_addons/mmap/build/Release/mmap.node": "./WowExport-Blender.app/Contents/Resources/app.nw/mmap.node",
-				"src/js/workers/cache-collector.js": "./WowExport-Blender.app/Contents/Resources/app.nw/src/js/workers/cache-collector.js"
-			},
-			"remap": {
-				"nwjs.app": "WowExport-Blender.app",
-				"credits.html": "./WowExport-Blender.app/Contents/Resources/License/nwjs.html"
-			},
-			"macos": {
-				"appName": "WowExport-Blender",
-				"bundleIdentifier": "io.github.tzeentchnet.wowexport-blender"
-			},
-			"filter": {
-				"blacklist": [
-					"nwjs.app\/Contents\/Resources\/[^.]+.lproj"
-				],
-				"whitelist": ["nwjs.app\/Contents\/Resources\/en.lproj"]
-			}
-		},
-		{
 			"name": "osx-arm64",
 			"arch": "arm64",
 			"bundle": "nwjs-v%s-osx-arm64.zip",

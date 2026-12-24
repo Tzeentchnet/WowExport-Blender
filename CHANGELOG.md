@@ -18,6 +18,7 @@ First release of WowExport-Blender, an independent fork of wow.export. It has it
 - Fixed missing textures and doodads after cancelling an export.
 - Fixed black textures in the original Blender add-on on newer Blender versions (thanks Wobblucy).
 - Updates are now downloaded from the releases of this fork.
+- Removed support for Macs with an Intel processor.
 
 ## 0.2.21 (06-11-2026)
 - Fixed issue with CDN fallback for local builds for wowf and wow_anniversary.
