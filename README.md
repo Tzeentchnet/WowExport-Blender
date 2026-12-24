@@ -4,6 +4,8 @@
 
 <img src="src/images/whats-new.webp" alt="What's new in the latest release, as listed in the changelog">
 
+<img src="docs/behind-the-scenes.webp" alt="Behind the scenes in 0.3.1: smaller builds, a rewritten updater and installer, and updated help articles">
+
 WowExport-Blender is an independent fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
 
 This page covers what the fork adds. For the full feature list, the roadmap and official downloads of wow.export, see the original project.
@@ -83,8 +85,6 @@ The help screen in the app has seven new articles, and the existing ones were co
 Open them with the question mark in the top-right corner of the app, or read them in [src/help_docs](src/help_docs).
 
 ### Streamlined builds
-<img src="docs/behind-the-scenes.webp" alt="Behind the scenes in 0.3.1: smaller builds, a rewritten updater and installer, and updated help articles, as described below">
-
 **The Windows installer is a third of the size of the original, and the installed app takes up a quarter of the space**, with the same export features:
 
 | Windows | wow.export 0.2.21 | WowExport-Blender | |
