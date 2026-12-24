@@ -72,12 +72,13 @@ The exported files are identical to those of version 0.3.0, which the times are 
 - Large buildings export without decoding the same textures repeatedly ([#591](https://github.com/Kruithne/wow.export/pull/591) by Wobblucy).
 
 ### Updated help articles
-The help screen in the app has six new articles, and the existing ones were corrected and brought up to date:
+The help screen in the app has seven new articles, and the existing ones were corrected and brought up to date:
 
 - Installing the Blender extension, importing into Blender, and exporting `.blend` files.
 - Exporting characters and creatures, with their animations, geosets and attachment points.
 - Installation and updates, and where your settings and exports are kept.
 - What to do when files are missing, encrypted or do not load.
+- Finding and equipping new items of World of Warcraft: Forever.
 
 Open them with the question mark in the top-right corner of the app, or read them in [src/help_docs](src/help_docs).
 

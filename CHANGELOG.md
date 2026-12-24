@@ -1,5 +1,5 @@
 ## 0.3.1 (unreleased)
-- Added help articles about Blender, characters and creatures, installing and updating, and missing files.
+- Added help articles about Blender, characters and creatures, installing and updating, missing files, and items of World of Warcraft: Forever.
 - Added "Random Equipment" to the Characters tab.
 - Added names of items which the game received from the server, for local installations. This includes many new items of World of Warcraft: Forever.
 - Improved existing help articles, with corrections and information about the Blender extension.
