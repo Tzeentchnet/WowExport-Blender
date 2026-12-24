@@ -17,7 +17,7 @@
 	},
 	"homepage": "https://github.com/Tzeentchnet/WowExport-Blender#readme",
 	"engines": {
-		"bun": ">=1.2.0"
+		"bun": ">=1.2.14"
 	},
 	"dependencies": {
 		"adm-zip": "git+https://github.com/cthackers/adm-zip.git#1c7860ff5005cd30bf5dc6e557c9b312fedc0a66",

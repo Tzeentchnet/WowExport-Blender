@@ -22,7 +22,8 @@ Keep existing copyright and license notices in place, and credit the source of a
 ## Building (Developers Only)
 
 ### Prerequisites
-- **Bun** 1.2 or above (required)
+- **Bun** 1.2.14 or above (required)
+- **Rust** 1.87 or above with rustup (required for the updater and installer)
 - **Node.js** v24.9.0 or above (required for native add-ons)
 - **Python 2.7.18** (required for node-gyp)
   - Windows: Install via `choco install python2 -y`

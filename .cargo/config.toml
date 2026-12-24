@@ -1,0 +1,10 @@
+[build]
+target-dir = "bin/cargo"
+
+# do not depend on the Visual C++ runtime, which may not be installed.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# the linker included with Rust can be used, as musl builds do not need anything from the system.
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"

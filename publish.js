@@ -13,7 +13,16 @@ import AdmZip from 'adm-zip';
 const BUILD_DIR = path.join(__dirname, 'bin');
 const PUBLISH_DIR = path.join(__dirname, 'publish');
 
-const deflate_buffer = util.promisify(zlib.deflate);
+const zstd_buffer = util.promisify(zlib.zstdCompress);
+
+// the installer only supports windows of up to 100 MB, and verifies the checksum.
+const ZSTD_OPTIONS = {
+	params: {
+		[zlib.constants.ZSTD_c_compressionLevel]: 19,
+		[zlib.constants.ZSTD_c_windowLog]: 26,
+		[zlib.constants.ZSTD_c_checksumFlag]: 1
+	}
+};
 
 const argv = process.argv.splice(2);
 const PUBLISH_BUILDS = argv.length > 0 ? argv : ['win-x64', 'linux-x64', 'osx-arm64'];
@@ -51,7 +60,7 @@ async function create_data_pak(build_dir, output_dir) {
 	for (const file of files) {
 		const relative = path.relative(build_dir, file).replace(/\\/g, '/');
 		const data = await fs.readFile(file);
-		const compressed = await deflate_buffer(data);
+		const compressed = await zstd_buffer(data, ZSTD_OPTIONS);
 		const permissions = (await fs.stat(file)).mode & 0o7777;
 
 		await fs.appendFile(pak_path, compressed);

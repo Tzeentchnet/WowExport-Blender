@@ -17,8 +17,6 @@
 			"height": 988
 		}
 	},
-	"updaterScript": "./updater/updater.js",
-	"installerScript": "./installer/installer.js",
 	"nativeAddonScript": "./build/build-native-addons.js",
 	"manifestInherit": ["name", "description", "license", "version", "contributors"],
 	"builds": [
@@ -55,28 +53,33 @@
 			"sourceTarget": "./src",
 			"bundleConfig": {
 				"filterExt": [".js"],
+				"exclude": ["images/whats-new.webp"],
 				"jsEntry": "app.js"
 			},
 			"updater": {
-				"target": "bun-windows-x64",
+				"target": "x86_64-pc-windows-msvc",
 				"out": "updater.exe",
-				"metadata": {
-					"title": "WowExport-Blender updater",
-					"publisher": "Tzeentchnet",
-					"description": "Updater for WowExport-Blender",
-					"copyright": "Marlamin, Kruithne, Tzeentchnet © {{year}}",
-					"icon": "./resources/icon.ico"
+				"rcedit": {
+					"icon": "./resources/icon.ico",
+					"version-string": {
+						"CompanyName": "Tzeentchnet",
+						"FileDescription": "Updater for WowExport-Blender",
+						"LegalCopyright": "Marlamin, Kruithne, Tzeentchnet © {{year}}",
+						"ProductName": "WowExport-Blender updater"
+					}
 				}
 			},
 			"installer": {
-				"target": "bun-windows-x64",
+				"target": "x86_64-pc-windows-msvc",
 				"out": "installer.exe",
-				"metadata": {
-					"title": "WowExport-Blender installer",
-					"publisher": "Tzeentchnet",
-					"description": "Installer for WowExport-Blender",
-					"copyright": "Marlamin, Kruithne, Tzeentchnet © {{year}}",
-					"icon": "./resources/icon.ico"
+				"rcedit": {
+					"icon": "./resources/icon.ico",
+					"version-string": {
+						"CompanyName": "Tzeentchnet",
+						"FileDescription": "Installer for WowExport-Blender",
+						"LegalCopyright": "Marlamin, Kruithne, Tzeentchnet © {{year}}",
+						"ProductName": "WowExport-Blender installer"
+					}
 				}
 			},
 			"updateBundle": {
@@ -131,14 +134,15 @@
 			"sourceTarget": "./src",
 			"bundleConfig": {
 				"filterExt": [".js"],
+				"exclude": ["images/whats-new.webp"],
 				"jsEntry": "app.js"
 			},
 			"updater": {
-				"target": "bun-linux-x64",
+				"target": "x86_64-unknown-linux-musl",
 				"out": "updater"
 			},
 			"installer": {
-				"target": "bun-linux-x64",
+				"target": "x86_64-unknown-linux-musl",
 				"out": "installer"
 			},
 			"updateBundle": {
@@ -156,6 +160,13 @@
 				"node_addons/mmap/build/Release/mmap.node": "mmap.node",
 				"src/js/workers/cache-collector.js": "src/js/workers/cache-collector.js"
 			},
+			"strip": [
+				"chrome_crashpad_handler",
+				"lib/libEGL.so",
+				"lib/libGLESv2.so",
+				"lib/libvk_swiftshader.so",
+				"lib/libvulkan.so.1"
+			],
 			"remap": {
 				"nw": "WowExport-Blender",
 				"credits.html": "license/nwjs.html"
@@ -192,14 +203,15 @@
 			"sourceMethod": "BUNDLE",
 			"bundleConfig": {
 				"filterExt": [".js"],
+				"exclude": ["images/whats-new.webp"],
 				"jsEntry": "app.js"
 			},
 			"updater": {
-				"target": "bun-darwin-arm64",
+				"target": "aarch64-apple-darwin",
 				"out": "updater"
 			},
 			"installer": {
-				"target": "bun-darwin-arm64",
+				"target": "aarch64-apple-darwin",
 				"out": "installer"
 			},
 			"updateBundle": {
@@ -228,9 +240,9 @@
 			},
 			"filter": {
 				"blacklist": [
-					"nwjs.app\/Contents\/Resources\/[^.]+.lproj"
+					"nwjs.app\/Contents\/.+\/[^\/]+\\.lproj\/"
 				],
-				"whitelist": ["nwjs.app\/Contents\/Resources\/en.lproj"]
+				"whitelist": ["\/en\\.lproj\/"]
 			}
 		}
 	]
