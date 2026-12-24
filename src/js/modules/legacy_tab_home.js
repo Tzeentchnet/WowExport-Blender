@@ -1,9 +1,9 @@
 module.exports = {
 	template: `
 		<div class="tab" id="legacy-tab-home">
-			<HomeShowcase />
 			<div id="home-changes">
 				<div v-html="$core.view.whatsNewHTML"></div>
+				<a @click="navigate('tab_changelog')">View full changelog &raquo;</a>
 			</div>
 			<div id="home-help-buttons">
 				<div data-external="::ISSUE_TRACKER">

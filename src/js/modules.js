@@ -22,7 +22,6 @@ const COMPONENTS = {
 	ContextMenu: require('./components/context-menu'),
 	ItemPickerModal: require('./components/item-picker-modal'),
 	MarkdownContent: require('./components/markdown-content'),
-	HomeShowcase: require('./components/home-showcase'),
 	MapViewerScreen: require('./map-viewer/MapViewerScreen')
 };
 
@@ -81,8 +80,7 @@ const COMPONENT_PATH_MAP = {
 	ResizeLayer: 'resize-layer',
 	ContextMenu: 'context-menu',
 	ItemPickerModal: 'item-picker-modal',
-	MarkdownContent: 'markdown-content',
-	HomeShowcase: 'home-showcase'
+	MarkdownContent: 'markdown-content'
 };
 
 let component_cache = {};
