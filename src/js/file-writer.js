@@ -6,6 +6,9 @@
 const fs = require('fs');
 const staging = require('./staging');
 
+// lines are collected up to this length, as writing each to the stream is slow.
+const BATCH_LENGTH = 256 * 1024;
+
 class FileWriter {
 	/**
 	 * Construct a new FileWriter instance.
@@ -32,6 +35,8 @@ class FileWriter {
 
 		this.blocked = false;
 		this.resolver = null;
+		this.pending = '';
+		this.flush_timer = null;
 	}
 
 	/**
@@ -44,11 +49,33 @@ class FileWriter {
 			return;
 		}
 
-		if (this.blocked)
-			await new Promise(resolve => this.resolver = resolve);
-		
-		const result = this.stream.write(line + '\n');
-		if (!result) {
+		this.pending += line + '\n';
+
+		if (this.pending.length >= BATCH_LENGTH) {
+			if (this.blocked)
+				await new Promise(resolve => this.resolver = resolve);
+
+			this._flush();
+		} else {
+			// write what was collected once the caller is busy with something else.
+			this.flush_timer ??= setImmediate(() => this._flush());
+		}
+	}
+
+	/**
+	 * Write the collected lines to the stream.
+	 */
+	_flush() {
+		clearImmediate(this.flush_timer);
+		this.flush_timer = null;
+
+		if (this.pending.length === 0)
+			return;
+
+		const result = this.stream.write(this.pending);
+		this.pending = '';
+
+		if (!result && !this.blocked) {
 			this.blocked = true;
 			this.stream.once('drain', () => this._drain());
 		}
@@ -65,6 +92,7 @@ class FileWriter {
 			return;
 		}
 
+		this._flush();
 		this.stream.end();
 	}
 }

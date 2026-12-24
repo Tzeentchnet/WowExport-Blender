@@ -11,12 +11,28 @@ const mmap_native = require(path.join(constants.INSTALL_PATH, 'mmap.node'));
 
 const virtual_files = new Set();
 
+const { get: get_data } = Object.getOwnPropertyDescriptor(mmap_native.MmapObject.prototype, 'data');
+
 /**
  * create memory-mapped file object and track it for cleanup.
  * @returns {object} mmap object
  */
 const create_virtual_file = () => {
 	const mmap_obj = new mmap_native.MmapObject();
+
+	// the native getter creates a new array of the entire file each time, all of which are counted as
+	// used memory. reading a file in small pieces would then keep the garbage collector running.
+	let data = null;
+	Object.defineProperties(mmap_obj, {
+		data: { get: () => data ??= get_data.call(mmap_obj) },
+		unmap: {
+			value: () => {
+				data = null;
+				return mmap_native.MmapObject.prototype.unmap.call(mmap_obj);
+			}
+		}
+	});
+
 	virtual_files.add(mmap_obj);
 	return mmap_obj;
 };

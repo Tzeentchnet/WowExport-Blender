@@ -18,6 +18,10 @@ const FieldType = require('./FieldType');
 const CompressionType = require('./CompressionType');
 const BufferWrapper = require('../buffer');
 
+// used to reinterpret an integer as a float.
+const CAST_UINT32 = new Uint32Array(1);
+const CAST_FLOAT = new Float32Array(CAST_UINT32.buffer);
+
 const TABLE_FORMATS = {
 	0x32434457: { name: 'WDC2', wdcVersion: 2 },
 	0x434C5331: { name: 'CLS1', wdcVersion: 2 },
@@ -158,7 +162,7 @@ class WDCReader {
 				continue;
 
 			const hasIDMap = section.idList.length > 0;
-			const emptyIDMap = hasIDMap && section.idList.every(id => id === 0);
+			const emptyIDMap = this._isEmptyIDMap(section);
 
 			for (let i = 0; i < header.recordCount; i++) {
 				let recordID;
@@ -589,6 +593,42 @@ class WDCReader {
 	}
 
 	/**
+	 * Check if a section has an ID map which only contains zeroes
+	 * @param {object} section
+	 * @returns {boolean}
+	 */
+	_isEmptyIDMap(section) {
+		return section.emptyIDMap ??= section.idList.length > 0 && section.idList.every(id => id === 0);
+	}
+
+	/**
+	 * Get the index of a record in a section, for sections which do not have an empty ID map
+	 * @param {number} sectionIndex
+	 * @param {number} recordID
+	 * @returns {number|undefined}
+	 */
+	_getRecordIndex(sectionIndex, recordID) {
+		const section = this.sections[sectionIndex];
+
+		if (section.recordIndices === undefined) {
+			const indices = new Map();
+			const hasIDMap = section.idList.length > 0;
+
+			for (let i = 0, n = hasIDMap ? section.idList.length : section.header.recordCount; i < n; i++) {
+				// without an ID map, the ID is a field of the record.
+				const id = hasIDMap ? section.idList[i] : this._readRecordFromSection(sectionIndex, i, undefined)?.[this.idField];
+
+				if (id !== undefined && !indices.has(id))
+					indices.set(id, i);
+			}
+
+			section.recordIndices = indices;
+		}
+
+		return section.recordIndices.get(recordID);
+	}
+
+	/**
 	 * Find which section contains a record ID
 	 * @param {number} recordID
 	 * @returns {object|null}
@@ -599,24 +639,14 @@ class WDCReader {
 			if (section.isEncrypted)
 				continue;
 
-			const hasIDMap = section.idList.length > 0;
-			const emptyIDMap = hasIDMap && section.idList.every(id => id === 0);
-
-			if (hasIDMap && !emptyIDMap) {
-				const recordIndex = section.idList.indexOf(recordID);
-				if (recordIndex !== -1)
-					return { sectionIndex, recordIndex, recordID };
-			} else if (emptyIDMap) {
+			if (this._isEmptyIDMap(section)) {
 				// for empty id maps, recordID equals recordIndex
 				if (recordID < section.header.recordCount)
 					return { sectionIndex, recordIndex: recordID, recordID };
 			} else {
-				// no id map - need to scan records for inline id field
-				for (let recordIndex = 0; recordIndex < section.header.recordCount; recordIndex++) {
-					const record = this._readRecordFromSection(sectionIndex, recordIndex, undefined);
-					if (record !== null && record[this.idField] === recordID)
-						return { sectionIndex, recordIndex, recordID };
-				}
+				const recordIndex = this._getRecordIndex(sectionIndex, recordID);
+				if (recordIndex !== undefined)
+					return { sectionIndex, recordIndex, recordID };
 			}
 		}
 
@@ -634,6 +664,60 @@ class WDCReader {
 			return null;
 
 		return this._readRecordFromSection(location.sectionIndex, location.recordIndex, recordID);
+	}
+
+	/**
+	 * Read a compressed field which is a single value of up to 32 bits, without the use of BigInt
+	 * @param {number} fieldIndex
+	 * @param {symbol} fieldType
+	 * @param {number} recordID
+	 * @param {number} fieldPos Position of the field in the data
+	 * @returns {number|undefined} undefined if the field needs to be read in another way
+	 */
+	_readSmallField(fieldIndex, fieldType, recordID, fieldPos) {
+		const { fieldCompression, fieldCompressionPacking, fieldSizeBits, fieldOffsetBits } = this.fieldInfo[fieldIndex];
+		let value;
+
+		if (fieldCompression === CompressionType.CommonData) {
+			value = this.commonData[fieldIndex].get(recordID) ?? fieldCompressionPacking[0]; // default value
+		} else if (fieldCompression === CompressionType.Bitpacked || fieldCompression === CompressionType.BitpackedSigned || fieldCompression === CompressionType.BitpackedIndexed) {
+			const bitOffset = fieldOffsetBits & 7;
+			if (bitOffset + fieldSizeBits > 32 || fieldPos + 8 > this.data.byteLength)
+				return undefined;
+
+			this.data.seek(fieldPos);
+			value = this.data.readUInt32LE() >>> bitOffset;
+			this.data.move(4); // fields without compression continue from here
+
+			if (fieldSizeBits < 32)
+				value &= (1 << fieldSizeBits) - 1;
+
+			if (fieldCompression === CompressionType.BitpackedIndexed) {
+				const key = value >>> 0;
+				value = this.palletData[fieldIndex][key];
+
+				if (value === undefined)
+					throw new Error('Encountered missing pallet data entry for key ' + key + ', field ' + fieldIndex);
+			} else if (fieldCompression === CompressionType.BitpackedSigned) {
+				value = value << (32 - fieldSizeBits) >> (32 - fieldSizeBits);
+			}
+		} else {
+			return undefined;
+		}
+
+		switch (fieldType) {
+			case FieldType.Int8: return value << 24 >> 24;
+			case FieldType.UInt8: return value & 0xFF;
+			case FieldType.Int16: return value << 16 >> 16;
+			case FieldType.UInt16: return value & 0xFFFF;
+			case FieldType.Int32: return value | 0;
+			case FieldType.UInt32: return value >>> 0;
+			case FieldType.Float:
+				CAST_UINT32[0] = value;
+				return CAST_FLOAT[0];
+		}
+
+		return undefined;
 	}
 
 	/**
@@ -658,9 +742,8 @@ class WDCReader {
 			outsideDataSize += this.sections[i].recordDataSize;
 
 		const hasIDMap = section.idList.length > 0;
-		const emptyIDMap = hasIDMap && section.idList.every(id => id === 0);
 
-		if (hasIDMap && emptyIDMap)
+		if (this._isEmptyIDMap(section))
 			recordID = recordIndex;
 
 		// for variable-length records, we need recordID to look up offset
@@ -699,6 +782,19 @@ class WDCReader {
 				[fieldType, count] = type;
 
 			const fieldOffsetBytes = Math.floor(recordFieldInfo.fieldOffsetBits / 8);
+
+			const smallValue = count === undefined ? this._readSmallField(fieldIndex, fieldType, recordID, section.recordDataOfs + recordOfs + fieldOffsetBytes) : undefined;
+			if (smallValue !== undefined) {
+				out[prop] = smallValue;
+
+				if (!hasIDMap && fieldIndex === this.idFieldIndex) {
+					recordID = smallValue;
+					this.idField = prop;
+				}
+
+				fieldIndex++;
+				continue;
+			}
 
 			switch (recordFieldInfo.fieldCompression) {
 				case CompressionType.None:

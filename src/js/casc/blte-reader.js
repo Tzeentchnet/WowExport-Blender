@@ -321,6 +321,29 @@ class BLTEReader extends BufferWrapper {
 	}
 
 	/**
+	 * Get the index of the given byte from start.
+	 * Only processes the blocks which are needed to find it.
+	 * @param {number} byte
+	 * @param {number} start
+	 * @returns {number}
+	 */
+	indexOf(byte, start = this.offset) {
+		const resetPos = this.offset;
+		this.seek(start);
+
+		while (this.remainingBytes > 0) {
+			const mark = this.offset;
+			if (this.readUInt8() === byte) {
+				this.seek(resetPos);
+				return mark;
+			}
+		}
+
+		this.seek(resetPos);
+		return -1;
+	}
+
+	/**
 	 * Write the contents of this buffer to a file.
 	 * Directory path will be created if needed.
 	 * @param {string} file 

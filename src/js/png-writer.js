@@ -5,136 +5,59 @@
  */
 const BufferWrapper = require('./buffer');
 
-const FILTERS = {
-	// None
-	0: (data, dataOfs, byteWidth, raw, rawOfs, bytesPerPixel) => {
-		for (let x = 0; x < byteWidth; x++)
-			raw[rawOfs + x] = data[dataOfs + x];
-	},
-
-	// Sub
-	1: (data, dataOfs, byteWidth, raw, rawOfs, bytesPerPixel) => {
-		for (let x = 0; x < byteWidth; x++) {
-			let left = x >= bytesPerPixel ? data[dataOfs + x - bytesPerPixel] : 0;
-			let value = data[dataOfs + x] - left;
-
-			raw[rawOfs + x] = value;
-		}
-	},
-
-	// Up
-	2: (data, dataOfs, byteWidth, raw, rawOfs, bytesPerPixel) => {
-		for (let x = 0; x < byteWidth; x++) {
-			let up = dataOfs > 0 ? data[dataOfs + x - byteWidth] : 0;
-			let value = data[dataOfs + x] - up;
-
-			raw[rawOfs + x] = value;
-		}
-	},
-
-	// Average
-	3: (data, dataOfs, byteWidth, raw, rawOfs, bytesPerPixel) => {
-		for (let x = 0; x < byteWidth; x++) {
-			let left = x >= bytesPerPixel ? data[dataOfs + x - bytesPerPixel] : 0;
-			let up = dataOfs > 0 ? data[dataOfs + x - byteWidth] : 0;
-			let value = data[dataOfs + x] - ((left + up) >> 1);
-
-			raw[rawOfs + x] = value;
-		}
-	},
-
-	// Paeth
-	4: (data, dataOfs, byteWidth, raw, rawOfs, bytesPerPixel) => {
-		for (let x = 0; x < byteWidth; x++) {
-			let left = x >= bytesPerPixel ? data[dataOfs + x - bytesPerPixel] : 0;
-			let up = dataOfs > 0 ? data[dataOfs + x - byteWidth] : 0;
-			let upLeft = dataOfs > 0 && x >= bytesPerPixel ? data[dataOfs + x - (byteWidth + bytesPerPixel)] : 0;
-			let value = data[dataOfs + x] - paeth(left, up, upLeft);
-
-			raw[rawOfs + x] = value;
-		}
-	}
-};
-
-const FILTER_SUMS = {
-	// None
-	0: (data, dataOfs, byteWidth, bytesPerPixel) => {
-		let sum = 0;
-		for (let i = dataOfs, len = dataOfs + byteWidth; i < len; i++)
-			sum += Math.abs(data[i]);
-
-		return sum;
-	},
-
-	// Sub
-	1: (data, dataOfs, byteWidth, bytesPerPixel) => {
-		let sum = 0;
-		for (let x = 0; x < byteWidth; x++) {
-			let left = x >= bytesPerPixel ? data[dataOfs + x - bytesPerPixel] : 0;
-			let value = data[dataOfs + x] - left;
-
-			sum += Math.abs(value);
-		}
-
-		return sum;
-	},
-
-	// Up
-	2: (data, dataOfs, byteWidth, bytesPerPixel) => {
-		let sum = 0;
-		for (let x = dataOfs, len = dataOfs + byteWidth; x < len; x++) {
-			let up = dataOfs > 0 ? data[x - byteWidth] : 0;
-			let value = data[x] - up;
-
-			sum += Math.abs(value);
-		}
-
-		return sum;
-	},
-
-	// Average
-	3: (data, dataOfs, byteWidth, bytesPerPixel) => {
-		let sum = 0;
-		for (let x = 0; x < byteWidth; x++) {
-			let left = x >= bytesPerPixel ? data[dataOfs + x - bytesPerPixel] : 0;
-			let up = dataOfs > 0 ? data[dataOfs + x - byteWidth] : 0;
-			let value = data[dataOfs + x] - ((left + up) >> 1);
-
-			sum += Math.abs(value);
-		}
-
-		return sum;
-	},
-
-	// Paeth
-	4: (data, dataOfs, byteWidth, bytesPerPixel) => {
-		let sum = 0;
-		for (let x = 0; x < byteWidth; x++) {
-			let left = x >= bytesPerPixel ? data[dataOfs + x - bytesPerPixel] : 0;
-			let up = dataOfs > 0 ? data[dataOfs + x - byteWidth] : 0;
-			let upLeft = dataOfs > 0 && x >= bytesPerPixel ? data[dataOfs + x - (byteWidth + bytesPerPixel)] : 0;
-			let value = data[dataOfs + x] - paeth(left, up, upLeft);
-
-			sum += Math.abs(value);
-		}
-
-		return sum;
-	}
-};
+const FILTER_SUB = 1;
+const FILTER_UP = 2;
+const FILTER_AVERAGE = 3;
+const FILTER_PAETH = 4;
 
 const paeth = (left, up, upLeft) => {
-	let paeth = left + up - upLeft;
-	let paethLeft = Math.abs(paeth - left);
-	let paethUp = Math.abs(paeth - up);
-	let paethUpLeft = Math.abs(paeth - upLeft);
+	let distLeft = up - upLeft;
+	let distUp = left - upLeft;
+	let distUpLeft = distLeft + distUp;
 
-	if (paethLeft <= paethUp && paethLeft <= paethUpLeft)
+	// this is a lot faster than Math.abs()
+	if (distLeft < 0) distLeft = -distLeft;
+	if (distUp < 0) distUp = -distUp;
+	if (distUpLeft < 0) distUpLeft = -distUpLeft;
+
+	if (distLeft <= distUp && distLeft <= distUpLeft)
 		return left;
 
-	if (paethUp <= paethUpLeft)
-		return up;
+	return distUp <= distUpLeft ? up : upLeft;
+};
 
-	return upLeft;
+/**
+ * Get the filter which results in the smallest differences for a row, as those compress best.
+ * @param {Buffer} row
+ * @param {Uint8Array} prev Previous row
+ * @param {number} bytesPerPixel
+ * @returns {number}
+ */
+const selectFilter = (row, prev, bytesPerPixel) => {
+	let none = 0, sub = 0, up = 0, average = 0, paethSum = 0;
+
+	for (let x = 0, n = row.length; x < n; x++) {
+		const value = row[x];
+		const u = prev[x];
+		const l = x >= bytesPerPixel ? row[x - bytesPerPixel] : 0;
+		const ul = x >= bytesPerPixel ? prev[x - bytesPerPixel] : 0;
+
+		let diff = value - l;
+		none += value;
+		sub += diff < 0 ? -diff : diff;
+
+		diff = value - u;
+		up += diff < 0 ? -diff : diff;
+
+		diff = value - ((l + u) >> 1);
+		average += diff < 0 ? -diff : diff;
+
+		diff = value - paeth(l, u, ul);
+		paethSum += diff < 0 ? -diff : diff;
+	}
+
+	const sums = [none, sub, up, average, paethSum];
+	return sums.indexOf(Math.min(...sums));
 };
 
 /**
@@ -146,31 +69,37 @@ const paeth = (left, up, upLeft) => {
  * @returns {Buffer}
  */
 const filter = (data, width, height, bytesPerPixel) => {
-	let byteWidth = width * bytesPerPixel;
-	let dataOfs = 0;
+	const byteWidth = width * bytesPerPixel;
+	const raw = Buffer.allocUnsafe((byteWidth + 1) * height);
 
+	let prev = new Uint8Array(byteWidth);
 	let rawOfs = 0;
-	let raw = Buffer.alloc((byteWidth + 1) * height);
 
-	let selectedFilter = 0;
 	for (let y = 0; y < height; y++) {
-		let min = Infinity;
+		const row = data.subarray(y * byteWidth, (y + 1) * byteWidth);
+		const type = selectFilter(row, prev, bytesPerPixel);
+		raw[rawOfs++] = type;
 
-		for (let i = 0, len = Object.keys(FILTERS).length; i < len; i++) {
-			let sum = FILTER_SUMS[i](data, dataOfs, byteWidth, bytesPerPixel);
-			if (sum < min) {
-				selectedFilter = i;
-				min = sum;
-			}
+		for (let x = 0; x < byteWidth; x++) {
+			const left = x >= bytesPerPixel ? row[x - bytesPerPixel] : 0;
+			let predicted = 0;
+
+			if (type === FILTER_SUB)
+				predicted = left;
+			else if (type === FILTER_UP)
+				predicted = prev[x];
+			else if (type === FILTER_AVERAGE)
+				predicted = (left + prev[x]) >> 1;
+			else if (type === FILTER_PAETH)
+				predicted = paeth(left, prev[x], x >= bytesPerPixel ? prev[x - bytesPerPixel] : 0);
+
+			raw[rawOfs + x] = row[x] - predicted;
 		}
 
-		raw[rawOfs] = selectedFilter;
-		rawOfs++;
-	
-		FILTERS[selectedFilter](data, dataOfs, byteWidth, raw, rawOfs, bytesPerPixel);
 		rawOfs += byteWidth;
-		dataOfs += byteWidth;
+		prev = row;
 	}
+
 	return raw;
 };
 

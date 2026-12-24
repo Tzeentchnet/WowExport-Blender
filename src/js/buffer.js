@@ -248,7 +248,13 @@ class BufferWrapper {
 	 * @returns {number|number[]}
 	 */
 	readInt8(count) {
-		return this._readInt(count, LITTLE_ENDIAN.READ_INT, 1);
+		if (count !== undefined)
+			return this._readInt(count, LITTLE_ENDIAN.READ_INT, 1);
+
+		this._checkBounds(1);
+		const value = this._buf.readInt8(this._ofs);
+		this._ofs += 1;
+		return value;
 	}
 
 	/**
@@ -257,7 +263,13 @@ class BufferWrapper {
 	 * @returns {number|number[]}
 	 */
 	readUInt8(count) {
-		return this._readInt(count, LITTLE_ENDIAN.READ_UINT, 1);
+		if (count !== undefined)
+			return this._readInt(count, LITTLE_ENDIAN.READ_UINT, 1);
+
+		this._checkBounds(1);
+		const value = this._buf.readUInt8(this._ofs);
+		this._ofs += 1;
+		return value;
 	}
 
 	/**
@@ -266,7 +278,13 @@ class BufferWrapper {
 	 * @returns {number|number[]}
 	 */
 	readInt16LE(count) {
-		return this._readInt(count, LITTLE_ENDIAN.READ_INT, 2);
+		if (count !== undefined)
+			return this._readInt(count, LITTLE_ENDIAN.READ_INT, 2);
+
+		this._checkBounds(2);
+		const value = this._buf.readInt16LE(this._ofs);
+		this._ofs += 2;
+		return value;
 	}
 
 	/**
@@ -275,7 +293,13 @@ class BufferWrapper {
 	 * @returns {number|number[]}
 	 */
 	readUInt16LE(count) {
-		return this._readInt(count, LITTLE_ENDIAN.READ_UINT, 2);
+		if (count !== undefined)
+			return this._readInt(count, LITTLE_ENDIAN.READ_UINT, 2);
+
+		this._checkBounds(2);
+		const value = this._buf.readUInt16LE(this._ofs);
+		this._ofs += 2;
+		return value;
 	}
 
 	/**
@@ -338,7 +362,13 @@ class BufferWrapper {
 	 * @returns {number|number[]}
 	 */
 	readInt32LE(count) {
-		return this._readInt(count, LITTLE_ENDIAN.READ_INT, 4);
+		if (count !== undefined)
+			return this._readInt(count, LITTLE_ENDIAN.READ_INT, 4);
+
+		this._checkBounds(4);
+		const value = this._buf.readInt32LE(this._ofs);
+		this._ofs += 4;
+		return value;
 	}
 
 	/**
@@ -347,7 +377,13 @@ class BufferWrapper {
 	 * @returns {number|number[]}
 	 */
 	readUInt32LE(count) {
-		return this._readInt(count, LITTLE_ENDIAN.READ_UINT, 4);
+		if (count !== undefined)
+			return this._readInt(count, LITTLE_ENDIAN.READ_UINT, 4);
+
+		this._checkBounds(4);
+		const value = this._buf.readUInt32LE(this._ofs);
+		this._ofs += 4;
+		return value;
 	}
 
 	/**
@@ -482,7 +518,13 @@ class BufferWrapper {
 	 * @returns {float|float[]}
 	 */
 	readFloatLE(count) {
-		return this._readInt(count, LITTLE_ENDIAN.READ_FLOAT, 4);
+		if (count !== undefined)
+			return this._readInt(count, LITTLE_ENDIAN.READ_FLOAT, 4);
+
+		this._checkBounds(4);
+		const value = this._buf.readFloatLE(this._ofs);
+		this._ofs += 4;
+		return value;
 	}
 
 	/**
@@ -567,19 +609,8 @@ class BufferWrapper {
 	 * @returns 
 	 */
 	readNullTerminatedString(encoding = 'utf8') {
-		const startPos = this.offset;
-		let length = 0;
-
-		while (this.remainingBytes > 0) {
-			if (this.readUInt8() === 0x0)
-				break;
-
-			length++;
-		}
-
-		this.seek(startPos);
-
-		const str = this.readString(length, encoding);
+		const end = this.indexOf(0x0);
+		const str = this.readString(end === -1 ? this.remainingBytes : end - this.offset, encoding);
 		this.move(1); // Skip the null-terminator.
 		return str;
 	}
@@ -963,19 +994,7 @@ class BufferWrapper {
 	 * @returns {number}
 	 */
 	indexOf(byte, start = this.offset) {
-		const resetPos = this.offset;
-		this.seek(start);
-		
-		while (this.remainingBytes > 0) {
-			const mark = this.offset;
-			if (this.readUInt8() === byte) {
-				this.seek(resetPos);
-				return mark;
-			}
-		}
-
-		this.seek(resetPos);
-		return -1;
+		return this._buf.indexOf(byte, start);
 	}
 
 	/**
