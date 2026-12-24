@@ -776,13 +776,13 @@ body {
 	left: 0;
 	bottom: 0;
 	right: 0;
-	background: url(./images/loading.gif) no-repeat center;
+	background: url(./images/loading.avif) no-repeat center;
 	background-size: cover;
 	z-index: -1;
 	opacity: 0.2;
 }
 #loading-background.xmas {
-	background-image: url(./images/loading-xmas.gif);
+	background-image: url(./images/loading-xmas.avif);
 }
 #loading-title {
 	font-size: 25px;

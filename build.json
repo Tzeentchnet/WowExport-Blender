@@ -33,7 +33,9 @@
 			"filter": {
 				"blacklist": [
 					"locales\/[^.]+.pak(.info|)$",
-					"notification_helper.exe"
+					"notification_helper.exe",
+					"dxcompiler.dll",
+					"dxil.dll"
 				],
 				"whitelist": [
 					"locales\/en-US.pak$"
@@ -110,7 +112,9 @@
 			"filter": {
 				"blacklist": [
 					"locales\/[^.]+.pak(.info|)$",
-					"notification_helper.exe"
+					"notification_helper.exe",
+					"dxcompiler.dll",
+					"dxil.dll"
 				],
 				"whitelist": [
 					"locales\/en-US.pak$"
