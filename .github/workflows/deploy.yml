@@ -4,11 +4,15 @@ on:
   push:
     tags:
       - '*'
+  workflow_dispatch: # select a tag to publish it manually
+concurrency:
+  group: release-${{ github.ref }}
 permissions:
   contents: write # to publish the release
 jobs: 
   build:
     name: Build and publish
+    if: startsWith(github.ref, 'refs/tags/')
     strategy:
       matrix:
         include:
