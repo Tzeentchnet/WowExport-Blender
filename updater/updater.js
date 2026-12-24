@@ -84,9 +84,18 @@ async function is_file_locked(file) {
 	}
 }
 
+// path of the application within the install directory, must match build.json
+const BINARIES = {
+	win32: 'WowExport-Blender.exe',
+	darwin: 'WowExport-Blender.app/Contents/MacOS/WowExport-Blender'
+};
+
 (async () => {
 	try {
 		log('Updater has started.');
+
+		const install_dir = path.dirname(path.resolve(process.execPath));
+		const binary = BINARIES[process.platform] ?? 'WowExport-Blender';
 	
 		// Ensure we were given a valid PID by whatever spawned us.
 		const pid = Number(argv[0]);
@@ -120,7 +129,8 @@ async function is_file_locked(file) {
 				command = ['taskkill', '/f', '/im', 'WowExport-Blender.exe'];
 				break;
 			default: // linux, darwin
-				command = ['pkill', '-f', 'WowExport-Blender'];
+				// match the full path of the app, as the install directory (and so the updater) can contain its name.
+				command = ['pkill', '-f', path.join(install_dir, binary.split('/')[0]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')];
 				break;
 		}
 	
@@ -128,7 +138,6 @@ async function is_file_locked(file) {
 		const proc = Bun.spawn(command);
 		await proc.exited;
 	
-		const install_dir = path.dirname(path.resolve(process.execPath));
 		const update_dir = path.join(install_dir, '.update');
 	
 		log('Install directory: %s', install_dir);
@@ -168,7 +177,6 @@ async function is_file_locked(file) {
 			log('WARN: Update directory does not exist. No update to apply.');
 		}
 		
-		const binary = process.platform === 'win32' ? 'WowExport-Blender.exe' : 'WowExport-Blender';
 		log('Re-launching main process %s (%s)', binary, process.platform);
 		if (binary) {
 			const child = Bun.spawn([path.join(install_dir, binary)], {

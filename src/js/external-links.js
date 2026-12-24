@@ -12,6 +12,7 @@ const util = require('util');
 const STATIC_LINKS = {
 	'::GITHUB': 'https://github.com/Tzeentchnet/WowExport-Blender',
 	'::ISSUE_TRACKER': 'https://github.com/Tzeentchnet/WowExport-Blender/issues',
+	'::RELEASES': 'https://github.com/Tzeentchnet/WowExport-Blender/releases/latest',
 	'::ORIGINAL_PROJECT': 'https://github.com/Kruithne/wow.export'
 };
 

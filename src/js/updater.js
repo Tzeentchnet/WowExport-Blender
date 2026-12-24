@@ -12,6 +12,7 @@ const constants = require('./constants');
 const generics = require('./generics');
 const core = require('./core');
 const log = require('./log');
+const { parse_version, compare_versions } = require('./blender');
 
 let updateManifest;
 
@@ -22,21 +23,23 @@ let updateManifest;
 const checkForUpdates = async () => {
 	try {
 		const localManifest = nw.App.manifest;
-		const manifestURL = util.format(core.view.config.updateURL, localManifest.flavour) + 'update.json';
+		const manifestURL = util.format(core.view.config.updateURL, localManifest.flavour) + '.json';
 		log.write('Checking for updates (%s)...', manifestURL);
 
 		const manifest = await generics.getJSON(manifestURL);
 
 		assert(typeof manifest.guid === 'string', 'Update manifest does not contain a valid build GUID');
 		assert(typeof manifest.contents === 'object', 'Update manifest does not contain a valid contents list');
+		assert(typeof manifest.version === 'string', 'Update manifest does not contain a valid version');
 
-		if (manifest.guid !== localManifest.guid) {
+		// compare versions, so that builds made from newer sources are not replaced by the latest release.
+		if (compare_versions(parse_version(manifest.version), parse_version(localManifest.version)) > 0) {
 			updateManifest = manifest;
-			log.write('Update available, prompting using (%s != %s)', manifest.guid, localManifest.guid);
+			log.write('Update available (%s > %s)', manifest.version, localManifest.version);
 			return true;
 		}
 
-		log.write('Not updating (%s == %s)', manifest.guid, localManifest.guid);
+		log.write('Not updating (latest release is %s, this is %s)', manifest.version, localManifest.version);
 		return false;
 	} catch (e) {
 		log.write('Not updating due to error: %s', e.message);
@@ -45,7 +48,7 @@ const checkForUpdates = async () => {
 };
 
 /**
- * Apply an outstanding update.
+ * Apply an outstanding update. Does not return if successful, throws if the update failed.
  */
 const applyUpdate = async () => {
 	const entries = Object.entries(updateManifest.contents);
@@ -98,19 +101,13 @@ const applyUpdate = async () => {
 
 	core.showLoadingScreen(requiredFiles.length, 'Downloading updates...');
 
-	// Create .update directory here and then check if it exists and is writeable. If not, we can't continue.
-	try{
-		await generics.createDirectory(constants.UPDATE.DIRECTORY);
-		if(!await generics.directoryIsWritable(constants.UPDATE.DIRECTORY)) {
-			throw new Error('.update directory does not exist or is not writable');
-		}
-	}catch(e){
-		log.write('Failed to create directory for update files: %s', e.message);
-		core.view.loadingTitle = 'WowExport-Blender couldn\'t create the update directory. Ensure it has write permissions to its folder and restart the app, or update manually.';
-		return;
-	}
+	// everything in this directory gets installed, so remove what an earlier attempt may have left.
+	await generics.deleteDirectory(constants.UPDATE.DIRECTORY);
+	await generics.createDirectory(constants.UPDATE.DIRECTORY);
+	if (!await generics.directoryIsWritable(constants.UPDATE.DIRECTORY))
+		throw new Error('.update directory does not exist or is not writable');
 
-	const remoteEndpoint = util.format(core.view.config.updateURL, nw.App.manifest.flavour) + 'update';
+	const remoteEndpoint = util.format(core.view.config.updateURL, nw.App.manifest.flavour);
 	for (let i = 0, n = requiredFiles.length; i < n; i++) {
 		const node = requiredFiles[i];
 		const localFile = path.join(constants.UPDATE.DIRECTORY, node.file);
@@ -118,6 +115,10 @@ const applyUpdate = async () => {
 
 		await core.progressLoadingScreen(util.format('%d / %d (%s)', i + 1, n, downloadSize));
 		await generics.downloadFile(remoteEndpoint, localFile, node.meta.ofs, node.meta.compSize, true, node.meta.permissions);
+
+		// also catches a newer release being published while downloading.
+		if (await generics.getFileHash(localFile, 'sha256', 'hex') !== node.meta.hash)
+			throw new Error('Downloaded file does not match the update manifest: ' + node.file);
 	}
 
 	core.view.loadingTitle = 'Restarting application...';
@@ -133,37 +134,31 @@ const launchUpdater = async () => {
 	const helperApp = path.join(constants.UPDATE.ROOT, constants.UPDATE.HELPER);
 	const updatedApp = path.join(constants.UPDATE.DIRECTORY, constants.UPDATE.HELPER);
 
-	try {
-		log.write('Checking for updater application at %s', updatedApp);
-		const updaterExists = await generics.fileExists(updatedApp);
-		log.write('Updater exists check: %s', updaterExists);
+	log.write('Checking for updater application at %s', updatedApp);
+	const updaterExists = await generics.fileExists(updatedApp);
+	log.write('Updater exists check: %s', updaterExists);
 
-		if (updaterExists) {
-			log.write('Renaming updater from %s to %s', updatedApp, helperApp);
-			await fsp.rename(updatedApp, helperApp);
-			log.write('Updater renamed successfully');
-		}
-
-		log.write('Spawning updater process: %s with parent PID %d', helperApp, process.pid);
-
-		// Launch the updater application.
-		const child = cp.spawn(helperApp, [process.pid], { detached: true, stdio: 'ignore' });
-
-		child.on('error', (err) => {
-			log.write('ERROR: Failed to spawn updater: %s', err.message);
-			throw err;
-		});
-
-		await new Promise(resolve => setTimeout(resolve, 100));
-		log.write('Updater spawned successfully (PID: %d), detaching...', child.pid);
-
-		child.unref();
-		log.write('Exiting main process to allow update...');
-		process.exit();
-	} catch (e) {
-		log.write('Failed to restart for update: %s', e.message);
-		log.write(e);
+	if (updaterExists) {
+		log.write('Renaming updater from %s to %s', updatedApp, helperApp);
+		await fsp.rename(updatedApp, helperApp);
+		log.write('Updater renamed successfully');
 	}
+
+	log.write('Spawning updater process: %s with parent PID %d', helperApp, process.pid);
+
+	// Launch the updater application.
+	const child = cp.spawn(helperApp, [process.pid], { detached: true, stdio: 'ignore' });
+	await new Promise((resolve, reject) => {
+		child.once('spawn', resolve);
+		child.once('error', reject);
+	});
+
+	await new Promise(resolve => setTimeout(resolve, 100));
+	log.write('Updater spawned successfully (PID: %d), detaching...', child.pid);
+
+	child.unref();
+	log.write('Exiting main process to allow update...');
+	process.exit();
 };
 
 module.exports = { checkForUpdates, applyUpdate };

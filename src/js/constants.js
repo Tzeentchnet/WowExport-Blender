@@ -21,7 +21,7 @@ const UPDATE_ROOT = process.platform === 'darwin'
 	? path.resolve(nw.__dirname, '..', '..', '..', '..')
 	: INSTALL_PATH;
 
-const UPDATER_EXT = { win32: '.exe', darwin: '.app' };
+const UPDATER_EXT = { win32: '.exe' };
 
 const getBlenderBaseDir = () => {
 	const platform = os.platform();

@@ -16,7 +16,7 @@
 	"dbdFallbackURL": "https://www.kruithne.net/wow.export/data/dbd/?def=%s",
 	"dbdFilenameURL": "https://raw.githubusercontent.com/wowdev/WoWDBDefs/refs/heads/master/manifest.json",
 	"dbdFilenameFallbackURL": "https://www.kruithne.net/wow.export/data/dbd",
-	"updateURL": "https://www.kruithne.net/wow.export/update/%s/",
+	"updateURL": "https://github.com/Tzeentchnet/WowExport-Blender/releases/latest/download/update-%s",
 	"cacheExpiry": 7,
 	"cascLocale": 2,
 	"recentLocal": [],

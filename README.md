@@ -66,9 +66,9 @@ Then follow the build steps in [CONTRIBUTING.md](CONTRIBUTING.md#building-develo
 For plants to show up in Blender, export map tiles with this version and **Export Foliage** turned on. They are not supported yet on terrain with more than four texture layers, which is new in Midnight.
 
 ### Updates
-Automatic updates are off by default in this fork. The update server hosts the official releases, so updating would replace this version with one that does not have the changes above. To update this fork, pull the latest changes and build it again.
+On startup, the app updates itself if there is a newer [release](https://github.com/Tzeentchnet/WowExport-Blender/releases) of this fork. Start it with `--disable-auto-update` to turn this off. Until the first release, update by pulling the latest changes and building it again.
 
-To use the official version too, install it separately.
+The Blender extension and add-on are part of the app. If they are newer than what is installed in Blender, the app offers to update them.
 
 ### Tested on
 So far this has been tested on Windows with Blender 5.2 and 5.3.

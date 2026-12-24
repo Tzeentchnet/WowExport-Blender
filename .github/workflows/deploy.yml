@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - '*'
+permissions:
+  contents: write # to publish the release
 jobs: 
   build:
     name: Build and publish

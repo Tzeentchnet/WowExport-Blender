@@ -10,9 +10,8 @@
 // be removed as dead-code during compile.
 BUILD_RELEASE = process.env.BUILD_RELEASE === 'true';
 
-// auto-update is opt-in for this fork: the update server hosts official wow.export
-// releases, so updating would overwrite this build. pass --enable-auto-update to allow it.
-const ENABLE_AUTO_UPDATE = nw.App.argv.includes('--enable-auto-update');
+// check for --disable-auto-update flag
+const DISABLE_AUTO_UPDATE = nw.App.argv.includes('--disable-auto-update');
 
 /**
  * crash() is used to inform the user that the application has exploded.
@@ -620,22 +619,37 @@ document.addEventListener('click', function(e) {
 	tactKeys.load();
 
 	// Check for updates.
-	if (BUILD_RELEASE && ENABLE_AUTO_UPDATE) {
+	if (BUILD_RELEASE && !DISABLE_AUTO_UPDATE) {
 		core.showLoadingScreen(1, 'Checking for updates...');
 
-		updater.checkForUpdates().then(updateAvailable => {
+		updater.checkForUpdates().then(async updateAvailable => {
+			let updateFailed = false;
 			if (updateAvailable) {
-				updater.applyUpdate();
-			} else {
-				core.hideLoadingScreen();
-				modules.source_select.setActive();
-
-				// No update available, start checking Blender add-on.
-				modules.tab_blender.checkLocalVersion();
+				try {
+					// restarts the application if successful.
+					await updater.applyUpdate();
+				} catch (e) {
+					log.write('Failed to update: %s', e.message);
+					updateFailed = true;
+				}
 			}
+
+			core.hideLoadingScreen();
+			modules.source_select.setActive();
+
+			if (updateFailed) {
+				core.setToast('error', 'A new version is available, but it could not be installed. It can also be downloaded from GitHub.', {
+					'Download': () => ExternalLinks.open('::RELEASES'),
+					'View Log': () => log.openRuntimeLog()
+				}, -1);
+				return;
+			}
+
+			// No update available, start checking Blender add-on.
+			modules.tab_blender.checkLocalVersion();
 		});
 	} else {
-		// debug mode or auto-update not enabled, skip to blender add-on check
+		// debug mode or auto-update disabled, skip to blender add-on check
 		modules.tab_blender.checkLocalVersion();
 	}
 

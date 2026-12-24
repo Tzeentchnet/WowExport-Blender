@@ -645,7 +645,7 @@ const deflateBuffer = util.promisify(zlib.deflate);
 				entryCount++;
 			}
 
-			const manifestData = { contents, guid: buildGUID }
+			const manifestData = { contents, guid: buildGUID, version: meta.version };
 			const manifestOut = path.join(buildDir, build.updateBundle.manifest);
 			await fs.writeFile(manifestOut, JSON.stringify(manifestData, null, '\t'), 'utf8');
 			log.info('Update package built (*%s* (*%s* deflated) in *%d* files)', format_bytes(totalSize), format_bytes(compSize), entryCount);
