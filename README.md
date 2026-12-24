@@ -4,7 +4,7 @@
 
 WowExport-Blender is an independent fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
 
-For everything else, including official downloads, the full feature list and the roadmap, go to the [original project](https://github.com/Kruithne/wow.export).
+This page covers what the fork adds. For the full feature list, the roadmap and official downloads of wow.export, see the original project.
 
 > [!NOTE]
 > The original project was not interested in accepting pull requests for these improvements, which is why they are in an independent fork. It is developed separately and is not affiliated with or supported by the original project.
