@@ -12,6 +12,7 @@
 - Fixed export options covering "Clear All Equipment" on the Characters tab. These options are now in its settings.
 - Fixed items without a name having no icon, models or textures, and not being equippable. These are listed with "Show unknown items" enabled.
 - Fixed "Use 3D camera" on the Characters tab moving the character up, and not returning to the default view when disabled.
+- Fixed equipping an item set only adding the left shoulder.
 - Fixed equipment models being loaded twice, or left behind when quickly changing equipment.
 - Removed the community showcase from the home tab.
 

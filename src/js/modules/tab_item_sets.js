@@ -7,7 +7,7 @@ const log = require('../log');
 const db2 = require('../casc/db2');
 const DBItems = require('../db/caches/DBItems');
 const InstallType = require('../install-type');
-const { get_slot_name } = require('../wow/EquipmentSlots');
+const { get_slot_name, SHOULDER_SLOT_L, SHOULDER_SLOT_R } = require('../wow/EquipmentSlots');
 
 class ItemSet {
 	constructor(id, name, item_ids, first_item) {
@@ -104,8 +104,13 @@ module.exports = {
 			for (const item_id of set.item_ids) {
 				const slot_id = DBItems.getItemSlotId(item_id);
 				if (slot_id) {
-					this.$core.view.chrEquippedItems[slot_id] = item_id;
-					delete this.$core.view.chrEquippedItemSkins[slot_id];
+					// shoulders are a single item, but have a slot for each side.
+					const slot_ids = slot_id === SHOULDER_SLOT_L ? [SHOULDER_SLOT_L, SHOULDER_SLOT_R] : [slot_id];
+					for (const id of slot_ids) {
+						this.$core.view.chrEquippedItems[id] = item_id;
+						delete this.$core.view.chrEquippedItemSkins[id];
+					}
+
 					equipped_count++;
 				}
 			}
