@@ -1,3 +1,14 @@
+## 0.3.1 (unreleased)
+- Added help articles about Blender, characters and creatures, installing and updating, and missing files.
+- Improved existing help articles, with corrections and information about the Blender extension.
+- Improved speed of exporting map tiles, which takes about half the time.
+- Improved speed of opening the Models, Creatures, Items, Maps and Textures tabs.
+- Improved download size, with the Windows installer being a third of the size of the original.
+- Improved disk usage, by compressing installed files on Windows and removing unused files of previous versions.
+- Fixed "Import Last Export" in Blender not finding the export on macOS/Linux.
+- Fixed links between help articles not working.
+- Removed the community showcase from the home tab.
+
 ## 0.3.0 (23-12-2026)
 First release of WowExport-Blender, an independent fork of wow.export. It has its own name, install folder and settings, so it can be installed alongside wow.export.
 - Added an extension for Blender 5.0+, which imports OBJ, glTF/GLB and complete map tiles.

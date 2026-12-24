@@ -71,6 +71,16 @@ The exported files are identical to those of version 0.3.0, which the times are 
 - Textures no longer turn black in the original add-on on newer Blender versions ([#594](https://github.com/Kruithne/wow.export/pull/594) by Wobblucy).
 - Large buildings export without decoding the same textures repeatedly ([#591](https://github.com/Kruithne/wow.export/pull/591) by Wobblucy).
 
+### Updated help articles
+The help screen in the app has six new articles, and the existing ones were corrected and brought up to date:
+
+- Installing the Blender extension, importing into Blender, and exporting `.blend` files.
+- Exporting characters and creatures, with their animations, geosets and attachment points.
+- Installation and updates, and where your settings and exports are kept.
+- What to do when files are missing, encrypted or do not load.
+
+Open them with the question mark in the top-right corner of the app, or read them in [src/help_docs](src/help_docs).
+
 ### Streamlined builds
 **The Windows installer is a third of the size of the original, and the installed app takes up a quarter of the space**, with the same export features:
 
