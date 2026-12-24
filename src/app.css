@@ -1,4 +1,9 @@
 @charset "UTF-8";
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 :root {
 	--background: #343a40;
 	--background-trans: #343a40b3;

@@ -1,3 +1,10 @@
+/*!
+	WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Based on wow.export by Kruithne (https://github.com/Kruithne/wow.export)
+	Copyright (c) 2026 Tzeentchnet
+	License: MIT
+ */
+
 const path = require('path');
 const fsp = require('fs').promises;
 const log = require('../log');

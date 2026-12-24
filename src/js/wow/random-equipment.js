@@ -1,3 +1,10 @@
+/*!
+	WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Based on wow.export by Kruithne (https://github.com/Kruithne/wow.export)
+	Copyright (c) 2026 Tzeentchnet
+	License: MIT
+ */
+
 const DBItems = require('../db/caches/DBItems');
 const DBItemList = require('../db/caches/DBItemList');
 const DBItemModels = require('../db/caches/DBItemModels');

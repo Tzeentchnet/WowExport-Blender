@@ -1,3 +1,8 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const generics = require('../generics');
 const constants = require('../constants');
 const tactKeys = require('../casc/tact-keys');

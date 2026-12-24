@@ -16,6 +16,9 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
+# Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+# Changes copyright (c) 2026 Tzeentchnet, last modified 2026-12-23
+
 # <pep8-80 compliant>
 
 bl_info = {

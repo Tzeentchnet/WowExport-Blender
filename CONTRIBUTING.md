@@ -19,6 +19,35 @@ Contributions are accepted under the license of the code they change:
 
 Keep existing copyright and license notices in place, and credit the source of any code that is not your own.
 
+### File headers
+Files say where they come from and who changed them. Never edit or remove the original project's header.
+
+When changing a file from the original project for the first time, add the last two lines below to its header, with your own name:
+```js
+/*!
+	wow.export (https://github.com/Kruithne/wow.export)
+	Authors: Kruithne <kruithne@gmail.com>
+	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 <your name>
+ */
+```
+- If the file has no header, start a new one with `Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT` followed by the same two lines, using the comment style of the file.
+- If the file already has these lines, add your name to the last one, such as `Tzeentchnet and <your name>`.
+- In `addons/blender/io_scene_wowobj`, also end the last line with the date of your change, such as `, last modified 2026-12-23`, and update it with every later change. The GNU General Public License requires this.
+
+New files start with this header instead:
+```js
+/*!
+	WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Based on wow.export by Kruithne (https://github.com/Kruithne/wow.export)
+	Copyright (c) 2026 <your name>
+	License: MIT
+ */
+```
+New files in `addons/blender/wow_export` use the `SPDX` lines found in its other files.
+
 ## Building (Developers Only)
 
 ### Prerequisites
