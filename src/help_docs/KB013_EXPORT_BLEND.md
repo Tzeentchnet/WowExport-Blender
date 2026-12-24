@@ -12,6 +12,8 @@ Click on the arrow of the export button, and choose `Export Blend`. Then export 
 
 - Textures are packed inside the file, so you can move it or send it to someone.
 - Creatures and characters include animations and attachment points if you enabled `Export animations` and `Export attachment points`.
+- Opacity, tint and events of animations are included with the animations, see [KB012](::KB012).
+- If you enabled `Export cameras`, press `Numpad 0` to look through the camera of the model.
 - Buildings include the doodad sets you selected.
 - Map tiles are exported to one file each, with everything you enabled in the sidebar. For the best looking terrain, set `Terrain Texture Quality` to `Alpha Maps`.
 - Collision of buildings is included if `Export Model Collision` is enabled in the settings.

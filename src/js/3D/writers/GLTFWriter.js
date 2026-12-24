@@ -16,6 +16,8 @@ const BufferWrapper = require('../../buffer');
 const BoneMapper = require('../BoneMapper');
 const AttachmentMapper = require('../AttachmentMapper');
 const AnimMapper = require('../AnimMapper');
+const EventMapper = require('../EventMapper');
+const { NO_GLOBAL_SEQUENCE } = require('../loaders/M2Generics');
 const log = require('../../log');
 
 // See https://gist.github.com/mhenry07/e31d8c94db91fb823f2eed2fc1b43f15
@@ -28,6 +30,15 @@ const GLTF_UNSIGNED_INT = 0x1405;
 const GLTF_FLOAT = 0x1406;
 
 const GLTF_TRIANGLES = 0x0004;
+
+// How the tracks of a bone are exported. Interpolation above linear is not supported.
+const BONE_CHANNELS = [
+	{ track: 'translation', name: 'TRANS', type: 'VEC3', stride: 3 },
+	{ track: 'rotation', name: 'ROT', type: 'VEC4', stride: 4 },
+	{ track: 'scale', name: 'SCALE', type: 'VEC3', stride: 3 }
+];
+
+const MAX_INTERPOLATION = 1;
 
 /**
  * Calculate the minimum/maximum values of an array buffer.
@@ -82,22 +93,146 @@ function get_mesh_extras(mesh) {
 }
 
 /**
- * Get the scale keyframes of a bone. Animations which do not scale the bone themselves use
- * its scale from the first animation, which is what sizes attached equipment correctly.
- * @param {object} bone
- * @param {number} animation_index
+ * Check if a track loops on its own, no matter which animation is playing.
+ * @param {object} track
+ * @returns {boolean}
+ */
+function is_looping(track) {
+	return track.globalSeq !== NO_GLOBAL_SEQUENCE && track.timestamps[0]?.length > 0;
+}
+
+/**
+ * Get the keyframes of a looping track. Many of them never change, these only need the first.
+ * @param {object} track
  * @returns {{ timestamps: number[], values: Array<number[]> }}
  */
-function get_scale_keyframes(bone, animation_index) {
-	const { timestamps, values } = bone.scale;
-	if (timestamps[animation_index]?.length > 0)
-		return { timestamps: timestamps[animation_index], values: values[animation_index] };
+function get_loop_keyframes(track) {
+	const timestamps = track.timestamps[0];
+	const values = track.values[0];
+	if (values.every(value => is_equal(value, values[0])))
+		return { timestamps: [0], values: [values[0]] };
 
-	const fallback = values[0]?.[0];
-	if (fallback === undefined || fallback.every(v => v === 1))
-		return { timestamps: [], values: [] };
+	return { timestamps, values };
+}
 
-	return { timestamps: [0], values: [fallback] };
+/**
+ * @param {number[]} a
+ * @param {number[]} b
+ * @returns {boolean}
+ */
+function is_equal(a, b) {
+	return a.every((v, i) => v === b[i]);
+}
+
+/**
+ * Interpolate between two values, vectors with four components are rotations.
+ * @param {number[]} a
+ * @param {number[]} b
+ * @param {number} t
+ * @returns {number[]}
+ */
+function interpolate(a, b, t) {
+	const is_rotation = a.length === 4;
+	const sign = is_rotation && a.reduce((sum, v, i) => sum + v * b[i], 0) < 0 ? -1 : 1;
+	const result = Array.from(a, (v, i) => v * (1 - t) + b[i] * sign * t);
+	if (!is_rotation)
+		return result;
+
+	const length = Math.hypot(...result) || 1;
+	return result.map(v => v / length);
+}
+
+/**
+ * Get the rotation of a camera, which in glTF looks along -Z with +Y as up.
+ * @param {number[]} position
+ * @param {number[]} target
+ * @returns {number[]}
+ */
+function look_at(position, target) {
+	const x = target[0] - position[0];
+	const y = target[1] - position[1];
+	const z = target[2] - position[2];
+
+	// turn around the vertical axis, and then up or down
+	const yaw = Math.atan2(-x, -z) / 2;
+	const pitch = Math.atan2(y, Math.hypot(x, z)) / 2;
+
+	return [
+		Math.cos(yaw) * Math.sin(pitch),
+		Math.sin(yaw) * Math.cos(pitch),
+		-Math.sin(yaw) * Math.sin(pitch),
+		Math.cos(yaw) * Math.cos(pitch)
+	];
+}
+
+/**
+ * Repeat the keyframes of a looping track for as long as an animation takes.
+ * @param {object} track
+ * @param {number} loop - Duration of the loop, in milliseconds.
+ * @param {number} duration - Duration of the animation, in milliseconds.
+ * @returns {{ timestamps: number[], values: Array<number[]> }}
+ */
+function repeat_loop(track, loop, duration) {
+	const { timestamps: loop_timestamps, values: loop_values } = get_loop_keyframes(track);
+	if (loop_timestamps.length === 1 || !(loop > 0) || !(duration > 0))
+		return { timestamps: [0], values: [loop_values[0]] };
+
+	const timestamps = [];
+	const values = [];
+	for (let start = 0; start < duration; start += loop) {
+		for (let i = 0; i < loop_timestamps.length; i++) {
+			const time = start + loop_timestamps[i];
+			const last = timestamps.length - 1;
+
+			if (time > duration) {
+				if (i > 0 && track.interpolation > 0 && timestamps[last] < duration) {
+					timestamps.push(duration);
+					values.push(interpolate(values[last], loop_values[i], (duration - timestamps[last]) / (time - timestamps[last])));
+				}
+
+				return { timestamps, values };
+			}
+
+			if (last >= 0 && time <= timestamps[last]) {
+				if (is_equal(loop_values[i], values[last]))
+					continue;
+
+				// The loop does not end how it starts. Keyframes can not be at the same time.
+				timestamps[last] = Math.max(time - 1, ((timestamps[last - 1] ?? 0) + time) / 2);
+			}
+
+			timestamps.push(time);
+			values.push(loop_values[i]);
+		}
+	}
+
+	return { timestamps, values };
+}
+
+/**
+ * Get what glTF has no place for about an animation, for use by the Blender extension.
+ * Times are in seconds and bones are indices of the joints of the skin.
+ * @param {object} animation
+ * @param {Array<{ id: string, data: number, bone: number, time: number }>} [events]
+ * @param {number} bone_count
+ * @returns {object}
+ */
+function get_animation_extras(animation, events, bone_count) {
+	return {
+		wow_export: {
+			duration: animation.duration / 1000,
+			moveSpeed: animation.movespeed,
+			blendIn: animation.blendTimeIn / 1000,
+			blendOut: animation.blendTimeOut / 1000,
+			events: events?.map(({ id, data, bone, time }) => ({
+				id,
+				name: EventMapper.get_event_name(id),
+				time: time / 1000,
+				data,
+				bone: bone < bone_count ? bone : undefined
+			}))
+		}
+	};
 }
 
 class GLTFWriter {
@@ -118,6 +253,8 @@ class GLTFWriter {
 		this.bones = [];
 		this.inverseBindMatrices = [];
 		this.animations = [];
+		this.animation_events = [];
+		this.global_loops = [];
 
 		this.textures = new Map();
 		this.texture_buffers = new Map();
@@ -127,8 +264,28 @@ class GLTFWriter {
 		this.equipment_models = [];
 
 		this.attachments = [];
+		this.emitters = [];
+		this.cameras = [];
 
 		this.skins = null;
+		this.scale = 1;
+		this.surface_tracks = [];
+	}
+
+	/**
+	 * Set the size of the whole model.
+	 * @param {number} scale
+	 */
+	setScale(scale) {
+		this.scale = scale;
+	}
+
+	/**
+	 * Set the tracks which the render state of meshes refers to, see SurfaceTracks.
+	 * @param {object[]} tracks
+	 */
+	setSurfaceTracks(tracks) {
+		this.surface_tracks = tracks;
 	}
 
 	/**
@@ -214,11 +371,68 @@ class GLTFWriter {
 	}
 
 	/**
+	 * Set how long the loops of tracks which are not part of an animation take.
+	 * @param {number[]} loops - Durations in milliseconds.
+	 */
+	setGlobalLoops(loops) {
+		this.global_loops = loops;
+	}
+
+	/**
+	 * Set what happens during each of the animations, such as footsteps.
+	 * @param {Array<Array<{ id: string, data: number, bone: number, time: number }>>} events - Time is in milliseconds.
+	 */
+	setAnimationEvents(events) {
+		this.animation_events = events;
+	}
+
+	/**
 	 * Set the attachment points for this writer, which are exported as nodes without a mesh.
 	 * @param {Array} attachments - Array of {id, bone, position}, in the space of the model.
 	 */
 	setAttachments(attachments) {
 		this.attachments = attachments;
+	}
+
+	/**
+	 * Set the particle emitters, which are exported as nodes with their settings.
+	 * @param {Array<{ bone: number, position: number[], info: object }>} emitters - In the space of the model.
+	 */
+	setParticleEmitters(emitters) {
+		this.emitters = emitters;
+	}
+
+	/**
+	 * Set the cameras for this writer.
+	 * @param {Array<{ type: number, name: string, position: number[], target: number[], near: number, far: number, fov: number, aspect: number }>} cameras
+	 */
+	setCameras(cameras) {
+		this.cameras = cameras;
+	}
+
+	/**
+	 * Get the keyframes of a bone during an animation. Animations which do not scale the bone
+	 * themselves use its scale from the first animation, which is what sizes attached equipment
+	 * correctly.
+	 * @param {object} bone
+	 * @param {string} name - Name of the track.
+	 * @param {number} animation_index
+	 * @returns {{ timestamps: number[], values: Array<number[]> }}
+	 */
+	_get_keyframes(bone, name, animation_index) {
+		const track = bone[name];
+		if (is_looping(track))
+			return repeat_loop(track, this.global_loops[track.globalSeq], this.animations[animation_index]?.duration);
+
+		const timestamps = track.timestamps[animation_index];
+		if (timestamps?.length > 0)
+			return { timestamps, values: track.values[animation_index] };
+
+		const fallback = name === 'scale' ? track.values[0]?.[0] : undefined;
+		if (fallback === undefined || fallback.every(v => v === 1))
+			return { timestamps: [], values: [] };
+
+		return { timestamps: [0], values: [fallback] };
 	}
 
 	/**
@@ -331,6 +545,7 @@ class GLTFWriter {
 			nodes: [
 				{
 					name: this.name,
+					scale: this.scale === 1 ? undefined : Array(3).fill(this.scale),
 					children: []
 				}
 			],
@@ -383,7 +598,7 @@ class GLTFWriter {
 			],
 			meshes: [],
 			scene: 0,
-			extras: this.skins ? { wow_export: this.skins } : undefined
+			extras: this.skins || this.surface_tracks.length > 0 ? { wow_export: { ...this.skins, tracks: this.surface_tracks } } : undefined
 		};
 
 		const primitive_attributes = {
@@ -421,6 +636,7 @@ class GLTFWriter {
 		let idx_bone_joints = -1
 		let idx_bone_weights = -1;
 		const animationBufferMap = new Map();
+		const loop_data = [];
 
 		if (bones.length > 0) {
 			idx_bone_joints = add_buffered_accessor({
@@ -467,47 +683,23 @@ class GLTFWriter {
 
 			const animation_buffer_lookup_map = new Map();
 
-			// Animations without any keyframes (such as aliases) are left empty.
-			const has_keyframes = this.animations.map((_, i) => bones.some(bone =>
-				[bone.translation, bone.rotation, bone.scale].some(track => track.timestamps[i]?.length > 0)
-			));
+			// Animations without any keyframes (such as aliases) are left empty. Tracks which loop
+			// on their own are part of all others, including those where nothing else moves.
+			const has_loops = bones.some(bone => BONE_CHANNELS.some(({ track }) => is_looping(bone[track])));
+			const has_keyframes = this.animations.map(({ flags }, i) =>
+				(has_loops && (flags & 0x20) !== 0 && (flags & 0x40) === 0) ||
+				bones.some(bone => BONE_CHANNELS.some(({ track }) => !is_looping(bone[track]) && bone[track].timestamps[i]?.length > 0))
+			);
 
 			if (core.view.config.modelsExportAnimations) {
 				for (var animationIndex = 0; animationIndex < this.animations.length; animationIndex++) {
 					var requiredBufferSize = 0;
-					for (const bone of this.bones) {
-						// Timestamps are all floats (uints originally), so 4 bytes each.
-						for (let i = 0; i < bone.translation.timestamps.length; i++) {
-							if (i == animationIndex && bone.translation.interpolation < 2) {
-								requiredBufferSize += bone.translation.timestamps[i].length * 4;
-								break;
-							}
-						}
-
-						for (let i = 0; i < bone.rotation.timestamps.length; i++) {
-							if (i == animationIndex && bone.rotation.interpolation < 2) {
-								requiredBufferSize += bone.rotation.timestamps[i].length * 4;
-								break;
-							}
-						}
-
-						// Scale timestamps, with a Vector3 value for each.
-						if (has_keyframes[animationIndex] && bone.scale.interpolation < 2)
-							requiredBufferSize += get_scale_keyframes(bone, animationIndex).timestamps.length * (4 + 3 * 4);
-
-						// Vector3 values
-						for (let i = 0; i < bone.translation.values.length; i++) {
-							if (i == animationIndex && bone.translation.interpolation < 2) {
-								requiredBufferSize += bone.translation.values[i].length * 3 * 4;
-								break;
-							}
-						}
-
-						// Quaternion values
-						for (let i = 0; i < bone.rotation.values.length; i++) {
-							if (i == animationIndex && bone.rotation.interpolation < 2) {
-								requiredBufferSize += bone.rotation.values[i].length * 4 * 4;
-								break;
+					if (has_keyframes[animationIndex]) {
+						// A float for the timestamp of each keyframe, followed by its value.
+						for (const bone of bones) {
+							for (const { track, stride } of BONE_CHANNELS) {
+								if (bone[track].interpolation <= MAX_INTERPOLATION)
+									requiredBufferSize += this._get_keyframes(bone, track, animationIndex).timestamps.length * (1 + stride) * 4;
 							}
 						}
 					}
@@ -532,12 +724,13 @@ class GLTFWriter {
 				// Animations
 				root.animations = [];
 
-				for (const animation of this.animations) {
+				for (const [index, animation] of this.animations.entries()) {
 					root.animations.push(
 						{
 							"samplers" : [],
 							"channels" : [],
-							"name" : AnimMapper.get_anim_name(animation.id) + " (ID " + animation.id + " variation " + animation.variationIndex + ")"
+							"name" : AnimMapper.get_anim_name(animation.id) + " (ID " + animation.id + " variation " + animation.variationIndex + ")",
+							"extras": get_animation_extras(animation, this.animation_events[index], bones.length)
 						}
 					);
 				}
@@ -547,6 +740,7 @@ class GLTFWriter {
 			const stand_index = Math.max(this.animations.findIndex(e => e.id === 0 && e.variationIndex === 0), 0);
 
 			// Add bone nodes.
+			const loops = [];
 			for (let bi = 0; bi < bones.length; bi++) {
 				const nodeIndex = nodes.length;
 				const bone = bones[bi];
@@ -584,17 +778,17 @@ class GLTFWriter {
 				const rest_translation = node.translation ?? [0, 0, 0];
 
 				if (posed_bones.has(bi)) {
-					const translation = bone.translation.values[stand_index]?.[0];
+					const translation = this._get_keyframes(bone, 'translation', stand_index).values[0];
 					if (translation)
 						node.translation = rest_translation.map((v, i) => v + translation[i]);
 
-					const rotation = bone.rotation.values[stand_index]?.[0];
+					const rotation = this._get_keyframes(bone, 'rotation', stand_index).values[0];
 					if (rotation) {
 						const length = Math.hypot(...rotation);
 						node.rotation = Array.from(rotation, v => v / length);
 					}
 
-					const scale = get_scale_keyframes(bone, stand_index).values[0];
+					const scale = this._get_keyframes(bone, 'scale', stand_index).values[0];
 					if (scale)
 						node.scale = Array.from(scale);
 				}
@@ -624,434 +818,138 @@ class GLTFWriter {
 				if (!core.view.config.modelsExportAnimations)
 					continue;
 
-				// Check interpolation, right now we only support NONE (0, hopefully matches glTF STEP), LINEAR (1). The rest (2 - bezier spline, 3 - hermite spline) will require... well, math.
-				if (bone.translation.interpolation < 2) {
-					// Sanity check -- check if the timestamps/values array are the same length as the amount of animations.
-					if (bone.translation.timestamps.length != 0 && bone.translation.timestamps.length != this.animations.length) {
-						log.write("timestamps array length (" + bone.translation.timestamps.length + ") does not match the amount of animations (" + this.animations.length + "), skipping bone " + bi);
+				for (const { track, name, type, stride } of BONE_CHANNELS) {
+					// NONE (0) is STEP in glTF and LINEAR (1) is the same. The rest (2 - bezier spline, 3 - hermite spline) will require... well, math.
+					if (bone[track].interpolation > MAX_INTERPOLATION) {
+						log.write("Bone " + bi + " has unsupported interpolation type for " + track + ", skipping.");
 						continue;
 					}
 
-					if (bone.translation.values.length != 0 && bone.translation.values.length != this.animations.length) {
-						log.write("values array length (" + bone.translation.timestamps.length + ") does not match the amount of animations (" + this.animations.length + "), skipping bone " + bi);
-						continue;
-					}
+					const interpolation = bone[track].interpolation === 0 ? 'STEP' : 'LINEAR';
+					const to_output = track === 'translation' ? value => value.map((v, axis) => v + rest_translation[axis]) : value => value;
 
-					// TIMESTAMPS
-					for (let i = 0; i < bone.translation.timestamps.length; i++) {
-						if (bone.translation.timestamps[i].length == 0)
-							continue;
+					if (is_looping(bone[track]))
+						loops.push({ node: joint_index, path: track, type, stride, interpolation, to_output, track: bone[track] });
 
-						const animName = this.animations[i].id + "-" + this.animations[i].variationIndex;
-						const animationBuffer = animationBufferMap.get(animName);
-
-						// pair timestamps with values and sort to maintain gltf 2.0 spec compliance
-						const anim_duration = this.animations[i].duration;
-						const paired = [];
-						for (let j = 0; j < bone.translation.timestamps[i].length; j++) {
-							const raw_ts = bone.translation.timestamps[i][j];
-							let norm_ts = raw_ts;
-							if (anim_duration > 0) {
-								norm_ts = raw_ts % anim_duration;
-								// preserve end-of-loop keyframe instead of wrapping to 0
-								if (norm_ts === 0 && raw_ts > 0)
-									norm_ts = anim_duration;
-							}
-							const time = norm_ts / 1000;
-							paired.push({ time, value: bone.translation.values[i][j].map((v, axis) => v + rest_translation[axis]) });
-						}
-
-						// sort by time to ensure strictly increasing timestamps (required by gltf 2.0 spec)
-						paired.sort((a, b) => a.time - b.time);
-
-						// Add new bufferView for bone timestamps.
-						// note: byteOffset stored here is relative to animation buffer, will be updated later for glb
-						root.bufferViews.push({
-							buffer: animation_buffer_lookup_map.get(this.animations[i].id + "-" + this.animations[i].variationIndex),
-							byteLength: paired.length * 4,
-							byteOffset: animationBuffer.offset,
-							name: 'TRANS_TIMESTAMPS_' + bi + '_' + i,
-						});
-
-						root.animations[i].samplers.push(
-							{
-								"input": 0, // Timestamps accessor index is set later
-								"interpolation": bone.translation.interpolation == 0 ? "STEP" : "LINEAR",
-								"output": 0, // Values accessor index is set later
-							}
-						);
-
-						let time_min = 0;
-						let time_max = anim_duration / 1000;
-
-						for (const entry of paired)
-							animationBuffer.writeFloatLE(entry.time);
-
-						// Add new SCALAR accessor for this bone's translation timestamps as floats.
-						root.accessors.push({
-							name: 'TRANS_TIMESTAMPS_' + bi + '_' + i,
-							bufferView: root.bufferViews.length - 1,
-							byteOffset: 0,
-							type: "SCALAR",
-							componentType: 5126, // Float
-							min: [time_min],
-							max: [time_max]
-						});
-
-						root.animations[i].samplers[root.animations[i].samplers.length - 1].input = root.accessors.length - 1;
-
-						root.accessors[root.accessors.length - 1].count = paired.length;
-
-						// VALUES
-						// Add new bufferView for bone timestamps.
-						root.bufferViews.push({
-							buffer: animation_buffer_lookup_map.get(this.animations[i].id + "-" + this.animations[i].variationIndex),
-							byteLength: paired.length * 3 * 4,
-							byteOffset: animationBuffer.offset,
-							name: 'TRANS_VALUES_' + bi + '_' + i,
-						});
-
-						// Write out bone values to buffer in sorted order
-						let min = [9999999, 9999999, 9999999];
-						let max = [-9999999, -9999999, -9999999];
-						for (const entry of paired) {
-							animationBuffer.writeFloatLE(entry.value[0]);
-							animationBuffer.writeFloatLE(entry.value[1]);
-							animationBuffer.writeFloatLE(entry.value[2]);
-
-							if (entry.value[0] < min[0])
-								min[0] = entry.value[0];
-
-							if (entry.value[1] < min[1])
-								min[1] = entry.value[1];
-
-							if (entry.value[2] < min[2])
-								min[2] = entry.value[2];
-
-							if (entry.value[0] > max[0])
-								max[0] = entry.value[0];
-
-							if (entry.value[1] > max[1])
-								max[1] = entry.value[1];
-
-							if (entry.value[2] > max[2])
-								max[2] = entry.value[2];
-						}
-
-						// Add new VEC3 accessor for this bone's translation values.
-						root.accessors.push({
-							name: 'TRANS_VALUES_' + bi + '_' + i,
-							bufferView: root.bufferViews.length - 1,
-							byteOffset: 0,
-							type: "VEC3",
-							componentType: 5126, // Float
-							min: min,
-							max: max
-						});
-
-						root.animations[i].samplers[root.animations[i].samplers.length - 1].output = root.accessors.length - 1;
-
-						root.accessors[root.accessors.length - 1].count = bone.translation.values[i].length;
-
-						root.animations[i].channels.push(
-							{	
-								"sampler": root.animations[i].samplers.length - 1, 
-								"target": {
-									"node": joint_index,
-									"path": "translation"
-								}
-							}
-						);
-					}
-				} else { 
-					log.write("Bone " + bi + " has unsupported interpolation type for translation, skipping.");
-				}
-				
-				if (bone.rotation.interpolation < 2) {
-					// ROTATION
-					for (let i = 0; i < bone.rotation.timestamps.length; i++) {
-						if (bone.rotation.timestamps[i].length == 0)
-							continue;
-
-						const animName = this.animations[i].id + "-" + this.animations[i].variationIndex;
-						const animationBuffer = animationBufferMap.get(animName);
-
-						// pair timestamps with values and sort to maintain gltf 2.0 spec compliance
-						const anim_duration = this.animations[i].duration;
-						const paired = [];
-						for (let j = 0; j < bone.rotation.timestamps[i].length; j++) {
-							const raw_ts = bone.rotation.timestamps[i][j];
-							let norm_ts = raw_ts;
-							if (anim_duration > 0) {
-								norm_ts = raw_ts % anim_duration;
-								// preserve end-of-loop keyframe instead of wrapping to 0
-								if (norm_ts === 0 && raw_ts > 0)
-									norm_ts = anim_duration;
-							}
-							const time = norm_ts / 1000;
-							paired.push({ time, value: bone.rotation.values[i][j] });
-						}
-
-						// sort by time to ensure strictly increasing timestamps (required by gltf 2.0 spec)
-						paired.sort((a, b) => a.time - b.time);
-
-						// Add new bufferView for bone timestamps.
-						root.bufferViews.push({
-							buffer: animation_buffer_lookup_map.get(this.animations[i].id + "-" + this.animations[i].variationIndex),
-							byteLength: paired.length * 4,
-							byteOffset: animationBuffer.offset,
-							name: 'ROT_TIMESTAMPS_' + bi + '_' + i,
-						});
-
-						root.animations[i].samplers.push(
-							{
-								"input": 0, // Timestamps accessor index is set later
-								"interpolation": bone.rotation.interpolation == 0 ? "STEP" : "LINEAR",
-								"output": 0, // Values accessor index is set later
-							}
-						);
-
-						let time_min = 0;
-						let time_max = anim_duration / 1000;
-
-						for (const entry of paired)
-							animationBuffer.writeFloatLE(entry.time);
-
-						// Add new SCALAR accessor for this bone's rotation timestamps as floats.
-						root.accessors.push({
-							name: 'ROT_TIMESTAMPS_' + bi + '_' + i,
-							bufferView: root.bufferViews.length - 1,
-							byteOffset: 0,
-							type: "SCALAR",
-							componentType: 5126, // Float
-							min: [time_min],
-							max: [time_max]
-						});
-
-						root.animations[i].samplers[root.animations[i].samplers.length - 1].input = root.accessors.length - 1;
-
-						root.accessors[root.accessors.length - 1].count = paired.length;
-
-						// VALUES
-						// Add new bufferView for bone timestamps.
-						root.bufferViews.push({
-							buffer: animation_buffer_lookup_map.get(this.animations[i].id + "-" + this.animations[i].variationIndex),
-							byteLength: paired.length * 4 * 4,
-							byteOffset: animationBuffer.offset,
-							name: 'ROT_VALUES_' + bi + '_' + i,
-						});
-
-						// Write out bone values to buffer in sorted order
-						let min = [9999999, 9999999, 9999999, 9999999];
-						let max = [-9999999, -9999999, -9999999, -9999999];
-						for (const entry of paired) {
-							animationBuffer.writeFloatLE(entry.value[0]);
-							animationBuffer.writeFloatLE(entry.value[1]);
-							animationBuffer.writeFloatLE(entry.value[2]);
-							animationBuffer.writeFloatLE(entry.value[3]);
-
-							if (entry.value[0] < min[0])
-								min[0] = entry.value[0];
-
-							if (entry.value[1] < min[1])
-								min[1] = entry.value[1];
-
-							if (entry.value[2] < min[2])
-								min[2] = entry.value[2];
-
-							if (entry.value[3] < min[3])
-								min[3] = entry.value[3];
-
-							if (entry.value[0] > max[0])
-								max[0] = entry.value[0];
-
-							if (entry.value[1] > max[1])
-								max[1] = entry.value[1];
-
-							if (entry.value[2] > max[2])
-								max[2] = entry.value[2];
-
-							if (entry.value[3] > max[3])
-								max[3] = entry.value[3];
-						}
-
-						// Add new VEC3 accessor for this bone's rotation values.
-						root.accessors.push({
-							name: 'ROT_VALUES_' + bi + '_' + i,
-							bufferView: root.bufferViews.length - 1,
-							byteOffset: 0,
-							type: "VEC4",
-							componentType: 5126, // Float
-							min: min,
-							max: max
-						});
-
-						root.animations[i].samplers[root.animations[i].samplers.length - 1].output = root.accessors.length - 1;
-
-						root.accessors[root.accessors.length - 1].count = bone.rotation.values[i].length;
-
-						root.animations[i].channels.push(
-							{	
-								"sampler": root.animations[i].samplers.length - 1, 
-								"target": {
-									"node": joint_index,
-									"path": "rotation"
-								}
-							}
-						);
-					}
-				} else { 
-					log.write("Bone " + bi + " has unsupported interpolation type for rotation, skipping.");
-				}
-
-				if (bone.scale.interpolation < 2) {
-					// SCALING
 					for (let i = 0; i < this.animations.length; i++) {
 						if (!has_keyframes[i])
 							continue;
 
-						const { timestamps, values } = get_scale_keyframes(bone, i);
-						if (timestamps.length == 0)
+						const { timestamps, values } = this._get_keyframes(bone, track, i);
+						if (timestamps.length === 0)
 							continue;
 
 						const animName = this.animations[i].id + "-" + this.animations[i].variationIndex;
 						const animationBuffer = animationBufferMap.get(animName);
+						const buffer = animation_buffer_lookup_map.get(animName);
 
 						// pair timestamps with values and sort to maintain gltf 2.0 spec compliance
-						const anim_duration = this.animations[i].duration;
-						const paired = [];
-						for (let j = 0; j < timestamps.length; j++) {
-							const raw_ts = timestamps[j];
-							let norm_ts = raw_ts;
-							if (anim_duration > 0) {
-								norm_ts = raw_ts % anim_duration;
-								// preserve end-of-loop keyframe instead of wrapping to 0
-								if (norm_ts === 0 && raw_ts > 0)
-									norm_ts = anim_duration;
-							}
-							const time = norm_ts / 1000;
-							paired.push({ time, value: values[j] });
-						}
-
-						// sort by time to ensure strictly increasing timestamps (required by gltf 2.0 spec)
+						const paired = timestamps.map((time, j) => ({ time: time / 1000, value: to_output(values[j]) }));
 						paired.sort((a, b) => a.time - b.time);
 
-						// Add new bufferView for bone timestamps.
+						// note: byteOffset stored here is relative to animation buffer, will be updated later for glb
 						root.bufferViews.push({
-							buffer: animation_buffer_lookup_map.get(this.animations[i].id + "-" + this.animations[i].variationIndex),
+							buffer,
 							byteLength: paired.length * 4,
 							byteOffset: animationBuffer.offset,
-							name: 'SCALE_TIMESTAMPS_' + bi + '_' + i,
+							name: name + '_TIMESTAMPS_' + bi + '_' + i,
 						});
-
-						root.animations[i].samplers.push(
-							{
-								"input": 0, // Timestamps accessor index is set later
-								"interpolation": bone.scale.interpolation == 0 ? "STEP" : "LINEAR",
-								"output": 0, // Values accessor index is set later
-							}
-						);
-
-						let time_min = 0;
-						let time_max = anim_duration / 1000;
 
 						for (const entry of paired)
 							animationBuffer.writeFloatLE(entry.time);
 
-						// Add new SCALAR accessor for this bone's scale timestamps as floats.
-						root.accessors.push({
-							name: 'SCALE_TIMESTAMPS_' + bi + '_' + i,
+						const input = root.accessors.push({
+							name: name + '_TIMESTAMPS_' + bi + '_' + i,
 							bufferView: root.bufferViews.length - 1,
 							byteOffset: 0,
-							type: "SCALAR",
-							componentType: 5126, // Float
-							min: [time_min],
-							max: [time_max]
-						});
+							type: 'SCALAR',
+							componentType: GLTF_FLOAT,
+							min: [0],
+							max: [this.animations[i].duration / 1000],
+							count: paired.length
+						}) - 1;
 
-						root.animations[i].samplers[root.animations[i].samplers.length - 1].input = root.accessors.length - 1;
-
-						root.accessors[root.accessors.length - 1].count = paired.length;
-
-						// VALUES
-						// Add new bufferView for bone timestamps.
 						root.bufferViews.push({
-							buffer: animation_buffer_lookup_map.get(this.animations[i].id + "-" + this.animations[i].variationIndex),
-							byteLength: paired.length * 3 * 4,
+							buffer,
+							byteLength: paired.length * stride * 4,
 							byteOffset: animationBuffer.offset,
-							name: 'SCALE_VALUES_' + bi + '_' + i,
+							name: name + '_VALUES_' + bi + '_' + i,
 						});
 
-						// Write out bone values to buffer in sorted order
-						let min = [9999999, 9999999, 9999999];
-						let max = [-9999999, -9999999, -9999999];
-						for (const entry of paired) {
-							animationBuffer.writeFloatLE(entry.value[0]);
-							animationBuffer.writeFloatLE(entry.value[1]);
-							animationBuffer.writeFloatLE(entry.value[2]);
-
-							if (entry.value[0] < min[0])
-								min[0] = entry.value[0];
-
-							if (entry.value[1] < min[1])
-								min[1] = entry.value[1];
-
-							if (entry.value[2] < min[2])
-								min[2] = entry.value[2];
-
-							if (entry.value[0] > max[0])
-								max[0] = entry.value[0];
-
-							if (entry.value[1] > max[1])
-								max[1] = entry.value[1];
-
-							if (entry.value[2] > max[2])
-								max[2] = entry.value[2];
+						const min = Array(stride).fill(Infinity);
+						const max = Array(stride).fill(-Infinity);
+						for (const { value } of paired) {
+							for (let axis = 0; axis < stride; axis++) {
+								animationBuffer.writeFloatLE(value[axis]);
+								min[axis] = Math.min(min[axis], value[axis]);
+								max[axis] = Math.max(max[axis], value[axis]);
+							}
 						}
 
-						// Add new VEC3 accessor for this bone's scale values.
-						root.accessors.push({
-							name: 'SCALE_VALUES_' + bi + '_' + i,
+						const output = root.accessors.push({
+							name: name + '_VALUES_' + bi + '_' + i,
 							bufferView: root.bufferViews.length - 1,
 							byteOffset: 0,
-							type: "VEC3",
-							componentType: 5126, // Float
-							min: min,
-							max: max
-						});
+							type,
+							componentType: GLTF_FLOAT,
+							min,
+							max,
+							count: paired.length
+						}) - 1;
 
-						root.animations[i].samplers[root.animations[i].samplers.length - 1].output = root.accessors.length - 1;
-
-						root.accessors[root.accessors.length - 1].count = paired.length;
-
-						root.animations[i].channels.push(
-							{	
-								"sampler": root.animations[i].samplers.length - 1, 
-								"target": {
-									"node": joint_index,
-									"path": "scale"
-								}
-							}
-						);
+						const { samplers, channels } = root.animations[i];
+						samplers.push({ input, interpolation, output });
+						channels.push({ sampler: samplers.length - 1, target: { node: joint_index, path: track } });
 					}
-				} else { 
-					log.write("Bone " + bi + " has unsupported interpolation type for scale, skipping.");
 				}
 			}
 
-			for (const { id, bone, position } of this.attachments) {
+			// The original keyframes of the loops, as their duration differs from that of animations.
+			if (loops.length > 0) {
+				skin.extras = { wow_export: { loops: loops.map(({ node, path, type, stride, interpolation, to_output, track }) => {
+					const add_values = (values, type, stride) => {
+						const accessor = add_buffered_accessor({ byteOffset: 0, componentType: GLTF_FLOAT, count: 0, type }, undefined);
+						loop_data.push({ accessor, values, stride });
+						return accessor;
+					};
+
+					const { timestamps, values } = get_loop_keyframes(track);
+					return {
+						node,
+						path,
+						interpolation,
+						input: add_values(timestamps.map(time => time / 1000), 'SCALAR', 1),
+						output: add_values(values.flatMap(value => Array.from(to_output(value))), type, stride)
+					};
+				}) } };
+			}
+
+			const add_point = (name, bone, position, extras) => {
 				const bone_node = bone_lookup_map.get(bone);
 				if (bone_node === undefined)
-					continue;
+					return;
 
 				bone_node.children ??= [];
 				bone_node.children.push(nodes.length);
-				nodes.push({
-					name: AttachmentMapper.get_attachment_name(id),
-					translation: position.map((v, i) => v - bones[bone].pivot[i]),
-					extras: { wow_export: { attachment: id } }
-				});
-			}
+				nodes.push({ name, translation: position.map((v, i) => v - bones[bone].pivot[i]), extras: { wow_export: extras } });
+			};
+
+			for (const { id, bone, position } of this.attachments)
+				add_point(AttachmentMapper.get_attachment_name(id), bone, position, { attachment: id });
+
+			for (const [index, { bone, position, info }] of this.emitters.entries())
+				add_point('Particles_' + index, bone, position, { particles: info });
+		}
+
+		if (this.cameras.length > 0) {
+			root.cameras = this.cameras.map(({ name, near, far, fov, aspect }) => ({
+				name,
+				type: 'perspective',
+				perspective: { aspectRatio: aspect, yfov: fov, znear: near, zfar: far }
+			}));
+
+			for (const [camera, { type, name, position, target }] of this.cameras.entries())
+				add_scene_node({ name: this.name + '_' + name, camera, translation: position, rotation: look_at(position, target), extras: { wow_export: { camera: type } } });
 		}
 
 		if (this.textures.size > 0) {
@@ -1205,6 +1103,9 @@ class GLTFWriter {
 			writeData(idx_bone_joints, this.boneIndices, 4, GLTF_UNSIGNED_BYTE);
 			writeData(idx_bone_weights, this.boneWeights, 4, GLTF_UNSIGNED_BYTE);
 			writeData(idx_inv_bind, this.inverseBindMatrices, 16, GLTF_FLOAT);
+
+			for (const { accessor, values, stride } of loop_data)
+				writeData(accessor, values, stride, GLTF_FLOAT);
 		}
 
 		for (let i = 0, n = this.uvs.length; i < n; i++)  {

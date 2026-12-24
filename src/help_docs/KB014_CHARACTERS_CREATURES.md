@@ -1,4 +1,4 @@
-! characters creatures npc models animations geosets equipment armor weapons gltf obj stl attachments pose
+! characters creatures npc models animations size scale cameras portrait particles geosets equipment armor weapons gltf obj stl attachments pose
 # KB014: Exporting Characters and Creatures
 Characters are created in the `Characters` tab, and NPCs and monsters are in the `Creatures` tab. The `Models` tab has all models in the game, which includes both, but without their equipment.
 
@@ -31,6 +31,13 @@ For OBJ and STL, choose an animation in the preview and pause it at the frame yo
 `Export attachment points` adds the points where the game attaches weapons, armor and effects. In Blender these become empties, which you can parent your own objects to. They follow the animations of the model, as shown by the orange dots below.
 
 ![attachment points](res/KB014_attachments.webp)
+
+## Size, Cameras and Particles
+These options are next to `Export attachment points`, and are for glTF, GLB and Blend:
+
+- `Export creature size`: Many creatures are larger or smaller in the game than their model is. Enable this to export them with that size. This is only in the `Creatures` tab.
+- `Export cameras`: Adds the cameras which the game uses for the portrait and the character window. They work in any software that supports cameras in glTF files.
+- `Export particle emitters`: Adds the position and settings of particle effects, for recreating them in Blender. See [KB012](::KB012).
 
 ## Geosets
 The parts of a model that can be switched on and off are called geosets, such as hairstyles, beards, gloves and capes. Only the enabled ones are exported.

@@ -16,12 +16,15 @@ const listfile = require('../../casc/listfile');
 const BLPFile = require('../../casc/blp');
 const M2Loader= require('../loaders/M2Loader');
 const SKELLoader = require('../loaders/SKELLoader');
+const { NO_GLOBAL_SEQUENCE } = require('../loaders/M2Generics');
 const OBJWriter = require('../writers/OBJWriter');
 const MTLWriter = require('../writers/MTLWriter');
 const STLWriter = require('../writers/STLWriter');
 const JSONWriter = require('../writers/JSONWriter');
 const GLTFWriter = require('../writers/GLTFWriter');
 const GeosetMapper = require('../GeosetMapper');
+const SurfaceTracks = require('../SurfaceTracks');
+const { read_cameras, read_particle_emitters } = require('../loaders/M2Extras');
 const { get_display_texture_index } = require('../ReplaceableTextures');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
@@ -42,6 +45,11 @@ const M2_ALPHA_CUTOFF = 128 / 255;
 
 // opaque, alpha key and alpha, the modes after these are for effects
 const LAST_SOLID_BLEND_MODE = 2;
+
+// Events which are left at the start of animations that do not use them. This is the case if
+// they are there in more animations than this, models which use them properly have far less.
+const PLACEHOLDER_EVENTS = ['$HIT', '$CST'];
+const PLACEHOLDER_RATIO = 0.25;
 
 /**
  * Get the glTF material properties for a texture unit.
@@ -66,11 +74,11 @@ const get_variant_texture = (textureType, textures) => {
 };
 
 /**
- * Convert the position of an attachment point from the coordinates of the game.
+ * Convert a position from the coordinates of the game.
  * @param {number[]} position
  * @returns {number[]}
  */
-const convert_attachment_position = ([x, y, z]) => [x, z, -y];
+const convert_position = ([x, y, z]) => [x, z, -y];
 
 /**
  * Get the attachment points of a model. Like in the preview, the ones in the model itself have
@@ -85,7 +93,7 @@ const get_attachments = (m2, skel) => {
 	return [...ids].sort((a, b) => a - b)
 		.map(id => m2.getAttachmentById(id) ?? skel?.getAttachmentById(id))
 		.filter(e => e)
-		.map(({ id, bone, position }) => ({ id, bone, position: convert_attachment_position(position) }));
+		.map(({ id, bone, position }) => ({ id, bone, position: convert_position(position) }));
 };
 
 /**
@@ -93,26 +101,46 @@ const get_attachments = (m2, skel) => {
  * a race has instead of the ones from the race it is based on.
  * @param {SKELLoader} parent
  * @param {SKELLoader} child
+ * @returns {Map<number, number>} Indices of the replaced animations, and of those of the child.
  */
 function merge_child_animations(parent, child) {
+	const replaced = new Map();
 	const tracks = ['translation', 'rotation', 'scale'];
 	const bone_count = Math.min(parent.bones.length, child.bones.length);
+	const is_global = track => track.globalSeq !== NO_GLOBAL_SEQUENCE;
+
+	// tracks which loop on their own are not part of an animation, so those of the child always apply
+	const loop_count = parent.globalLoops.length;
+	parent.globalLoops = [...parent.globalLoops, ...child.globalLoops];
+
+	for (let bi = 0; bi < bone_count; bi++) {
+		for (const track of tracks) {
+			const target = parent.bones[bi][track];
+			const source = child.bones[bi][track];
+			if (is_global(source) && source.timestamps[0]?.length > 0 && (is_global(target) || target.timestamps.length === 0))
+				parent.bones[bi][track] = { ...source, globalSeq: source.globalSeq + loop_count };
+		}
+	}
 
 	for (let i = 0; i < parent.animations.length; i++) {
 		const { id, variationIndex } = parent.animations[i];
 		const child_idx = child.animations.findIndex(e => e.id === id && e.variationIndex === variationIndex);
 
 		// keep the animation of the parent if that of the child could not be loaded
-		if (child_idx < 0 || !child.bones.some(bone => tracks.some(track => bone[track].timestamps[child_idx]?.length > 0)))
+		if (child_idx < 0 || !child.bones.some(bone => tracks.some(track => !is_global(bone[track]) && bone[track].timestamps[child_idx]?.length > 0)))
 			continue;
 
 		// the duration can be different
 		parent.animations[i] = child.animations[child_idx];
+		replaced.set(i, child_idx);
 
 		for (let bi = 0; bi < bone_count; bi++) {
 			for (const track of tracks) {
 				const { timestamps, values } = parent.bones[bi][track];
 				const source = child.bones[bi][track];
+
+				if (is_global(parent.bones[bi][track]) || is_global(source))
+					continue;
 
 				let source_timestamps = source.timestamps[child_idx] ?? [];
 				let source_values = source.values[child_idx] ?? [];
@@ -140,7 +168,42 @@ function merge_child_animations(parent, child) {
 			}
 		}
 	}
+
+	return replaced;
 }
+
+/**
+ * Remove events which are not actually part of the animations. Many creatures have some at the
+ * start of most animations, including those without an attack.
+ * @param {Array<Array<{ id: string, time: number }>>} animations - Events of each animation.
+ * @returns {Array<Array<{ id: string, time: number }>>}
+ */
+const remove_placeholder_events = (animations) => {
+	const is_placeholder = (events, id) => {
+		const times = events.filter(e => e.id === id).map(e => e.time);
+		return times.length > 0 && times.every(time => time === 0);
+	};
+
+	const unused = PLACEHOLDER_EVENTS.filter(id =>
+		animations.filter(events => is_placeholder(events, id)).length > animations.length * PLACEHOLDER_RATIO);
+
+	return animations.map(events => {
+		const removed = unused.filter(id => is_placeholder(events, id));
+		return events.filter(e => !removed.includes(e.id));
+	});
+};
+
+/**
+ * Get a model for SurfaceTracks of which all animations are in the same place.
+ * @param {M2Loader} m2
+ * @param {Array} animations
+ * @param {Map<number, BufferWrapper>} anim_files
+ * @returns {{ animations: Array, get_source: function }}
+ */
+const get_surface_model = (m2, animations, anim_files) => {
+	const tracks = m2.getSurfaceTracks(animations, anim_files);
+	return { animations, get_source: index => ({ ...tracks, index }) };
+};
 
 class M2Exporter {
 	/**
@@ -154,6 +217,15 @@ class M2Exporter {
 		this.fileDataID = fileDataID;
 		this.variantTextures = variantTextures;
 		this.dataTextures = new Map();
+		this.scale = 1;
+	}
+
+	/**
+	 * Set the size of the model in glTF exports.
+	 * @param {number} scale
+	 */
+	setScale(scale) {
+		this.scale = scale;
 	}
 
 	/**
@@ -466,11 +538,15 @@ class M2Exporter {
 		log.write('Exporting M2 model %s as %s: %s', model_name, format.toUpperCase(), outGLTF);
 
 		let attachment_skel;
+		let animation_events = [];
+		let surface_model;
+		let own_animations = this.m2.animations;
 		if (this.m2.skeletonFileID) {
 			const skel_file = await core.view.casc.getFile(this.m2.skeletonFileID);
 			const skel = attachment_skel = new SKELLoader(skel_file);
 
 			await skel.load();
+			own_animations = skel.animations;
 
 			if (skel.parent_skel_file_id > 0) {
 				const parent_skel_file = await core.view.casc.getFile(skel.parent_skel_file_id);
@@ -484,16 +560,31 @@ class M2Exporter {
 					await skel.loadAnims();
 				}
 
+				// durations are needed as they were before the animations are replaced
+				const parent_events = this.m2.getAnimationEvents(parent_skel.animations, null, this.m2.parentEventTracks ?? []);
+				const child_events = this.m2.getAnimationEvents(skel.animations, skel.animEventFiles);
+
 				// the child skeleton is authoritative for the animations it contains
-				merge_child_animations(parent_skel, skel);
+				const replaced = merge_child_animations(parent_skel, skel);
+				animation_events = parent_events.map((events, i) => replaced.has(i) ? child_events[replaced.get(i)] : events);
+
+				const child_tracks = this.m2.getSurfaceTracks(skel.animations, skel.animEventFiles);
+				surface_model = {
+					animations: parent_skel.animations,
+					get_source: i => replaced.has(i) ? { ...child_tracks, index: replaced.get(i) } : { weights: this.m2.parentTextureWeights, index: i }
+				};
 
 				gltf.setAnimations(parent_skel.animations);
+				gltf.setGlobalLoops(parent_skel.globalLoops);
 				gltf.setBonesArray(parent_skel.bones);
 			} else {
 				if (core.view.config.modelsExportAnimations)
 					await skel.loadAnims();
 
+				animation_events = this.m2.getAnimationEvents(skel.animations, skel.animEventFiles);
+				surface_model = get_surface_model(this.m2, skel.animations, skel.animEventFiles);
 				gltf.setAnimations(skel.animations);
+				gltf.setGlobalLoops(skel.globalLoops);
 				gltf.setBonesArray(skel.bones);
 			}
 
@@ -501,12 +592,30 @@ class M2Exporter {
 			if (core.view.config.modelsExportAnimations)
 				await this.m2.loadAnims();
 
+			animation_events = this.m2.getAnimationEvents(this.m2.animations, this.m2.animFiles);
+			surface_model = get_surface_model(this.m2, this.m2.animations, this.m2.animFiles);
 			gltf.setAnimations(this.m2.animations);
+			gltf.setGlobalLoops(this.m2.globalLoops);
 			gltf.setBonesArray(this.m2.bones);
 		}
 
+		gltf.setAnimationEvents(remove_placeholder_events(animation_events));
+		gltf.setScale(this.scale);
+
+		const surface_tracks = new SurfaceTracks();
+		const get_surface_tracks = surface_tracks.addModel({ m2: this.m2, ...surface_model }, core.view.config.modelsExportAnimations);
+		gltf.setSurfaceTracks(surface_tracks.tracks);
+
 		if (core.view.config.modelsExportAttachments)
 			gltf.setAttachments(get_attachments(this.m2, attachment_skel));
+
+		if (core.view.config.modelsExportCameras) {
+			gltf.setCameras(read_cameras(this.m2, own_animations).map(camera => ({
+				...camera,
+				position: convert_position(camera.position),
+				target: convert_position(camera.target)
+			})));
+		}
 
 		gltf.setVerticesArray(this.m2.vertices);
 		gltf.setNormalArray(this.m2.normals);
@@ -526,6 +635,16 @@ class M2Exporter {
 		}
 
 		gltf.setTextureMap(textureMap);
+
+		if (core.view.config.modelsExportParticles) {
+			// textures of the selected skin have already been assigned by exportTextures()
+			const texture_keys = [...textureMap.keys()];
+			gltf.setParticleEmitters(read_particle_emitters(this.m2, own_animations).map(({ bone, position, textures, info }) => ({
+				bone,
+				position: convert_position(position),
+				info: { ...info, images: textures.map(index => texture_keys.indexOf(this.m2.textures[index]?.fileDataID)) }
+			})));
+		}
 
 		if (this.skins)
 			gltf.setSkins(this.skins.map(skin => skin.name), this.selectedSkin);
@@ -558,7 +677,7 @@ class M2Exporter {
 			const renderState = this._getRenderState(this.m2, texUnit, textureMap, textureIndex => {
 				const dataTextureKey = 'data-' + this.m2.textureTypes[textureIndex];
 				return textureMap.has(dataTextureKey) ? dataTextureKey : this.m2.textures[textureIndex]?.fileDataID;
-			});
+			}, get_surface_tracks);
 
 			// The images each skin uses for this geoset, or null if it does not have it.
 			const skinImages = this.skins?.map(({ textures, geosets }) => {
@@ -577,7 +696,7 @@ class M2Exporter {
 		// add equipment models for GLTF export
 		if (this.equipmentModelsGLTF && this.equipmentModelsGLTF.length > 0) {
 			for (const equip of this.equipmentModelsGLTF) {
-				await this._addEquipmentToGLTF(gltf, equip, textureMap, outDir, format, helper);
+				await this._addEquipmentToGLTF(gltf, equip, textureMap, outDir, format, helper, surface_tracks);
 			}
 		}
 
@@ -610,9 +729,10 @@ class M2Exporter {
 	 * @param {object} texUnit
 	 * @param {Map} textureMap
 	 * @param {function} getTextureKey Maps an M2 texture index to a key of textureMap.
+	 * @param {function} getSurfaceTracks See SurfaceTracks.addModel().
 	 * @returns {object|undefined}
 	 */
-	_getRenderState(m2, texUnit, textureMap, getTextureKey) {
+	_getRenderState(m2, texUnit, textureMap, getTextureKey, getSurfaceTracks) {
 		const material = m2.materials[texUnit?.materialIndex];
 		if (!material)
 			return undefined;
@@ -622,7 +742,8 @@ class M2Exporter {
 			flags: material.flags,
 			shader: texUnit.shaderID,
 			textureCount: texUnit.textureCount,
-			images: this._getImages(m2, texUnit, textureMap, getTextureKey)
+			images: this._getImages(m2, texUnit, textureMap, getTextureKey),
+			...getSurfaceTracks(texUnit)
 		};
 
 		const getTrack = track => track?.values.length > 0 ? { timestamps: track.timestamps, values: track.values } : undefined;
@@ -645,7 +766,7 @@ class M2Exporter {
 	 * Add equipment model to GLTF writer.
 	 * @private
 	 */
-	async _addEquipmentToGLTF(gltf, equip, textureMap, outDir, format, helper) {
+	async _addEquipmentToGLTF(gltf, equip, textureMap, outDir, format, helper, surface_tracks) {
 		const { slot_id, item_id, renderer, vertices, normals, uv, uv2, boneIndices, boneWeights, textures, attachment, is_collection_style } = equip;
 
 		if (!renderer?.m2)
@@ -659,6 +780,10 @@ class M2Exporter {
 			return;
 
 		const equip_name = get_equipment_name(equip);
+
+		// the animations of the character are not those of its equipment
+		const surface_model = get_surface_model(m2, renderer.skelLoader?.animations ?? m2.animations, new Map());
+		const get_surface_tracks = surface_tracks.addModel({ m2, ...surface_model }, false);
 
 		// export equipment textures and build material map
 		const config = core.view.config;
@@ -764,7 +889,7 @@ class M2Exporter {
 			const renderState = this._getRenderState(m2, texUnit, textureMap, textureIndex => {
 				const displayIndex = get_display_texture_index(m2.textureTypes[textureIndex]);
 				return displayIndex !== -1 ? textures?.[displayIndex] : m2.textures[textureIndex]?.fileDataID;
-			});
+			}, get_surface_tracks);
 
 			meshes.push({
 				name: `${mesh_idx++}`,
@@ -786,7 +911,7 @@ class M2Exporter {
 			boneWeights: is_collection_style ? boneWeights : null,
 			attachment: attachment ? {
 				bone: attachment.bone,
-				position: convert_attachment_position(attachment.position)
+				position: convert_position(attachment.position)
 			} : null,
 			meshes
 		});

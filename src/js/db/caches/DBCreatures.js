@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>, Marlamin <marlamin@marlamin.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const log = require('../../log');
 const db2 = require('../../casc/db2');
@@ -35,7 +38,7 @@ const initializeCreatureData = async () => {
 
 	// Map all available texture fileDataIDs to model IDs.
 	for (const [displayID, displayRow] of await db2.CreatureDisplayInfo.getAllRows()) {
-		creatureDisplayInfoMap.set(displayID, { ID: displayID, modelID: displayRow.ModelID, extendedDisplayInfoID: displayRow.ExtendedDisplayInfoID, textures: displayRow.TextureVariationFileDataID.filter(e => e > 0)})
+		creatureDisplayInfoMap.set(displayID, { ID: displayID, modelID: displayRow.ModelID, extendedDisplayInfoID: displayRow.ExtendedDisplayInfoID, textures: displayRow.TextureVariationFileDataID.filter(e => e > 0), scale: displayRow.CreatureModelScale || 1 })
 		
 		if (modelIDToDisplayInfoMap.has(displayRow.ModelID))
 			modelIDToDisplayInfoMap.get(displayRow.ModelID).push(displayID);
@@ -56,6 +59,7 @@ const initializeCreatureData = async () => {
 				displayIDToFileDataID.set(displayID, fileDataID);
 
 				const display = creatureDisplayInfoMap.get(displayID);
+				display.scale *= modelRow.ModelScale || 1;
 
 				if (modelIDHasExtraGeosets) {
 					display.extraGeosets = Array();

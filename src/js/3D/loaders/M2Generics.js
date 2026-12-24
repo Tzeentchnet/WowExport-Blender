@@ -1,3 +1,14 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
+
+// Global sequence of tracks which are part of an animation. The rest loop on their own, no matter
+// which animation is playing, and have a single entry which is never in .anim files.
+const NO_GLOBAL_SEQUENCE = 0xFFFF;
+
 class M2Track {
 	/**
 	 * Construct a new M2Track instance.
@@ -118,6 +129,10 @@ function read_m2_array_array(data, ofs, dataType, useAnims = false, animFiles = 
 function read_m2_track(data, ofs, dataType, useAnims = false, animFiles = new Map(), storeOffsets = false, sequences = null) {
 	const interpolation = data.readUInt16LE();
 	const globalSeq = data.readUInt16LE();
+	if (globalSeq !== NO_GLOBAL_SEQUENCE) {
+		sequences = null;
+		animFiles = new Map();
+	}
 
 	let timestamps, values;
 	let timestampOffsets = null, valueOffsets = null;
@@ -147,8 +162,12 @@ function read_m2_track(data, ofs, dataType, useAnims = false, animFiles = new Ma
  * @param {number} animIndex
  * @param {BufferWrapper} animBuffer
  * @param {string} valueType
+ * @returns {Array|undefined} The new values, undefined if the slot has not been changed.
  */
 function patch_track_animation(track, animIndex, animBuffer, valueType) {
+	if (track.globalSeq !== NO_GLOBAL_SEQUENCE)
+		return;
+
 	if (!track.timestampOffsets || !track.valueOffsets)
 		return;
 
@@ -207,6 +226,31 @@ function patch_track_animation(track, animIndex, animBuffer, valueType) {
 	}
 
 	track.values[animIndex] = values;
+	return values;
+}
+
+/**
+ * Read a track which only has timestamps, as used by events. These are not read until
+ * they are needed, as they can be in .anim files.
+ * @param {BufferWrapper} data
+ * @param {number} ofs - What the offsets in the track are relative to.
+ * @returns {{ globalSeq: number, ofs: number, timestampOffsets: Array<{ count: number, offset: number }> }}
+ */
+function read_m2_track_base(data, ofs) {
+	data.move(2); // interpolation
+	const globalSeq = data.readUInt16LE();
+	const count = data.readUInt32LE();
+	const arrOfs = data.readUInt32LE();
+
+	const base = data.offset;
+	data.seek(ofs + arrOfs);
+
+	const timestampOffsets = Array(count);
+	for (let i = 0; i < count; i++)
+		timestampOffsets[i] = { count: data.readUInt32LE(), offset: data.readUInt32LE() };
+
+	data.seek(base);
+	return { globalSeq, ofs, timestampOffsets };
 }
 
 // See https://wowdev.wiki/Common_Types#CAaBox
@@ -214,4 +258,4 @@ function read_caa_bb(data) {
 	return { min: data.readFloatLE(3), max: data.readFloatLE(3) };
 }
 
-module.exports = { M2Track, read_m2_array_array, read_m2_track, read_caa_bb, patch_track_animation }
+module.exports = { NO_GLOBAL_SEQUENCE, M2Track, read_m2_array_array, read_m2_track, read_m2_track_base, read_caa_bb, patch_track_animation }

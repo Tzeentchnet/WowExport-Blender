@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>, Marlamin <marlamin@marlamin.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 
 const Texture = require('../Texture');
@@ -19,6 +22,8 @@ const CHUNK_TXID = 0x44495854;
 const CHUNK_SKID = 0x44494B53;
 const CHUNK_BFID = 0x44494642;
 const CHUNK_AFID = 0x44494641;
+const CHUNK_PEDC = 0x43444550;
+const CHUNK_PADC = 0x43444150;
 
 class M2Loader {
 	/**
@@ -51,6 +56,8 @@ class M2Loader {
 				case CHUNK_SKID: this.parseChunk_SKID(); break;
 				case CHUNK_BFID: this.parseChunk_BFID(chunkSize); break;
 				case CHUNK_AFID: this.parseChunk_AFID(chunkSize); break;
+				case CHUNK_PEDC: this.parseChunk_PEDC(); break;
+				case CHUNK_PADC: this.parseChunk_PADC(); break;
 			}
 	
 			// Ensure that we start at the next chunk exactly.
@@ -216,12 +223,8 @@ class M2Loader {
 			return;
 
 		for (const bone of this.bones) {
-			M2Generics.patch_track_animation(bone.translation, animIndex, animBuffer, 'float3');
-			M2Generics.patch_track_animation(bone.rotation, animIndex, animBuffer, 'compquat');
-			M2Generics.patch_track_animation(bone.scale, animIndex, animBuffer, 'float3');
-
 			// apply coordinate system conversion to patched data
-			const translations = bone.translation.values[animIndex];
+			const translations = M2Generics.patch_track_animation(bone.translation, animIndex, animBuffer, 'float3');
 			if (translations) {
 				for (let j = 0; j < translations.length; j++) {
 					const dx = translations[j][0];
@@ -234,7 +237,7 @@ class M2Loader {
 				}
 			}
 
-			const rotations = bone.rotation.values[animIndex];
+			const rotations = M2Generics.patch_track_animation(bone.rotation, animIndex, animBuffer, 'compquat');
 			if (rotations) {
 				for (let j = 0; j < rotations.length; j++) {
 					const dx = rotations[j][0];
@@ -249,7 +252,7 @@ class M2Loader {
 				}
 			}
 
-			const scale = bone.scale.values[animIndex];
+			const scale = M2Generics.patch_track_animation(bone.scale, animIndex, animBuffer, 'float3');
 			if (scale) {
 				for (let j = 0; j < scale.length; j++) {
 					const dx = scale[j][0];
@@ -327,6 +330,37 @@ class M2Loader {
 	}
 
 	/**
+	 * Parse PEDC chunk for the event timestamps of animations in the parent skeleton. There is a
+	 * track for each event of the model. Unlike other tracks, these never refer to .anim files.
+	 */
+	parseChunk_PEDC() {
+		const ofs = this.data.offset;
+		const trackCount = this.data.readUInt32LE();
+		const trackOfs = this.data.readUInt32LE();
+
+		this.data.seek(trackOfs + ofs);
+
+		const tracks = this.parentEventTracks = new Array(trackCount);
+		for (let i = 0; i < trackCount; i++)
+			tracks[i] = M2Generics.read_m2_track_base(this.data, ofs);
+	}
+
+	/**
+	 * Parse PADC chunk for the texture weights during animations of the parent skeleton.
+	 */
+	parseChunk_PADC() {
+		const ofs = this.data.offset;
+		const weightCount = this.data.readUInt32LE();
+		const weightOfs = this.data.readUInt32LE();
+
+		this.data.seek(weightOfs + ofs);
+
+		const weights = this.parentTextureWeights = new Array(weightCount);
+		for (let i = 0; i < weightCount; i++)
+			weights[i] = M2Generics.read_m2_track(this.data, ofs, 'int16');
+	}
+
+	/**
 	 * Parse MD21 chunk.
 	 */
 	async parseChunk_MD21() {
@@ -360,7 +394,7 @@ class M2Loader {
 		this.parseChunk_MD21_collision(ofs);
 		this.parseChunk_MD21_attachments(ofs);
 		this.parseChunk_MD21_attachmentLookup(ofs);
-		// this.data.move(8); // events
+		this.parseChunk_MD21_events(ofs);
 		// this.data.move(8); // lights
 		// this.data.move(8); // cameras
 		// this.data.move(8); // camera_lookup_table
@@ -551,6 +585,96 @@ class M2Loader {
 	}
 
 	/**
+	 * Parse events from an MD21 chunk, which are things that happen during animations, such as
+	 * footsteps.
+	 * @param {number} ofs
+	 */
+	parseChunk_MD21_events(ofs) {
+		const eventCount = this.data.readUInt32LE();
+		const eventOfs = this.data.readUInt32LE();
+
+		const base = this.data.offset;
+		this.data.seek(eventOfs + ofs);
+
+		const events = this.events = new Array(eventCount);
+		for (let i = 0; i < eventCount; i++) {
+			events[i] = {
+				id: this.data.readString(4).replace(/\0/g, ''),
+				data: this.data.readUInt32LE(),
+				bone: this.data.readUInt32LE(),
+				position: this.data.readFloatLE(3),
+				track: M2Generics.read_m2_track_base(this.data, ofs)
+			};
+		}
+
+		this.data.seek(base);
+	}
+
+	/**
+	 * Get when the events of this model happen in each animation.
+	 * @param {Array} animations - Animations of the model or its skeleton.
+	 * @param {Map<number, BufferWrapper>|null} animFiles - Event data of .anim files by animation index, null if there is none in them.
+	 * @param {Array} [tracks] - Tracks to use instead, see parentEventTracks.
+	 * @returns {Array<Array<{ id: string, data: number, bone: number, time: number }>>} Events of each animation, with the time in milliseconds.
+	 */
+	getAnimationEvents(animations, animFiles, tracks = this.events.map(event => event.track)) {
+		return animations.map(({ flags, duration }, animIndex) => {
+			const isExternal = animFiles !== null && (flags & 0x20) === 0;
+			const source = isExternal ? animFiles.get(animIndex) : this.data;
+			if (source === undefined)
+				return [];
+
+			const result = [];
+			for (let i = 0; i < Math.min(tracks.length, this.events.length); i++) {
+				const { globalSeq, ofs, timestampOffsets } = tracks[i];
+				const entry = timestampOffsets[animIndex];
+				if (globalSeq !== M2Generics.NO_GLOBAL_SEQUENCE || !(entry?.count > 0))
+					continue;
+
+				const start = (isExternal ? 0 : ofs) + entry.offset;
+				if (start + entry.count * 4 > source.byteLength)
+					continue;
+
+				const { id, data, bone } = this.events[i];
+				source.seek(start);
+
+				for (let j = 0; j < entry.count; j++) {
+					const time = source.readUInt32LE();
+					if (time <= duration)
+						result.push({ id, data, bone, time });
+				}
+			}
+
+			return result.sort((a, b) => a.time - b.time);
+		});
+	}
+
+	/**
+	 * Get the colors and texture weights of this model during each animation. Those of the model
+	 * itself do not include .anim files and are only valid if it does not have a skeleton file.
+	 * @param {Array} animations - Animations of the model or its skeleton.
+	 * @param {Map<number, BufferWrapper>} animFiles - Data of .anim files by animation index.
+	 * @returns {{ colors: Array<{ color: M2Track, alpha: M2Track }>, weights: M2Track[] }}
+	 */
+	getSurfaceTracks(animations, animFiles) {
+		const read_track = (type) => {
+			const track = M2Generics.read_m2_track(this.data, this.md21Ofs, type, false, animFiles, true, animations);
+			for (const [animIndex, file] of animFiles)
+				M2Generics.patch_track_animation(track, animIndex, file, type);
+
+			return track;
+		};
+
+		this.data.seek(this.colorsOfs);
+		const colors = this.colors.map(() => ({ color: read_track('float3'), alpha: read_track('int16') }));
+
+		this.data.seek(this.textureWeightsOfs);
+		const weights = this.textureWeights.map(() => read_track('int16'));
+
+		return { colors, weights };
+	}
+
+	/**
 	 * Get attachment by attachment ID (e.g., 11 for helmet).
 	 * @param {number} attachmentId
 	 * @returns {object|null}
@@ -730,7 +854,8 @@ class M2Loader {
 		const weightOfs = this.data.readUInt32LE();
 
 		const base = this.data.offset;
-		this.data.seek(weightOfs + ofs);
+		this.textureWeightsOfs = weightOfs + ofs;
+		this.data.seek(this.textureWeightsOfs);
 
 		const weights = this.textureWeights = new Array(weightCount);
 		for (let i = 0; i < weightCount; i++)
@@ -748,7 +873,8 @@ class M2Loader {
 		const colorsOfs = this.data.readUInt32LE();
 
 		const base = this.data.offset;
-		this.data.seek(colorsOfs + ofs);
+		this.colorsOfs = colorsOfs + ofs;
+		this.data.seek(this.colorsOfs);
 
 		const colors = this.colors = new Array(colorsCount);
 		for (let i = 0; i < colorsCount; i++) {

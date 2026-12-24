@@ -456,6 +456,7 @@ const export_preview = async (core, format, canvas, export_name, export_subdir =
  * @param {Array} options.geoset_mask - Geoset mask (for active model)
  * @param {Array} options.skins - Skins to include in a .blend file, from get_batch_skins()
  * @param {string} options.selected_skin - ID of the skin to show at first
+ * @param {number} options.scale - Size of the model in glTF and .blend files
  * @param {Array} options.wmo_group_mask - WMO group mask (for active model)
  * @param {Array} options.wmo_set_mask - WMO doodad set mask (for active model)
  * @param {object} options.export_paths - Export paths stream
@@ -474,6 +475,7 @@ const export_model = async (options) => {
 		geoset_mask = null,
 		skins = null,
 		selected_skin = null,
+		scale = 1,
 		wmo_group_mask = null,
 		wmo_set_mask = null,
 		export_paths = null,
@@ -513,6 +515,8 @@ const export_model = async (options) => {
 
 			if (model_type === MODEL_TYPE_M2) {
 				const exporter = new M2Exporter(data, variant_textures, file_data_id);
+
+				exporter.setScale(scale);
 
 				if (geoset_mask)
 					exporter.setGeosetMask(geoset_mask);
@@ -596,6 +600,9 @@ const export_model = async (options) => {
 						await set_exporter_skins(exporter, skins, selected_skin, geoset_mask);
 					else if (geoset_mask && model_type === MODEL_TYPE_M2)
 						exporter.setGeosetMask(geoset_mask);
+
+					if (model_type === MODEL_TYPE_M2)
+						exporter.setScale(scale);
 
 					await exporter.exportAsGLTF(staged_path, helper, 'glb');
 				}

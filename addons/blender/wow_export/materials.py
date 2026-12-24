@@ -104,6 +104,16 @@ def m2_shader_names(shader_id, texture_count):
     return pixel, vertex
 
 
+@dataclass(frozen=True)
+class Track:
+    """The opacity (a number) or tint (three numbers) of a surface, which can change over time."""
+    value: float | tuple
+    times: tuple = ()  # in milliseconds, for those which loop on their own
+    values: tuple = ()
+    step: bool = False
+    source: tuple = ()  # (object, name of its property) for those which are part of Actions
+
+
 @dataclass
 class M2Surface:
     """A texture unit resolved to actual images and render state."""
@@ -113,6 +123,8 @@ class M2Surface:
     shader: int = 0
     texture_count: int = 1
     transforms: list = field(default_factory=list)
+    tint: Track | None = None
+    opacity: list = field(default_factory=list)  # Tracks, multiplied with each other
 
 
 # ---------------------------------------------------------------------------
@@ -162,28 +174,33 @@ def _shader_pair(b, kind, first, second, factor=None):
     return node.outputs[0]
 
 
-def _finish(material, b, color, alpha, extra, blend, settings, unlit=False, key_threshold=0.5):
+def _finish(material, b, color, alpha, extra, blend, settings, unlit=False, key_threshold=0.5, opacity=None):
     """Attach the output for a blend mode.
 
     alpha may be None for shaders which do not output any, extra is light added on
-    top of the lit colour (environment maps and glows).
+    top of the lit colour (environment maps and glows). opacity applies to all blend modes,
+    and is None if the surface is never faded.
     """
     if not settings.use_alpha:
-        blend, alpha = Blend.OPAQUE, None
+        blend, alpha, opacity = Blend.OPAQUE, None, None
 
     if blend == Blend.OPAQUE:
         alpha = None
     elif blend == Blend.ALPHA_KEY and alpha is not None:
         alpha = b.math('GREATER_THAN', alpha, key_threshold)
 
+    if opacity is not None:
+        alpha = opacity if alpha is None else b.mul(alpha, opacity)
+
     additive = blend in {Blend.ADD, Blend.NO_ALPHA_ADD, Blend.BLEND_ADD}
 
     if settings.emissive_materials and additive:
-        strength = 1.0 if blend == Blend.NO_ALPHA_ADD or alpha is None else alpha
+        full = 1.0 if opacity is None else opacity
+        strength = full if blend == Blend.NO_ALPHA_ADD or alpha is None else alpha
         behind = (1.0, 1.0, 1.0)
         if blend == Blend.BLEND_ADD:
             # source is premultiplied: result = source + destination * (1 - alpha)
-            strength = 1.0
+            strength = full
             if alpha is not None:
                 behind = b.scale((1.0, 1.0, 1.0), b.invert(alpha))
 
@@ -191,6 +208,9 @@ def _finish(material, b, color, alpha, extra, blend, settings, unlit=False, key_
     elif settings.emissive_materials and blend in {Blend.MOD, Blend.MOD2X}:
         # these multiply whatever is behind them.
         tint = b.scale(color, 2.0) if blend == Blend.MOD2X else color
+        if opacity is not None:
+            tint = b.mix((1.0, 1.0, 1.0), tint, opacity)
+
         shader = _transparent(b, tint)
     elif settings.emissive_materials and unlit:
         shader = _emission(b, color)
@@ -341,7 +361,8 @@ def _animated_uv(b, uv, transform, fps):
     return mapping.outputs['Vector']
 
 
-def _keyframe_socket(b, socket, axis, times, values, fps):
+def _keyframe_socket(b, socket, axis, times, values, fps, step=False):
+    """Loop keyframes, axis is -1 for a socket with a single value."""
     socket.keyframe_insert('default_value', index=axis, frame=0)
     curve = _socket_curve(b.tree, socket, axis)
     points = curve.keyframe_points
@@ -349,7 +370,7 @@ def _keyframe_socket(b, socket, axis, times, values, fps):
     points.add(len(times))
     for point, time, value in zip(points, times, values):
         point.co = (time / 1000.0 * fps, value)
-        point.interpolation = 'LINEAR'
+        point.interpolation = 'CONSTANT' if step else 'LINEAR'
 
     curve.modifiers.new('CYCLES')
     curve.update()
@@ -359,7 +380,40 @@ def _socket_curve(tree, socket, axis):
     path = socket.path_from_id('default_value')
     animation = tree.animation_data
     channelbag = animation.action.layers[0].strips[0].channelbag(animation.action_slot)
-    return channelbag.fcurves.find(path, index=axis)
+    return channelbag.fcurves.find(path, index=max(axis, 0))
+
+
+def linear_color(color):
+    """The game applies colors to textures as they are stored, but in Blender both are linear."""
+    return tuple(value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in color)
+
+
+def _follow_track(b, track, fps):
+    """The value of a track, or a node of which the value follows it."""
+    if not track.source and len(track.times) < 2:
+        return track.value
+
+    is_tint = isinstance(track.value, tuple)
+    node = b.new('ShaderNodeRGB' if is_tint else 'ShaderNodeValue', label='Tint' if is_tint else 'Opacity')
+    socket = node.outputs[0]
+    socket.default_value = (*track.value, 1.0) if is_tint else track.value
+
+    for axis in range(3) if is_tint else (-1,):
+        if track.source:
+            _drive_socket(socket, axis, *track.source)
+        else:
+            values = [value[axis] for value in track.values] if is_tint else track.values
+            _keyframe_socket(b, socket, axis, track.times, values, fps, track.step)
+
+    return socket
+
+
+def _drive_socket(socket, axis, obj, name):
+    driver = socket.driver_add('default_value', axis).driver
+    driver.type = 'AVERAGE'  # an expression would need permission to run scripts
+    variable = driver.variables.new()
+    variable.targets[0].id = obj
+    variable.targets[0].data_path = f'["{name}"]' if axis < 0 else f'["{name}"][{axis}]'
 
 
 # ---------------------------------------------------------------------------
@@ -496,9 +550,17 @@ def create_m2_material(name, surface, settings, fps):
     if faded:
         alpha = _edge_fade(b) if alpha is None else b.mul(alpha, _edge_fade(b))
 
+    if surface.tint:
+        color = b.modulate(color, _follow_track(b, surface.tint, fps))
+
+    opacity = None
+    for track in surface.opacity:
+        value = _follow_track(b, track, fps)
+        opacity = value if opacity is None else b.mul(opacity, value)
+
     blend = M2_BLEND[surface.blend] if surface.blend < len(M2_BLEND) else Blend.OPAQUE
     material.use_backface_culling = not surface.flags & M2_FLAG_TWO_SIDED
-    return _finish(material, b, color, alpha, extra, blend, settings, unlit=bool(surface.flags & M2_FLAG_UNLIT))
+    return _finish(material, b, color, alpha, extra, blend, settings, unlit=bool(surface.flags & M2_FLAG_UNLIT), opacity=opacity)
 
 
 # ---------------------------------------------------------------------------

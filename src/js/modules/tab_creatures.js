@@ -831,6 +831,16 @@ const add_equipment_to_export = (exporter, format, character, equipment, apply_p
 	exporter.setEquipmentModels(models);
 };
 
+/**
+ * Get the size to export a creature with, which models do not have themselves.
+ * @param {object} core
+ * @param {number} display_id
+ * @returns {number}
+ */
+const get_export_scale = (core, display_id) => {
+	return core.view.config.modelsExportCreatureScale ? DBCreatures.getDisplayInfo(display_id)?.scale ?? 1 : 1;
+};
+
 const export_files = async (core, entries) => {
 	const export_paths = core.openLastExportStream();
 	const format = core.view.config.exportCreatureFormat;
@@ -904,6 +914,7 @@ const export_files = async (core, entries) => {
 					const final_path = ExportHelper.replaceExtension(export_path, ext);
 					const equipment = is_active ? get_enabled_equipment() : build_creature_equipment(display_info.extendedDisplayInfoID, creature);
 					const exporter = new M2Exporter(data, [get_cloak_texture(equipment)], file_data_id);
+					exporter.setScale(get_export_scale(core, creature.displayID));
 
 					let export_character = null;
 					let apply_pose = false;
@@ -1020,6 +1031,9 @@ const export_files = async (core, entries) => {
 				? core.view.creatureViewerSkinsSelection[0]?.id
 				: skins?.find(skin => skin.display.ID === creature.displayID)?.id;
 
+			// skins are displays of their own, which can also have a different size.
+			const shown_display = is_previewed ? active_skins.get(selected_skin)?.ID : undefined;
+
 			const mark_name = await modelViewerUtils.export_model({
 				core,
 				data,
@@ -1033,6 +1047,7 @@ const export_files = async (core, entries) => {
 				geoset_mask: (skins ? is_previewed : is_active) ? core.view.creatureViewerGeosets : null,
 				skins,
 				selected_skin,
+				scale: get_export_scale(core, shown_display ?? creature.displayID),
 				wmo_group_mask: is_active ? core.view.creatureViewerWMOGroups : null,
 				wmo_set_mask: is_active ? core.view.creatureViewerWMOSets : null,
 				active_renderer: is_active ? active_renderer : null,
@@ -1169,6 +1184,18 @@ module.exports = {
 				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCreatureFormat) && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Include points where weapons, armor and effects are attached">
 					<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
 					<span>Export attachment points</span>
+				</label>
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCreatureFormat) && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Include the cameras which the game uses for portraits of the model">
+					<input type="checkbox" v-model="$core.view.config.modelsExportCameras"/>
+					<span>Export cameras</span>
+				</label>
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCreatureFormat) && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Include points with the settings of particle effects, for recreating them in Blender">
+					<input type="checkbox" v-model="$core.view.config.modelsExportParticles"/>
+					<span>Export particle emitters</span>
+				</label>
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportCreatureFormat) && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Export creatures with their size in the game, rather than that of the model">
+					<input type="checkbox" v-model="$core.view.config.modelsExportCreatureScale"/>
+					<span>Export creature size</span>
 				</label>
 				<label v-if="$core.view.config.exportCreatureFormat === 'BLEND' && $core.view.config.modelsExportTextures && $core.view.creatureViewerActiveType === 'm2'" class="ui-checkbox" title="Include every skin of the model and its geosets in one file, with a menu in Blender to choose between them">
 					<input type="checkbox" v-model="$core.view.config.modelsExportBatchBlends"/>

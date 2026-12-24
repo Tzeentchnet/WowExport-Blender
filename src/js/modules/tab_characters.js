@@ -2526,6 +2526,14 @@ module.exports = {
 								<input type="checkbox" v-model="$core.view.config.modelsExportAttachments" :disabled="!is_rigged_export()"/>
 								<span>Export attachment points</span>
 							</label>
+							<label class="ui-checkbox" :class="{ disabled: !is_rigged_export() }" :title="is_rigged_export() ? 'Include the cameras which the game uses for portraits of the model' : 'Only for glTF, GLB and Blend'">
+								<input type="checkbox" v-model="$core.view.config.modelsExportCameras" :disabled="!is_rigged_export()"/>
+								<span>Export cameras</span>
+							</label>
+							<label class="ui-checkbox" :class="{ disabled: !is_rigged_export() }" :title="is_rigged_export() ? 'Include points with the settings of particle effects, for recreating them in Blender' : 'Only for glTF, GLB and Blend'">
+								<input type="checkbox" v-model="$core.view.config.modelsExportParticles" :disabled="!is_rigged_export()"/>
+								<span>Export particle emitters</span>
+							</label>
 							<label class="ui-checkbox" :class="{ disabled: !is_posed_export() }" :title="is_posed_export() ? 'Apply current animation pose to exported geometry' : 'Only for OBJ and STL'">
 								<input type="checkbox" v-model="$core.view.config.chrExportApplyPose" :disabled="!is_posed_export()"/>
 								<span>Apply pose</span>

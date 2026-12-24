@@ -106,7 +106,10 @@ class ImportOptions:
     uv_animations: BoolProperty(name='Texture Animations', description='Animate scrolling and rotating textures', default=True)
     terrain_blending: BoolProperty(name='Blend Terrain Layers', description='Blend terrain textures using exported alpha maps', default=True)
     import_animations: BoolProperty(name='Animations', description='Create an Action for every exported animation (glTF/GLB)', default=True)
+    import_events: BoolProperty(name='Animation Events', description='Mark footsteps, attack hits and other events with pose markers in each Action (glTF/GLB)', default=True)
     import_attachments: BoolProperty(name='Attachment Points', description='Create an empty for every exported attachment point (glTF/GLB)', default=True)
+    import_particles: BoolProperty(name='Particle Emitters', description='Create an empty with the settings of every exported particle emitter (glTF/GLB)', default=True)
+    import_cameras: BoolProperty(name='Cameras', description='Create the exported cameras, which the game uses for portraits (glTF/GLB)', default=True)
     import_collision: BoolProperty(name='Collision', description='Import the collision of models if it was exported, as a wireframe which is not rendered', default=True)
     separate_geosets: BoolProperty(name='Separate Geosets', description='Create one object per geoset rather than joining them. This does not apply to WMOs or models placed on maps', default=False)
     geoset_groups: BoolProperty(name='Geoset Vertex Groups', description='Create a vertex group for each geoset', default=False)
@@ -121,7 +124,10 @@ class ImportOptions:
 
 
 _SECTIONS = (
-    ('Model', ('import_animations', 'import_attachments', 'import_collision', 'separate_geosets', 'geoset_groups')),
+    ('Model', (
+        'import_animations', 'import_events', 'import_attachments', 'import_particles', 'import_cameras', 'import_collision',
+        'separate_geosets', 'geoset_groups',
+    )),
     ('Materials', ('import_textures', 'pack_textures', 'use_alpha', 'emissive_materials', 'uv_animations')),
     ('Maps and WMOs', (
         'import_wmo', 'import_wmo_sets', 'set_collections', 'import_m2', 'import_gobj', 'import_liquid',

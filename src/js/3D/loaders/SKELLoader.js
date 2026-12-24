@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 
 const CHUNK_SKB1 = 0x31424B53;
@@ -28,6 +31,7 @@ class SKELLoader {
 		this.data = data;
 		this.isLoaded = false;
 		this.animFiles = new Map();
+		this.animEventFiles = new Map();
 	}
 
 	/**
@@ -356,12 +360,8 @@ class SKELLoader {
 			return;
 
 		for (const bone of this.bones) {
-			M2Generics.patch_track_animation(bone.translation, animIndex, animBuffer, 'float3');
-			M2Generics.patch_track_animation(bone.rotation, animIndex, animBuffer, 'compquat');
-			M2Generics.patch_track_animation(bone.scale, animIndex, animBuffer, 'float3');
-
 			// apply coordinate system conversion to patched data
-			const translations = bone.translation.values[animIndex];
+			const translations = M2Generics.patch_track_animation(bone.translation, animIndex, animBuffer, 'float3');
 			if (translations) {
 				for (let j = 0; j < translations.length; j++) {
 					const dx = translations[j][0];
@@ -374,7 +374,7 @@ class SKELLoader {
 				}
 			}
 
-			const rotations = bone.rotation.values[animIndex];
+			const rotations = M2Generics.patch_track_animation(bone.rotation, animIndex, animBuffer, 'compquat');
 			if (rotations) {
 				for (let j = 0; j < rotations.length; j++) {
 					const dx = rotations[j][0];
@@ -389,7 +389,7 @@ class SKELLoader {
 				}
 			}
 
-			const scale = bone.scale.values[animIndex];
+			const scale = M2Generics.patch_track_animation(bone.scale, animIndex, animBuffer, 'float3');
 			if (scale) {
 				for (let j = 0; j < scale.length; j++) {
 					const dx = scale[j][0];
@@ -442,6 +442,10 @@ class SKELLoader {
 						this.animFiles.set(i, BufferWrapper.from(loader.skeletonBoneData));
 					else
 						this.animFiles.set(i, BufferWrapper.from(loader.animData));
+
+					// the bones are separate, which leaves the events of the model.
+					if (loader.animData !== undefined)
+						this.animEventFiles.set(i, BufferWrapper.from(loader.animData));
 
 					// patch this animation into bones
 					this._patch_bone_animation(i);

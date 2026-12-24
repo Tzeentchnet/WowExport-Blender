@@ -39,7 +39,10 @@ class ImportSettings:
     uv_animations: bool = True
     terrain_blending: bool = True
     import_animations: bool = True
+    import_events: bool = True
     import_attachments: bool = True
+    import_particles: bool = True
+    import_cameras: bool = True
     import_collision: bool = True
     separate_geosets: bool = False
     geoset_groups: bool = False
@@ -339,17 +342,17 @@ class Importer:
             index = lookup[slot] if slot < len(lookup) else 0xFFFF
             transforms.append(table[index] if index < len(table) else None)
 
-        return self._m2_material(name, paths, self._image, render['blendingMode'], render['flags'], unit['shaderID'], count, transforms)
+        return self._m2_material(name, paths, self._image, render['blendingMode'], render['flags'], unit['shaderID'], count, transforms, *_meta_tracks(meta, unit))
 
-    def _m2_material(self, name, sources, load, blend, flags, shader, count, transforms):
+    def _m2_material(self, name, sources, load, blend, flags, shader, count, transforms, tint=None, opacity=()):
         """sources identify the textures, load turns one of them into an image."""
         needed = sources[:3]
-        key = ('m2', name, tuple(needed), blend, flags & 0x5, shader, count, json.dumps(transforms))
+        key = ('m2', name, tuple(needed), blend, flags & 0x5, shader, count, json.dumps(transforms), tint, tuple(opacity))
 
         def create():
             surface = materials.M2Surface(
                 textures=[None if s is None else load(s) for s in needed],
-                blend=blend, flags=flags, shader=shader, texture_count=count, transforms=transforms,
+                blend=blend, flags=flags, shader=shader, texture_count=count, transforms=transforms, tint=tint, opacity=opacity,
             )
             return materials.create_m2_material(_display_name(name), surface, self.settings, self.fps)
 
@@ -574,6 +577,8 @@ class Importer:
         name = os.path.splitext(os.path.basename(path))[0]
         collection = self._child_collection(self.collection, name)
         skeleton = rig.create_rig(gltf, name, collection) if gltf.json.get('skins') else None
+        with_animations = skeleton is not None and self.settings.import_animations
+        tracks = _gltf_tracks(gltf, skeleton if with_animations else None)
 
         images = {}
 
@@ -603,9 +608,9 @@ class Importer:
             batch = batches.setdefault((key, joint), (attributes, 'skin' in node, []))
             triangles = gltf.accessor(primitive['indices']).reshape(-1, 3).astype(np.int32)
             if skin_names:
-                batch[2].append(skins.Geoset(node['name'], triangles, self._skin_materials(gltf, path, mesh, primitive, load)))
+                batch[2].append(skins.Geoset(node['name'], triangles, self._skin_materials(gltf, path, mesh, primitive, load, tracks)))
             else:
-                batch[2].append((node['name'], triangles, self._gltf_material(gltf, path, mesh, primitive, load)))
+                batch[2].append((node['name'], triangles, self._gltf_material(gltf, path, mesh, primitive, load, tracks)))
 
         root = skeleton.object if skeleton else None
         for (_, joint), (attributes, skinned, parts) in batches.items():
@@ -625,17 +630,50 @@ class Importer:
         if skeleton and skeleton.points and self.settings.import_attachments:
             rig.create_attachment_points(skeleton, self._child_collection(collection, 'Attachment Points'))
 
-        if skeleton and self.settings.import_animations:
-            actions = rig.create_actions(gltf, skeleton, name, self.fps)
+        if skeleton and skeleton.emitters and self.settings.import_particles:
+            rig.create_particle_emitters(
+                skeleton, self._child_collection(collection, 'Particle Emitters'),
+                load if self.settings.import_textures else lambda index: None)
+
+        if gltf.json.get('cameras') and self.settings.import_cameras:
+            self._import_cameras(gltf, root, self._child_collection(collection, 'Cameras'))
+
+        if with_animations:
+            actions = rig.create_actions(gltf, skeleton, name, self.fps, self.settings.import_events)
             active = rig.default_action(actions)
             if active is not None:
                 rig.assign_action(skeleton.object, active)
 
         if root is not None:
+            # the size of creatures, which is not part of the model.
+            root.scale = gltf.json['nodes'][0].get('scale', (1.0, 1.0, 1.0))
             self.objects.append(root)
             self._import_collision(path, name, root, collection)
 
         return root
+
+    def _import_cameras(self, gltf, root, collection):
+        for node in gltf.json['nodes']:
+            if 'camera' not in node:
+                continue
+
+            lens = gltf.json['cameras'][node['camera']]['perspective']
+            camera = bpy.data.cameras.new(node['name'])
+            # the height is what matters, as the scene does not have to be square.
+            camera.sensor_fit = 'VERTICAL'
+            camera.angle_y = lens['yfov']
+            # what is far away is not hidden, as that is likely the background of the user.
+            camera.clip_start = min(lens['znear'], camera.clip_start)
+            camera.clip_end = max(lens['zfar'], camera.clip_end)
+
+            obj = bpy.data.objects.new(node['name'], camera)
+            obj.location = to_z_up(np.array([node['translation']], dtype=np.float32))[0].tolist()
+            # cameras look along the same axis in glTF, only the world is different.
+            x, y, z, w = node['rotation']
+            obj.rotation_mode = 'QUATERNION'
+            obj.rotation_quaternion = Quaternion((1.0, 0.0, 0.0), radians(90)) @ Quaternion((w, x, y, z))
+            obj.parent = root
+            collection.objects.link(obj)
 
     def _gltf_uvs(self, gltf, attributes):
         uvs = []
@@ -678,14 +716,14 @@ class Importer:
 
         return obj, used
 
-    def _skin_materials(self, gltf, path, mesh, primitive, load):
+    def _skin_materials(self, gltf, path, mesh, primitive, load, tracks):
         """The material of a geoset for each of the skins that have it."""
         return {
-            skin: self._gltf_material(gltf, path, mesh, primitive, load, images)
+            skin: self._gltf_material(gltf, path, mesh, primitive, load, tracks, images)
             for skin, images in enumerate(mesh['extras']['wow_export_skins']) if images is not None
         }
 
-    def _gltf_material(self, gltf, path, mesh, primitive, load, images=None):
+    def _gltf_material(self, gltf, path, mesh, primitive, load, tracks, images=None):
         """images are those of a skin, if there are several."""
         if not self.settings.import_textures or not gltf.json.get('materials'):
             return None
@@ -700,8 +738,11 @@ class Importer:
                 # the first materials are those of the images, in the same order.
                 name = base['name'] if images is None else gltf.json['materials'][sources[0]]['name']
 
+            tint = tracks[info['tint']] if 'tint' in info else None
+            opacity = [tracks[index] for index in info.get('opacity', ())]
             return self._m2_material(
-                name, sources, load, info['blend'], info['flags'], info['shader'], info['textureCount'], info.get('transforms', []))
+                name, sources, load, info['blend'], info['flags'], info['shader'], info['textureCount'],
+                info.get('transforms', []), tint, opacity)
 
         # a WMO, or exported by a version of wow.export which did not write render state.
         texture = base.get('pbrMetallicRoughness', {}).get('baseColorTexture')
@@ -709,6 +750,57 @@ class Importer:
         return self._cached(('gltf', path, primitive.get('material', 0)), lambda: materials.create_textured_material(
             base['name'], None if image is None else load(image), self.settings,
             _GLTF_BLEND.get(base.get('alphaMode'), 0), key_threshold=base.get('alphaCutoff', 0.5)))
+
+
+def _create_track(value, times=(), values=(), step=False, source=()):
+    if isinstance(value, (list, tuple)):
+        value = materials.linear_color(value)
+        values = [materials.linear_color(entry) for entry in values]
+
+    return materials.Track(value, tuple(times), tuple(values), step, source)
+
+
+def _gltf_tracks(gltf, skeleton):
+    """Opacity and tint of surfaces. Those which are part of animations become properties of the rig."""
+    tracks = []
+    for index, track in enumerate(gltf.json.get('extras', {}).get('wow_export', {}).get('tracks', ())):
+        loop = track.get('loop') or {'times': (), 'values': ()}
+        source = ()
+        if skeleton and 'animations' in track:
+            source = skeleton.object, rig.add_surface_property(skeleton, index, track)
+
+        step = track.get('interpolation') == 'STEP'
+        tracks.append(_create_track(track['value'], [time * 1000 for time in loop['times']], loop['values'], step, source))
+
+    return tracks
+
+
+def _meta_tracks(meta, unit):
+    """Tint and opacity from the metadata of an OBJ, which looks like the start of the first animation."""
+    def read(track, convert):
+        if not track or not track['timestamps'] or not track['timestamps'][0]:
+            return None
+
+        times, values = track['timestamps'][0], [convert(value) for value in track['values'][0]]
+        if track['globalSeq'] == 0xFFFF or all(value == values[0] for value in values):
+            times, values = (), values[:1]
+            if values[0] in (1.0, [1.0, 1.0, 1.0]):
+                return None
+
+        return _create_track(values[0], times, values if times else (), track['interpolation'] == 0)
+
+    def find(table, index):
+        return table[index] if index < len(table) else None
+
+    def opacity(value):
+        return min(max(value / 0x7FFF, 0.0), 1.0)
+
+    color = find(meta.get('colors', ()), unit.get('colorIndex', 0xFFFF)) or {}
+    weight = find(meta.get('transparencyLookup', ()), unit.get('textureWeightComboIndex', 0xFFFF))
+    weight = find(meta.get('textureWeights', ()), 0xFFFF if weight is None else weight)
+
+    faded = [read(color.get('alpha'), opacity), read(weight, opacity)]
+    return read(color.get('color'), list), [track for track in faded if track]
 
 
 def _image_name(root, index):

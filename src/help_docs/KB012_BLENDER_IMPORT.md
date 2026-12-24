@@ -1,4 +1,4 @@
-! blender extension import animations foliage geosets collision materials
+! blender extension import animations events cameras particles foliage geosets collision materials
 # KB012: Importing into Blender
 This article is about our extension for Blender 5.0 and newer. If you do not have it yet, see [KB011](::KB011).
 
@@ -22,7 +22,10 @@ The import dialog has these sections. The most useful options are:
 
 **Model**
 - `Animations`: Turns every exported animation into an Action.
+- `Animation Events`: Marks footsteps, attack hits and other events in each Action, see below.
 - `Attachment Points`: Adds empties for placing weapons, armor and effects.
+- `Particle Emitters`: Adds empties with the settings of particle effects, if they were exported. See below.
+- `Cameras`: Adds the cameras of the game, if they were exported.
 - `Collision`: Adds the collision as a wireframe that is not rendered, if it was exported.
 - `Separate Geosets`: Creates one object for each part of the model, such as hairstyles and gloves.
 
@@ -38,6 +41,37 @@ The import dialog has these sections. The most useful options are:
 Select the model, and open the `wow.export` tab in the sidebar. Click on the name of the current animation to choose another one, then press `Space` to play it.
 
 If there are no animations, make sure that `Export animations` was enabled when you exported the model.
+
+## Animation Events
+The game uses events for what happens during an animation, such as footsteps, weapon swings and the moment an attack hits. These are pose markers in Blender, which help with timing sounds and effects.
+
+To see them, open the `Dope Sheet`, set its mode to `Action Editor` and enable `Marker > Show Pose Markers`. This is already enabled in files exported as `.blend`. Events at the same time share a marker.
+
+For use in scripts, each Action also has these custom properties:
+
+- `wow_events`: Every event with its ID, name, time in seconds, data and bone. The data depends on the event, for example the ID of a sound.
+- `wow_move_speed`: How far the model moves per second, in Blender units. Use this to prevent feet from sliding.
+- `wow_blend_in` and `wow_blend_out`: How long the game blends with other animations, in seconds.
+
+## Opacity and Tint
+Many models have surfaces which fade or change color during animations, such as effects that are only visible during an attack. These are part of the Actions, so they follow the animation you choose.
+
+The values are custom properties of the armature, named `wow_opacity_` and `wow_tint_` with a number. Materials read them with drivers. To show a surface which is hidden, mute the curve of its property in the `Graph Editor` and set the value yourself.
+
+This only works in Blender, as other software ignores these values in glTF files.
+
+## Particle Emitters
+Particle effects such as fire and smoke are not recreated, but you can use the exported emitters to make your own. Every emitter is an empty which follows the animations, and is in the `Particle Emitters` collection. It emits along its Z axis.
+
+The settings are in the `Custom Properties` of the empty. The most useful are:
+
+- `wow_texture`: The image of the particles. `wow_texture_rows` and `wow_texture_columns` are for images with several frames.
+- `wow_rate`, `wow_lifespan` and `wow_speed`: How many particles there are per second, how long they last in seconds, and how fast they move.
+- `wow_area_length` and `wow_area_width`: The size of the area that they appear in.
+- `wow_colors`, `wow_opacity` and `wow_sizes`: How particles change over their lifetime, where a time of 0 is the start and 1 is the end. These are for use in scripts.
+- `wow_active_in_stand`: Whether the effect is visible while standing. The others are for attacks, spells and similar.
+
+Settings which change during animations have the value from the start of the `Stand` animation. Some creatures have effects with other colors in the game, which are not included.
 
 ## Changing the Foliage
 Select the terrain or one of its plants, and open the `wow.export` tab in the sidebar.

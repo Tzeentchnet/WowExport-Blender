@@ -417,6 +417,14 @@ module.exports = {
 					<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
 					<span>Export attachment points</span>
 				</label>
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportModelFormat) && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Include the cameras which the game uses for portraits of the model">
+					<input type="checkbox" v-model="$core.view.config.modelsExportCameras"/>
+					<span>Export cameras</span>
+				</label>
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportModelFormat) && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Include points with the settings of particle effects, for recreating them in Blender">
+					<input type="checkbox" v-model="$core.view.config.modelsExportParticles"/>
+					<span>Export particle emitters</span>
+				</label>
 				<label v-if="$core.view.config.exportModelFormat === 'BLEND' && $core.view.config.modelsExportTextures && $core.view.modelViewerActiveType === 'm2'" class="ui-checkbox" title="Include every skin of the model and its geosets in one file, with a menu in Blender to choose between them">
 					<input type="checkbox" v-model="$core.view.config.modelsExportBatchBlends"/>
 					<span>Batch Blends</span>

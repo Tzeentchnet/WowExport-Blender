@@ -84,6 +84,15 @@ def _show_skins(root):
                 area.spaces.active.context = 'MODIFIER'
 
 
+def _show_events():
+    """Have the events of animations in view when opening the Action Editor, they are hidden by default."""
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            for space in area.spaces:
+                if space.type == 'DOPESHEET_EDITOR':
+                    space.show_pose_markers = True
+
+
 def _set_frame_range(obj):
     animation = obj.animation_data if obj else None
     action = animation.action if animation else None
@@ -121,9 +130,11 @@ def _convert(job, files):
             collection.children.link(child)
             scene.collection.children.unlink(child)
 
+    scene.camera = next((obj for obj in scene.collection.all_objects if obj.type == 'CAMERA'), None)
     _set_frame_range(root)
     _set_up_views()
     _show_skins(root)
+    _show_events()
 
     os.makedirs(os.path.dirname(job['out']), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=job['out'], compress=True, check_existing=False)

@@ -370,6 +370,10 @@ module.exports = {
 					<input type="checkbox" v-model="$core.view.config.modelsExportAttachments"/>
 					<span>Export attachment points</span>
 				</label>
+				<label v-if="['GLTF', 'GLB', 'BLEND'].includes($core.view.config.exportDecorFormat) && $core.view.decorViewerActiveType === 'm2'" class="ui-checkbox" title="Include points with the settings of particle effects, for recreating them in Blender">
+					<input type="checkbox" v-model="$core.view.config.modelsExportParticles"/>
+					<span>Export particle emitters</span>
+				</label>
 				<label v-if="$core.view.config.exportDecorFormat === 'OBJ' && $core.view.decorViewerActiveType === 'm2'" class="ui-checkbox" title="Export each geoset as a separate OBJ file">
 					<input type="checkbox" v-model="$core.view.config.modelsExportSplitGeosets"/>
 					<span>Split Geosets</span>
