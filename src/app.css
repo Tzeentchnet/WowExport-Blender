@@ -2926,26 +2926,43 @@ input[type=text].geoset-filter {
 #tab-characters .left-panel #listbox-chr-choice {
 	height: 313px;
 }
-#tab-characters .right-panel {
+/* equipment uses the space which is left by the export controls below it */
+#tab-characters .right-column {
 	position: absolute;
 	right: 20px;
 	top: 20px;
-	bottom: 200px;
+	bottom: 20px;
 	z-index: 1;
+	pointer-events: none;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	align-items: flex-end;
+	gap: 15px;
+}
+#tab-characters .right-panel {
+	min-height: 0;
 	pointer-events: auto;
 	display: flex;
 	flex-direction: row;
 	gap: 10px;
-	align-items: flex-start;
 	padding-left: 15px;
+}
+#tab-characters .right-panel .equipment-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	width: 250px;
 }
 #tab-characters .right-panel .equipment-list {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
-	width: 250px;
+	min-height: 0;
 	overflow-y: auto;
-	max-height: 100%;
+}
+#tab-characters .right-panel .equipment-list .equipment-slot {
+	flex-shrink: 0;
 }
 #tab-characters .right-panel .equipment-slot {
 	display: flex;
@@ -3520,10 +3537,9 @@ input[type=text].geoset-filter {
 
 /* export controls at bottom-right */
 .character-export-container {
-	position: absolute;
-	right: 20px;
-	bottom: 20px;
-	z-index: 1000;
+	position: relative;
+	z-index: 1;
+	flex-shrink: 0;
 	pointer-events: auto;
 	display: flex;
 	flex-direction: column;
@@ -3548,6 +3564,15 @@ input[type=text].geoset-filter {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
+}
+
+.character-export-header {
+	font-size: 14px;
+	color: var(--font-alt);
+}
+
+.character-export-menu .ui-checkbox.disabled {
+	opacity: 0.5;
 }
 
 .character-export-menu menu-button {

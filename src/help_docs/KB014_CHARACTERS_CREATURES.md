@@ -3,13 +3,15 @@
 Characters are created in the `Characters` tab, and NPCs and monsters are in the `Creatures` tab. The `Models` tab has all models in the game, which includes both, but without their equipment.
 
 ## Getting a Character
-In the `Characters` tab, choose a race and customize it yourself, or use the buttons at the top to import one:
+In the `Characters` tab, choose a race and customize it yourself, or use the buttons at the bottom to import one:
 
 - **Battle.net**: Enter the region, realm and name of a character.
 - **Wowhead**: Paste a link from the Wowhead dressing room.
 - **WoW Model Viewer**: Open a saved character file.
 
-To keep a character for later, save it with the buttons at the top. Saved characters are listed in `My Characters`.
+Click on an equipment slot to choose an item, or on `Random Equipment` to fill all of them. `Randomize Customization` does the same for the appearance.
+
+To keep a character for later, save it with the buttons at the bottom. Saved characters are listed in `My Characters`.
 
 ## Choosing a Format
 - **glTF / GLB**: Includes the skeleton and animations. GLB is a single file, while glTF has separate files.
@@ -19,6 +21,8 @@ To keep a character for later, save it with the buttons at the top. Saved charac
 - **PNG (3D Preview)**: An image of the preview.
 
 ## Animations and Poses
+In the `Characters` tab, these options are in `Settings` at the bottom-right. In the other tabs, they are in the sidebar.
+
 For glTF, GLB and Blend, enable `Export animations`. All animations of the model are exported, so this can take a while and results in large files.
 
 For OBJ and STL, choose an animation in the preview and pause it at the frame you want. Then enable `Apply pose` and export. If it is disabled, the model is exported in its default pose, usually with its arms spread.

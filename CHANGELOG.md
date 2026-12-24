@@ -1,5 +1,6 @@
 ## 0.3.1 (unreleased)
 - Added help articles about Blender, characters and creatures, installing and updating, and missing files.
+- Added "Random Equipment" to the Characters tab.
 - Improved existing help articles, with corrections and information about the Blender extension.
 - Improved speed of exporting map tiles, which takes about half the time.
 - Improved speed of opening the Models, Creatures, Items, Maps and Textures tabs.
@@ -7,6 +8,8 @@
 - Improved disk usage, by compressing installed files on Windows and removing unused files of previous versions.
 - Fixed "Import Last Export" in Blender not finding the export on macOS/Linux.
 - Fixed links between help articles not working.
+- Fixed export options covering "Clear All Equipment" on the Characters tab. These options are now in its settings.
+- Fixed equipment models being loaded twice, or left behind when quickly changing equipment.
 - Removed the community showcase from the home tab.
 
 ## 0.3.0 (23-12-2026)
