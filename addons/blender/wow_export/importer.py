@@ -6,7 +6,8 @@ import csv
 import io
 import json
 import os
-from dataclasses import dataclass, field, fields
+from base64 import b64decode
+from dataclasses import dataclass, field, fields, replace
 from math import radians
 
 import bpy
@@ -23,9 +24,6 @@ MAP_HALF = 51200 / 3
 LIQUID_UNIT = 33.33333 / 8
 
 _GLTF_BLEND = {'MASK': materials.Blend.ALPHA_KEY, 'BLEND': materials.Blend.ALPHA}
-
-# pixel shaders of WMOs which are opaque regardless of the blend mode, see wmo.fragment.shader.
-_WMO_OPAQUE_SHADERS = {3, 4, 5, 12, 14}
 
 _WORLD_YAW = Matrix.Rotation(radians(-90), 4, 'Z')
 
@@ -228,6 +226,7 @@ class Importer:
         name = os.path.splitext(file_name)[0]
         meta = self._read_json(os.path.splitext(path)[0] + '.json')
 
+        uvs, glow = _vertex_data(meta, obj)
         group_materials = [None] * len(obj.groups)
         if self.settings.import_textures:
             textures = {}
@@ -238,7 +237,7 @@ class Importer:
                     self.warn(f'material library not found: {obj.mtllib}')
 
             textures = {k: _join(base_dir, v) for k, v in textures.items()}
-            group_materials = self._group_materials(name, obj.groups, meta, textures, base_dir)
+            group_materials = self._group_materials(name, obj.groups, meta, textures, base_dir, len(uvs) > 1, glow is not None)
 
         positions = to_z_up(obj.positions)
         normals = None if obj.normals is None else to_z_up(obj.normals)
@@ -258,7 +257,7 @@ class Importer:
         models = []
         for model_name, batch in batches.items():
             parts = [(group.triangles, material) for group, material in batch]
-            mesh, used = build_mesh(model_name, positions, normals, obj.uvs, parts, obj.colors)
+            mesh, used = build_mesh(model_name, positions, normals, uvs, parts, obj.colors, glow)
             models.append(Model(model_name, mesh, used, [(group.name, group.triangles) for group, _ in batch]))
 
         model = models[0]
@@ -272,7 +271,7 @@ class Importer:
 
         return model
 
-    def _group_materials(self, model_name, groups, meta, textures, base_dir):
+    def _group_materials(self, model_name, groups, meta, textures, base_dir, has_second_uv, has_glow_strength):
         kind = meta.get('fileType')
 
         if model_name.startswith('adt_'):
@@ -285,22 +284,25 @@ class Importer:
             sections = [i for i, mesh in enumerate(meta['skin']['subMeshes']) if mesh.get('enabled', True)]
             units = {}
             for unit in meta['skin']['textureUnits']:
-                units.setdefault(unit['skinSectionIndex'], unit)
+                units.setdefault(unit['skinSectionIndex'], []).append(unit)
 
             result = []
             for index, group in enumerate(groups):
-                unit = units.get(sections[index]) if index < len(sections) else None
+                found = units.get(sections[index]) if index < len(sections) else None
                 fallback = textures.get(group.material)
-                if unit is None:
+                if found is None:
                     result.append(self._textured_material(group.material, fallback))
                 else:
-                    result.append(self._m2_material_from_meta(group.material or model_name, meta, unit, fallback, base_dir))
+                    result.append(self._m2_material_from_meta(group.material or model_name, meta, found, fallback, base_dir))
 
             return result
 
         if kind == 'wmo':
             indexes = _wmo_material_indexes(meta, groups)
-            return [self._wmo_material(g.material, textures.get(g.material), meta, i, base_dir) for g, i in zip(groups, indexes)]
+            return [
+                self._wmo_material(g.material, textures.get(g.material), meta, i, base_dir, has_second_uv, has_glow_strength)
+                for g, i in zip(groups, indexes)
+            ]
 
         return [self._textured_material(group.material, textures.get(group.material)) for group in groups]
 
@@ -320,7 +322,11 @@ class Importer:
                 _display_name(name), self._image(path), self.settings, blend, extension, threshold),
         )
 
-    def _m2_material_from_meta(self, name, meta, unit, fallback, base_dir):
+    def _m2_material_from_meta(self, name, meta, units, fallback, base_dir):
+        layers = [self._m2_layer_from_meta(meta, unit, fallback if index == 0 else None, base_dir) for index, unit in enumerate(units)]
+        return self._m2_material(name, self._image, layers)
+
+    def _m2_layer_from_meta(self, meta, unit, fallback, base_dir):
         render = meta['materials'][unit['materialIndex']]
         combos = meta.get('textureCombos', ())
         start, count = unit['textureComboIndex'], unit['textureCount']
@@ -342,32 +348,37 @@ class Importer:
             index = lookup[slot] if slot < len(lookup) else 0xFFFF
             transforms.append(table[index] if index < len(table) else None)
 
-        return self._m2_material(name, paths, self._image, render['blendingMode'], render['flags'], unit['shaderID'], count, transforms, *_meta_tracks(meta, unit))
+        tint, opacity, glow = _meta_tracks(meta, unit)
+        return materials.M2Surface(
+            textures=paths, blend=render['blendingMode'], flags=render['flags'], shader=unit['shaderID'],
+            texture_count=count, transforms=transforms, tint=tint, opacity=opacity, glow=glow,
+        )
 
-    def _m2_material(self, name, sources, load, blend, flags, shader, count, transforms, tint=None, opacity=()):
-        """sources identify the textures, load turns one of them into an image."""
-        needed = sources[:3]
-        key = ('m2', name, tuple(needed), blend, flags & 0x5, shader, count, json.dumps(transforms), tint, tuple(opacity))
+    def _m2_material(self, name, load, layers):
+        """layers have whatever identifies their textures, which load turns into images."""
+        # without its texture, a layer would cover the one below.
+        layers = [replace(e, textures=e.textures[:3]) for i, e in enumerate(layers) if i == 0 or (e.textures and e.textures[0] is not None)]
+        key = ('m2', name, *(
+            (tuple(e.textures), e.blend, e.flags & 0x5, e.shader, e.texture_count, json.dumps(e.transforms), e.tint, tuple(e.opacity), e.glow)
+            for e in layers))
 
         def create():
-            surface = materials.M2Surface(
-                textures=[None if s is None else load(s) for s in needed],
-                blend=blend, flags=flags, shader=shader, texture_count=count, transforms=transforms, tint=tint, opacity=opacity,
-            )
+            surface, *others = [replace(e, textures=[None if t is None else load(t) for t in e.textures]) for e in layers]
+            surface.layers = others
             return materials.create_m2_material(_display_name(name), surface, self.settings, self.fps)
 
         return self._cached(key, create)
 
-    def _wmo_material(self, name, path, meta, index, base_dir):
+    def _wmo_material(self, name, path, meta, index, base_dir, has_second_uv, has_glow_strength):
         info = meta['materials'][index] if index is not None and index < len(meta.get('materials', ())) else {}
 
+        files = {t['fileDataID']: t.get('fileNameExternal') for t in meta.get('textures', ())}
+
+        def image(file_id):
+            external = files.get(file_id)
+            return self._image(_join(base_dir, external)) if external else None
+
         if info.get('pixelShader') == 20:
-            files = {t['fileDataID']: t.get('fileNameExternal') for t in meta.get('textures', ())}
-
-            def image(file_id):
-                external = files.get(file_id)
-                return self._image(_join(base_dir, external)) if external else None
-
             def create():
                 diffuse = [image(info.get(slot, 0)) for slot in ('texture2', 'texture3', 'color3', 'flags3')]
                 heights = [image(file_id) for file_id in (list(info.get('runtimeData', ())) + [0] * 4)[:4]]
@@ -376,8 +387,14 @@ class Importer:
             slots = tuple(info.get(slot, 0) for slot in ('texture2', 'texture3', 'color3', 'flags3'))
             return self._cached(('wmo20', slots, tuple(info.get('runtimeData', ()))), create)
 
-        blend = 0 if info.get('pixelShader') in _WMO_OPAQUE_SHADERS else info.get('blendMode', 0)
-        return self._textured_material(name, path, blend, threshold=0.904)
+        if name is None:
+            return None
+
+        others = info.get('texture2', 0), info.get('texture3', 0)
+        surface = materials.WMOSurface(
+            info.get('pixelShader', 0), info.get('blendMode', 0), info.get('flags', 0), info.get('color1', 0), has_second_uv, has_glow_strength)
+        return self._cached(('wmo', name, path, others, surface), lambda: materials.create_wmo_material(
+            _display_name(name), [self._image(path), *map(image, others)], surface, self.settings))
 
     # -- placements ----------------------------------------------------------
 
@@ -707,6 +724,7 @@ class Importer:
             to_z_up(gltf.accessor(attributes['NORMAL'])),
             self._gltf_uvs(gltf, attributes),
             [(triangles, material) for _, triangles, material in parts],
+            glow=gltf.accessor(attributes['_WOW_GLOW'])[:, 0] if '_WOW_GLOW' in attributes else None,
         )
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
@@ -719,37 +737,77 @@ class Importer:
     def _skin_materials(self, gltf, path, mesh, primitive, load, tracks):
         """The material of a geoset for each of the skins that have it."""
         return {
-            skin: self._gltf_material(gltf, path, mesh, primitive, load, tracks, images)
+            skin: self._gltf_material(gltf, path, mesh, primitive, load, tracks, skin)
             for skin, images in enumerate(mesh['extras']['wow_export_skins']) if images is not None
         }
 
-    def _gltf_material(self, gltf, path, mesh, primitive, load, tracks, images=None):
-        """images are those of a skin, if there are several."""
+    def _gltf_material(self, gltf, path, mesh, primitive, load, tracks, skin=None):
+        """skin is the index of one, if there are several."""
         if not self.settings.import_textures or not gltf.json.get('materials'):
             return None
 
         base = gltf.json['materials'][primitive.get('material', 0)]
         info = mesh.get('extras', {}).get('wow_export')
         if info:
-            sources = [i if i >= 0 else None for i in (info['images'] if images is None else images)]
+            images = info['images'] if skin is None else mesh['extras']['wow_export_skins'][skin]
+            sources = [i if i >= 0 else None for i in images]
             # glTF meshes without a texture still have to reference some material.
             name = 'Untextured'
             if sources and sources[0] is not None:
                 # the first materials are those of the images, in the same order.
-                name = base['name'] if images is None else gltf.json['materials'][sources[0]]['name']
+                name = base['name'] if skin is None else gltf.json['materials'][sources[0]]['name']
 
-            tint = tracks[info['tint']] if 'tint' in info else None
-            opacity = [tracks[index] for index in info.get('opacity', ())]
-            return self._m2_material(
-                name, sources, load, info['blend'], info['flags'], info['shader'], info['textureCount'],
-                info.get('transforms', []), tint, opacity)
+            layers = [_gltf_layer(info, sources, tracks)]
+            for layer in info.get('layers', ()):
+                found = layer['images'] if skin is None else layer['skinImages'][skin]
+                layers.append(_gltf_layer(layer, [i if i >= 0 else None for i in found], tracks))
 
-        # a WMO, or exported by a version of wow.export which did not write render state.
+            return self._m2_material(name, load, layers)
+
+        info = mesh.get('extras', {}).get('wow_export_wmo')
+        if info and info['images'][0] >= 0 and info['shader'] != 20:
+            sources = [i if i >= 0 else None for i in info['images']]
+            attributes = primitive['attributes']
+            surface = materials.WMOSurface(
+                info['shader'], info['blend'], info['flags'], info['nightColor'], 'TEXCOORD_1' in attributes, '_WOW_GLOW' in attributes)
+            return self._cached(('wmo', base['name'], tuple(sources), surface), lambda: materials.create_wmo_material(
+                base['name'], [None if i is None else load(i) for i in sources], surface, self.settings))
+
+        # exported by a version of wow.export which did not write render state.
         texture = base.get('pbrMetallicRoughness', {}).get('baseColorTexture')
         image = None if texture is None else gltf.json['textures'][texture['index']]['source']
         return self._cached(('gltf', path, primitive.get('material', 0)), lambda: materials.create_textured_material(
             base['name'], None if image is None else load(image), self.settings,
             _GLTF_BLEND.get(base.get('alphaMode'), 0), key_threshold=base.get('alphaCutoff', 0.5)))
+
+
+def _gltf_layer(info, sources, tracks):
+    return materials.M2Surface(
+        textures=sources, blend=info['blend'], flags=info['flags'], shader=info['shader'],
+        texture_count=info['textureCount'], transforms=info.get('transforms', []),
+        tint=tracks[info['tint']] if 'tint' in info else None,
+        opacity=[tracks[index] for index in info.get('opacity', ())],
+        glow=tracks[info['glow']] if 'glow' in info else None,
+    )
+
+
+def _vertex_data(meta, obj):
+    """All UV layers used by materials, and how bright the glows of WMOs are at each vertex or None.
+
+    OBJ files only have the first UV layer by default, so the second is part of the metadata.
+    """
+    data = meta.get('vertexData')
+    if not data or data['vertices'] != len(obj.positions):
+        return obj.uvs, None
+
+    uvs = list(obj.uvs)
+    if len(uvs) == 1 and data.get('uv'):
+        uvs.append(np.frombuffer(b64decode(data['uv']), dtype=np.float32).reshape(-1, 2))
+
+    if not data.get('strength'):
+        return uvs, None
+
+    return uvs, np.frombuffer(b64decode(data['strength']), dtype=np.uint8).astype(np.float32) / 255
 
 
 def _create_track(value, times=(), values=(), step=False, source=()):
@@ -776,14 +834,19 @@ def _gltf_tracks(gltf, skeleton):
 
 
 def _meta_tracks(meta, unit):
-    """Tint and opacity from the metadata of an OBJ, which looks like the start of the first animation."""
+    """Tint, opacity and strength of glows from the metadata of an OBJ, which look like the Stand animation."""
+    stand = meta.get('standAnimation', 0)
+
     def read(track, convert):
-        if not track or not track['timestamps'] or not track['timestamps'][0]:
+        # those which loop on their own, or never change, only have one timeline.
+        index = stand if track and stand < len(track['timestamps']) else 0
+        if not track or not track['timestamps'] or not track['timestamps'][index]:
             return None
 
-        times, values = track['timestamps'][0], [convert(value) for value in track['values'][0]]
+        times, values = track['timestamps'][index], [convert(value) for value in track['values'][index]]
         if track['globalSeq'] == 0xFFFF or all(value == values[0] for value in values):
-            times, values = (), values[:1]
+            # some surfaces fade in at first, so without animations these are as visible as they get.
+            times, values = (), [max(values) if convert is opacity else values[0]]
             if values[0] in (1.0, [1.0, 1.0, 1.0]):
                 return None
 
@@ -799,8 +862,14 @@ def _meta_tracks(meta, unit):
     weight = find(meta.get('transparencyLookup', ()), unit.get('textureWeightComboIndex', 0xFFFF))
     weight = find(meta.get('textureWeights', ()), 0xFFFF if weight is None else weight)
 
+    glow = None
+    texture = materials.weighted_texture(unit['shaderID'], unit['textureCount'])
+    if texture is not None:
+        glow = find(meta.get('transparencyLookup', ()), unit.get('textureWeightComboIndex', 0xFFFF) + texture)
+        glow = read(find(meta.get('textureWeights', ()), 0xFFFF if glow is None else glow), opacity)
+
     faded = [read(color.get('alpha'), opacity), read(weight, opacity)]
-    return read(color.get('color'), list), [track for track in faded if track]
+    return read(color.get('color'), list), [track for track in faded if track], glow
 
 
 def _image_name(root, index):

@@ -5,6 +5,15 @@
 	License: MIT
  */
 const { NO_GLOBAL_SEQUENCE } = require('./loaders/M2Generics');
+const ShaderMapper = require('./ShaderMapper');
+
+// Pixel shaders which fade one of their textures on its own, usually a glow.
+const WEIGHTED_TEXTURES = {
+	Combiners_Opaque_Mod2xNA_Alpha_Add: 2,
+	Combiners_Opaque_AddAlpha_Wgt: 1,
+	Combiners_Mod_AddAlpha_Wgt: 1,
+	Combiners_Opaque_Mod2xNA_Alpha_UnshAlpha: 2
+};
 
 const MAX_OPACITY = 32767;
 
@@ -38,6 +47,14 @@ const get_keyframes = (track, index, convert) => {
 };
 
 /**
+ * Get the value for models which are not animated. Some surfaces fade in at the start of an
+ * animation, so opacity is as high as it gets. Those which are hidden all the time remain so.
+ * @param {Array} [values]
+ * @returns {number|number[]|undefined}
+ */
+const get_still_value = values => typeof values?.[0] === 'number' ? Math.max(...values) : values?.[0];
+
+/**
  * Collects the opacity and tint of the surfaces of models, which change during animations. These
  * have no equivalent in glTF, so they are attached as application-specific data.
  */
@@ -53,8 +70,8 @@ class SurfaceTracks {
 	 * @param {M2Loader} model.m2
 	 * @param {Array} model.animations
 	 * @param {function} model.get_source - Maps the index of an animation to { colors, weights, index } with its tracks.
-	 * @param {boolean} is_animated - Without this, everything is as it is at the start of Stand.
-	 * @returns {function} Gets { tint, opacity } for a texture unit, which are indices of this.tracks.
+	 * @param {boolean} is_animated - Without this, everything is as it is during Stand.
+	 * @returns {function} Gets { tint, opacity, glow } for a texture unit, which are indices of this.tracks.
 	 */
 	addModel({ m2, animations, get_source }, is_animated) {
 		const stand_index = Math.max(animations.findIndex(e => e.id === 0 && e.variationIndex === 0), 0);
@@ -83,8 +100,16 @@ class SurfaceTracks {
 			if (weight < m2.textureWeights.length)
 				opacity.push(add('weight' + weight, source => source.weights?.[weight], convert_opacity, 1));
 
+			let glow;
+			if (texUnit) {
+				const texture = WEIGHTED_TEXTURES[ShaderMapper.getPixelShader(texUnit.textureCount, texUnit.shaderID)];
+				const glow_weight = m2.transparencyLookup[texUnit.textureWeightComboIndex + texture];
+				if (glow_weight < m2.textureWeights.length)
+					glow = add('weight' + glow_weight, source => source.weights?.[glow_weight], convert_opacity, 1);
+			}
+
 			const tracks = opacity.filter(e => e !== undefined);
-			return { tint, opacity: tracks.length > 0 ? tracks : undefined };
+			return { tint, opacity: tracks.length > 0 ? tracks : undefined, glow };
 		};
 	}
 
@@ -121,7 +146,7 @@ class SurfaceTracks {
 			return is_equal(value, neutral) ? null : { value };
 		}
 
-		const value = get_keyframes(track, stand_source.index, convert)?.values[0] ?? neutral;
+		const value = get_still_value(get_keyframes(track, stand_source.index, convert)?.values) ?? neutral;
 		if (is_animated) {
 			const keyframes = animations.map((_, i) => {
 				const source = get_source(i);

@@ -67,10 +67,11 @@ The exported files are identical to those of version 0.3.0, which the times are 
 <img src="docs/geosets.png" width="329" alt="Geoset list filtered to hair, with buttons to enable or disable what is shown">
 
 ### Other export fixes
-- glTF exports include transparency and double-sided materials, so leaves, hair and cloth look right in any program that supports glTF ([#409](https://github.com/Kruithne/wow.export/issues/409)). Glowing surfaces are exported as transparent, as glTF has no equivalent.
+- glTF exports include transparency and double-sided materials, so leaves, hair and cloth look right in any program that supports glTF ([#409](https://github.com/Kruithne/wow.export/issues/409)). Glowing surfaces are exported as transparent, as glTF has no equivalent, but the Blender extension recreates them.
 - glTF exports include animation events such as footsteps and attack hits, which become pose markers in Blender.
 - Bones which move on their own, such as spinning parts, do so in every animation of glTF exports.
 - Surfaces fade and change color during animations in Blender like they do in the game. Effects which are only visible during an attack no longer cover the model all the time.
+- Buildings have their glows and reflections in Blender, including windows which are lit at night.
 - glTF exports can include the size creatures have in the game, the cameras of their portraits, and their particle emitters. In Blender, emitters are empties with the settings needed to recreate the effect.
 - glTF exports can include attachment points, which become empties in Blender for placing weapons, armor and effects ([#223](https://github.com/Kruithne/wow.export/issues/223)).
 - WMOs can be exported with their collision, which is imported into Blender as a wireframe. This uses the **Export Model Collision** setting ([#227](https://github.com/Kruithne/wow.export/issues/227)).

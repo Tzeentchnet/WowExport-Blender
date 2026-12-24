@@ -24,6 +24,7 @@ const JSONWriter = require('../writers/JSONWriter');
 const GLTFWriter = require('../writers/GLTFWriter');
 const GeosetMapper = require('../GeosetMapper');
 const SurfaceTracks = require('../SurfaceTracks');
+const ShaderMapper = require('../ShaderMapper');
 const { read_cameras, read_particle_emitters } = require('../loaders/M2Extras');
 const { get_display_texture_index } = require('../ReplaceableTextures');
 const ExportHelper = require('../../casc/export-helper');
@@ -61,6 +62,14 @@ const get_gltf_surface = (m2, texUnit) => {
 	const material = m2.materials[texUnit?.materialIndex];
 	return material && GLTFWriter.get_surface(material.blendingMode, (material.flags & 0x4) !== 0, M2_ALPHA_CUTOFF);
 };
+
+/**
+ * Get the texture units of a geoset which are drawn on top of the first.
+ * @param {Skin} skin
+ * @param {number} index - Index of the geoset.
+ * @returns {object[]}
+ */
+const get_further_units = (skin, index) => skin.textureUnits.filter(unit => unit.skinSectionIndex === index).slice(1);
 
 /**
  * Get the texture which a skin uses in place of a replaceable texture.
@@ -674,21 +683,33 @@ class M2Exporter {
 					matName = textureMap.get(dataTextureKey).matName;
 			}
 
-			const renderState = this._getRenderState(this.m2, texUnit, textureMap, textureIndex => {
+			const get_texture_key = textureIndex => {
 				const dataTextureKey = 'data-' + this.m2.textureTypes[textureIndex];
 				return textureMap.has(dataTextureKey) ? dataTextureKey : this.m2.textures[textureIndex]?.fileDataID;
-			}, get_surface_tracks);
+			};
 
 			// The images each skin uses for this geoset, or null if it does not have it.
-			const skinImages = this.skins?.map(({ textures, geosets }) => {
+			const get_skin_images = unit => this.skins?.map(({ textures, geosets }) => {
 				if (!geosets[mI].checked || this._isUnusedEffect(skin, mI, textures))
 					return null;
 
-				return texUnit ? this._getImages(this.m2, texUnit, textureMap, textureIndex => {
+				return unit ? this._getImages(this.m2, unit, textureMap, textureIndex => {
 					const textureType = this.m2.textureTypes[textureIndex];
 					return textureType > 0 ? get_variant_texture(textureType, textures) : this.m2.textures[textureIndex]?.fileDataID;
 				}) : [];
 			});
+
+			const renderState = this._getRenderState(this.m2, texUnit, textureMap, get_texture_key, get_surface_tracks);
+			const skinImages = get_skin_images(texUnit);
+
+			// Some geosets are drawn again with other textures, such as a glow on top.
+			const layers = get_further_units(skin, mI).map(unit => ({
+				...this._getRenderState(this.m2, unit, textureMap, get_texture_key, get_surface_tracks),
+				skinImages: get_skin_images(unit)
+			}));
+
+			if (renderState && layers.length > 0)
+				renderState.layers = layers;
 
 			gltf.addMesh(GeosetMapper.getGeosetName(mI, mesh.submeshID), indices, matName, renderState, get_gltf_surface(this.m2, texUnit), skinImages);
 		}
@@ -886,10 +907,15 @@ class M2Exporter {
 				}
 			}
 
-			const renderState = this._getRenderState(m2, texUnit, textureMap, textureIndex => {
+			const get_texture_key = textureIndex => {
 				const displayIndex = get_display_texture_index(m2.textureTypes[textureIndex]);
 				return displayIndex !== -1 ? textures?.[displayIndex] : m2.textures[textureIndex]?.fileDataID;
-			}, get_surface_tracks);
+			};
+
+			const renderState = this._getRenderState(m2, texUnit, textureMap, get_texture_key, get_surface_tracks);
+			const layers = get_further_units(skin, mI).map(unit => this._getRenderState(m2, unit, textureMap, get_texture_key, get_surface_tracks));
+			if (renderState && layers.length > 0)
+				renderState.layers = layers;
 
 			meshes.push({
 				name: `${mesh_idx++}`,
@@ -1087,6 +1113,29 @@ class M2Exporter {
 	}
 
 	/**
+	 * Get the second UV layer for the Blender extension, if there are textures which use it. This
+	 * layer is not part of OBJ files by default.
+	 * @private
+	 * @param {Skin} skin
+	 * @param {OBJWriter} obj
+	 * @returns {object|undefined} Encoded array with an entry for each vertex in the OBJ.
+	 */
+	_getVertexData(skin, obj) {
+		if (obj.uvs.length > 1 || !skin.textureUnits.some(unit => ShaderMapper.getVertexShader(unit.textureCount, unit.shaderID)?.includes('T2')))
+			return undefined;
+
+		const indices = obj.getVertexIndices();
+		const uv = new Float32Array(indices.length * 2);
+		indices.forEach((index, i) => {
+			// equipment is after the vertices of the model, and does not have this layer
+			uv[i * 2] = this.m2.uv2[index * 2] ?? 0;
+			uv[i * 2 + 1] = 1 - (this.m2.uv2[index * 2 + 1] ?? 0);
+		});
+
+		return { vertices: indices.length, uv: Buffer.from(uv.buffer).toString('base64') };
+	}
+
+	/**
 	 * Export the M2 model as a WaveFront OBJ.
 	 * @param {string} out
 	 * @param {boolean} exportCollision
@@ -1186,8 +1235,9 @@ class M2Exporter {
 			await json.write(config.overwriteFiles);
 		}
 
+		let json;
 		if (exportMeta) {
-			const json = new JSONWriter(ExportHelper.replaceExtension(out, '.json'));
+			json = new JSONWriter(ExportHelper.replaceExtension(out, '.json'));
 
 			// Clone the submesh array and add a custom 'enabled' property
 			// to indicate to external readers which submeshes are not included
@@ -1225,6 +1275,7 @@ class M2Exporter {
 			json.addProperty('colors', this.m2.colors);
 			json.addProperty('textureWeights', this.m2.textureWeights);
 			json.addProperty('transparencyLookup', this.m2.transparencyLookup);
+			json.addProperty('standAnimation', Math.max(this.m2.animations?.findIndex(e => e.id === 0 && e.variationIndex === 0) ?? 0, 0));
 			json.addProperty('textureTransforms', this.m2.textureTransforms);
 			json.addProperty('textureTransformsLookup', this.m2.textureTransformsLookup);
 			json.addProperty('boundingBox', this.m2.boundingBox);
@@ -1237,9 +1288,6 @@ class M2Exporter {
 				fileName: skin.fileName,
 				fileDataID: skin.fileDataID
 			});
-
-			await json.write(config.overwriteFiles);
-			fileManifest?.push({ type: 'META', fileDataID: this.fileDataID, file: json.out });
 		}
 
 		// Faces
@@ -1298,6 +1346,14 @@ class M2Exporter {
 
 			await obj.write(config.overwriteFiles);
 			fileManifest?.push({ type: 'OBJ', fileDataID: this.fileDataID, file: obj.out });
+		}
+
+		if (json) {
+			if (!split_geosets)
+				json.addProperty('vertexData', this._getVertexData(skin, objs.get(out)));
+
+			await json.write(config.overwriteFiles);
+			fileManifest?.push({ type: 'META', fileDataID: this.fileDataID, file: json.out });
 		}
 
 		await mtl.write(config.overwriteFiles);

@@ -35,7 +35,7 @@ def _set_attribute(mesh, name, key, values):
     mesh.attributes[name].data.foreach_set(key, values.ravel())
 
 
-def build_mesh(name, positions, normals, uvs, parts, colors=None):
+def build_mesh(name, positions, normals, uvs, parts, colors=None, glow=None):
     """Create a mesh.
 
     positions/normals are Z-up, uvs have a bottom-left origin and parts is a list
@@ -94,6 +94,10 @@ def build_mesh(name, positions, normals, uvs, parts, colors=None):
         rgba[:, :colors.shape[1]] = colors[used]
         attribute = mesh.color_attributes.new(name='wmo_colors2', type='FLOAT_COLOR', domain='POINT')
         attribute.data.foreach_set('color', rgba.ravel())
+
+    if glow is not None:
+        mesh.attributes.new('wmo_glow', 'FLOAT', 'POINT')
+        _set_attribute(mesh, 'wmo_glow', 'value', np.ascontiguousarray(glow[used], dtype=np.float32))
 
     mesh.update(calc_edges=True)
     mesh.validate()

@@ -69,6 +69,94 @@ const get_gltf_surface = (material) => {
 	return GLTFWriter.get_surface(is_opaque ? 0 : material.blendMode, (material.flags & 0x4) !== 0, WMO_ALPHA_CUTOFF);
 };
 
+// Pixel shaders with a glow on the second UV layer. Its strength is part of the vertex colors.
+const WMO_GLOW_SHADERS = new Set([
+	WMOShaderMapper.WMOPixelShader.MapObjDiffuseEmissive,
+	WMOShaderMapper.WMOPixelShader.MapObjEnvMetalEmissive,
+	WMOShaderMapper.WMOPixelShader.MapObjTwoLayerDiffuseEmissive
+]);
+
+const get_pixel_shader = material => WMOShaderMapper.WMOShaderMap[material?.shader]?.PixelShader;
+const get_batch_material = batch => ((batch.flags & 2) === 2) ? batch.possibleBox2[2] : batch.materialID;
+
+/**
+ * Check if any surface of a WMO group has a glow.
+ * @param {WMOLoader} wmo
+ * @param {WMOLoader} group
+ * @returns {boolean}
+ */
+const has_glow = (wmo, group) => {
+	return group.renderBatches?.some(batch => WMO_GLOW_SHADERS.has(get_pixel_shader(wmo.materials[get_batch_material(batch)]))) ?? false;
+};
+
+/**
+ * Get what the Blender extension needs for the glows of a WMO, as OBJ files have no place for it.
+ * @param {WMOLoader} wmo
+ * @param {Array<WMOLoader>} groups - Groups which are in the OBJ, in the same order.
+ * @param {OBJWriter} obj
+ * @returns {object|undefined} Encoded arrays with an entry for each vertex in the OBJ.
+ */
+const get_vertex_data = (wmo, groups, obj) => {
+	if (!groups.some(group => has_glow(wmo, group)))
+		return undefined;
+
+	const indices = obj.getVertexIndices();
+	const strength = Buffer.alloc(indices.length, 255);
+
+	// the second UV layer is not part of OBJ files by default
+	const uv = obj.uvs.length < 2 ? new Float32Array(indices.length * 2) : null;
+
+	let start = 0;
+	let position = 0;
+	for (const group of groups) {
+		const end = start + group.vertices.length / 3;
+		const colors = group.vertexColours?.[1];
+		const group_uv = group.uvs?.[1];
+
+		for (; position < indices.length && indices[position] < end; position++) {
+			const index = indices[position] - start;
+
+			// without a second set of vertex colors, glows have their full strength
+			if (colors)
+				strength[position] = colors[index * 4 + 3];
+
+			if (uv && group_uv) {
+				uv[position * 2] = group_uv[index * 2];
+				uv[position * 2 + 1] = 1 - group_uv[index * 2 + 1];
+			}
+		}
+
+		start = end;
+	}
+
+	return {
+		vertices: indices.length,
+		strength: strength.toString('base64'),
+		uv: uv ? Buffer.from(uv.buffer).toString('base64') : undefined
+	};
+};
+
+/**
+ * Describe how the game renders a material, for inclusion in glTF exports.
+ * @param {object} material
+ * @param {Map} textureMap
+ * @returns {object|undefined}
+ */
+const get_render_state = (material, textureMap) => {
+	if (!material)
+		return undefined;
+
+	// glTF images are written in the order of the texture map.
+	const texture_keys = [...textureMap.keys()];
+	return {
+		blend: material.blendMode,
+		flags: material.flags,
+		shader: get_pixel_shader(material),
+		nightColor: material.color1,
+		images: [material.texture1, material.texture2, material.texture3].map(id => texture_keys.indexOf(id))
+	};
+};
+
 /**
  * Get the liquid of a WMO group for inclusion in metadata.
  * @param {WMOLoader} wmo
@@ -413,6 +501,7 @@ class WMOExporter {
 		const normals = new Array(nInd * 3);
 
 		const uv_maps = [];
+		const glow_strength = groups.some(group => has_glow(this.wmo, group)) ? new Array(nInd).fill(1) : null;
 
 		// Iterate over groups again and fill the allocated arrays.
 		let indOfs = 0;
@@ -434,19 +523,19 @@ class WMOExporter {
 			if (group.uvs) {
 				for (let i = 0, n = group.uvs.length; i < n; i++) {
 					if (!uv_maps[i])
-						uv_maps[i] = new Array(indCount * 2).fill(0);
+						uv_maps[i] = new Array(nInd * 2).fill(0);
 
 					const uv = group.uvs[i];
 					const uv_map = uv_maps[i];
 					for (let i = 0, n = uv.length; i < n; i++)
 						uv_map[uv_ofs + i] = uv[i];
 				}
-			} else {
-				// No UVs available for the mesh, zero fill.
-				const uv_count = indCount * 2;
-				for (let i = 0; i < uv_count; i++)
-					uv_maps[0][uv_ofs + i] = 0;
 			}
+
+			// Without a second set of vertex colors, glows have their full strength.
+			const glow_colors = group.vertexColours?.[1];
+			for (let i = 0; glow_strength && glow_colors && i < indCount; i++)
+				glow_strength[indOfs + i] = glow_colors[i * 4 + 3] / 255;
 
 			const groupName = this.wmo.groupNames[group.nameOfs];
 
@@ -459,7 +548,8 @@ class WMOExporter {
 					indices[i] = group.indices[batch.firstFace + i] + indOfs;
 
 				const matID = ((batch.flags & 2) === 2) ? batch.possibleBox2[2] : batch.materialID;
-				gltf.addMesh(groupName + bI, indices, texMaps.materialMap.get(matID), undefined, get_gltf_surface(this.wmo.materials[matID]));
+				const material = this.wmo.materials[matID];
+				gltf.addMesh(groupName + bI, indices, texMaps.materialMap.get(matID), undefined, get_gltf_surface(material), undefined, get_render_state(material, texMaps.textureMap));
 			}
 
 			indOfs += indCount;
@@ -470,6 +560,9 @@ class WMOExporter {
 		
 		for (const uv_map of uv_maps)
 			gltf.addUVArray(uv_map);
+
+		if (glow_strength)
+			gltf.setGlowStrength(glow_strength);
 
 		// TODO: Add support for exporting doodads inside a GLTF WMO.
 
@@ -773,6 +866,7 @@ class WMOExporter {
 
 		await this.exportCollision(new OBJWriter(ExportHelper.replaceExtension(out, '.phys.obj')), groups, 'PHYS_OBJ', fileManifest);
 
+		const vertex_data = get_vertex_data(wmo, groups, obj);
 		if (core.view.config.exportWMOMeta || ExportHelper.stagingDirectory !== null) {
 			helper.clearCurrentTask();
 			helper.setCurrentTaskName(wmoName + ', writing meta data');
@@ -875,6 +969,7 @@ class WMOExporter {
 			json.addProperty('fileDataIDs', wmo.fileDataIDs);
 			json.addProperty('doodads', wmo.doodads);
 			json.addProperty('groupIDs', wmo.groupIDs);
+			json.addProperty('vertexData', vertex_data);
 
 			await json.write(config.overwriteFiles);
 			fileManifest?.push({ type: 'META', fileDataID: this.wmo.fileDataID, file: json.out });

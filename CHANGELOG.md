@@ -2,6 +2,8 @@
 - Added "Batch Blends" to the Models and Creatures tabs, which exports all skins of a model to one .blend file. A menu in Blender switches between them, including their geosets and textures.
 - Added animation events to glTF exports, such as footsteps and attack hits. These become pose markers in Blender, along with the movement speed and blend times of animations.
 - Added animated opacity and tint of surfaces to Blender imports. This hides effects which are only visible during certain animations, and gives some models their proper color.
+- Added glows and reflections of buildings to Blender imports, including windows which are lit at night.
+- Added further layers of surfaces to Blender imports, such as glows on ice and crystals.
 - Added an option to export the size creatures have in the game (glTF, GLB and Blend).
 - Added an option to export the cameras which the game uses for portraits (glTF, GLB and Blend).
 - Added an option to export particle emitters, which become empties with their settings in Blender (glTF, GLB and Blend).
@@ -11,6 +13,10 @@
 - Fixed empty slots in the texture list of characters on the Creatures tab. It now shows their skin, hair, eyes and jewelry.
 - Fixed bright blue shapes on items with glows and other effects, and incorrect textures on some items. This also affected exports of characters and NPCs.
 - Fixed bones which move on their own, such as spinning parts, only being animated in the first animation of glTF exports, or not at all.
+- Fixed reflections and many glows being a single color in Blender 5.3.
+- Fixed glows and other effects of OBJ models in Blender which need a second UV layer, without having to export it.
+- Fixed additive glows of buildings being imported into Blender as ordinary transparency from glTF files.
+- Fixed signs, banners and other game objects missing from exports of map tiles.
 - Fixed white shapes in exports of items, for glows and other effects which the selected skin does not have.
 
 ## 0.3.1 (23-12-2026)

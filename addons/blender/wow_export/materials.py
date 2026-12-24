@@ -47,12 +47,12 @@ _M2_SHADERS = (
     ('Mod_AddAlpha_Alpha', 'T1_Env'),
     ('Opaque_Alpha_Alpha', 'T1_Env'),
     ('Opaque_Mod2xNA_Alpha_3s', 'T1_Env_T1'),
-    ('Opaque_AddAlpha', 'T1_T1'),  # Wgt
+    ('Opaque_AddAlpha_Wgt', 'T1_T1'),
     ('Mod_Add_Alpha', 'T1_Env'),
     ('Opaque_ModNA_Alpha', 'T1_Env'),
-    ('Mod_AddAlpha', 'T1_Env'),  # Wgt
-    ('Mod_AddAlpha', 'T1_T1'),  # Wgt
-    ('Opaque_AddAlpha', 'T1_T2'),  # Wgt
+    ('Mod_AddAlpha_Wgt', 'T1_Env'),
+    ('Mod_AddAlpha_Wgt', 'T1_T1'),
+    ('Opaque_AddAlpha_Wgt', 'T1_T2'),
     ('Opaque_Mod_Add_Wgt', 'T1_Env'),
     ('Opaque_Mod2xNA_Alpha_UnshAlpha', 'T1_Env_T1'),
     ('Mod', 'T1'),  # Dual_Crossfade, driven by animated weights
@@ -125,6 +125,8 @@ class M2Surface:
     transforms: list = field(default_factory=list)
     tint: Track | None = None
     opacity: list = field(default_factory=list)  # Tracks, multiplied with each other
+    glow: Track | None = None  # strength of the texture which some shaders add on top
+    layers: list = field(default_factory=list)  # further surfaces, drawn on top of this one
 
 
 # ---------------------------------------------------------------------------
@@ -174,52 +176,107 @@ def _shader_pair(b, kind, first, second, factor=None):
     return node.outputs[0]
 
 
-def _finish(material, b, color, alpha, extra, blend, settings, unlit=False, key_threshold=0.5, opacity=None):
-    """Attach the output for a blend mode.
+@dataclass
+class _Layer:
+    """What a shader of the game outputs, before it is blended with what is behind it."""
+    color: object
+    alpha: object = None  # None for shaders which do not output any
+    extra: object = None  # light added on top of the lit colour, from environment maps and glows
+    blend: Blend = Blend.OPAQUE
+    unlit: bool = False
+    key_threshold: float = 0.5
+    opacity: object = None  # applies to all blend modes, None if the surface is never faded
 
-    alpha may be None for shaders which do not output any, extra is light added on
-    top of the lit colour (environment maps and glows). opacity applies to all blend modes,
-    and is None if the surface is never faded.
-    """
-    if not settings.use_alpha:
-        blend, alpha, opacity = Blend.OPAQUE, None, None
 
-    if blend == Blend.OPAQUE:
+_ADDITIVE = {Blend.ADD, Blend.NO_ALPHA_ADD, Blend.BLEND_ADD}
+_MULTIPLIED = {Blend.MOD, Blend.MOD2X}
+
+
+def _layer_alpha(b, layer):
+    """Opacity of a layer as a whole, or None if it is solid."""
+    alpha = layer.alpha
+    if layer.blend == Blend.OPAQUE:
         alpha = None
-    elif blend == Blend.ALPHA_KEY and alpha is not None:
-        alpha = b.math('GREATER_THAN', alpha, key_threshold)
+    elif layer.blend == Blend.ALPHA_KEY and alpha is not None:
+        alpha = b.math('GREATER_THAN', alpha, layer.key_threshold)
 
-    if opacity is not None:
-        alpha = opacity if alpha is None else b.mul(alpha, opacity)
+    if layer.opacity is not None:
+        alpha = layer.opacity if alpha is None else b.mul(alpha, layer.opacity)
 
-    additive = blend in {Blend.ADD, Blend.NO_ALPHA_ADD, Blend.BLEND_ADD}
+    return alpha
 
-    if settings.emissive_materials and additive:
-        full = 1.0 if opacity is None else opacity
-        strength = full if blend == Blend.NO_ALPHA_ADD or alpha is None else alpha
-        behind = (1.0, 1.0, 1.0)
-        if blend == Blend.BLEND_ADD:
-            # source is premultiplied: result = source + destination * (1 - alpha)
-            strength = full
-            if alpha is not None:
-                behind = b.scale((1.0, 1.0, 1.0), b.invert(alpha))
 
-        shader = _shader_pair(b, 'ShaderNodeAddShader', _transparent(b, behind), _emission(b, color, strength))
-    elif settings.emissive_materials and blend in {Blend.MOD, Blend.MOD2X}:
+def _additive_light(b, layer, alpha):
+    """Light of an additive layer. Returns (shader, how much of what is behind remains)."""
+    color = layer.color if layer.extra is None else b.vector('ADD', layer.color, layer.extra)
+    full = 1.0 if layer.opacity is None else layer.opacity
+    strength = full if layer.blend == Blend.NO_ALPHA_ADD or alpha is None else alpha
+    remains = 1.0
+    if layer.blend == Blend.BLEND_ADD:
+        # source is premultiplied: result = source + destination * (1 - alpha)
+        strength = full
+        if alpha is not None:
+            remains = b.invert(alpha)
+
+    return _emission(b, color, strength), remains
+
+
+def _emission_with_extra(b, layer):
+    shader = _emission(b, layer.color)
+    if layer.extra is not None:
+        shader = _shader_pair(b, 'ShaderNodeAddShader', shader, _emission(b, layer.extra))
+
+    return shader
+
+
+def _add_layer(b, shader, layer):
+    """Draw another layer on top of a surface."""
+    alpha = _layer_alpha(b, layer)
+    if layer.blend in _ADDITIVE:
+        light, remains = _additive_light(b, layer, alpha)
+        if remains != 1.0:
+            shader = _shader_pair(b, 'ShaderNodeMixShader', _emission(b, (0.0, 0.0, 0.0)), shader, remains)
+
+        return _shader_pair(b, 'ShaderNodeAddShader', shader, light)
+
+    if layer.blend in _MULTIPLIED:
+        # the light of a shader can not be multiplied. This is only used by a handful of models.
+        return shader
+
+    top = _emission_with_extra(b, layer) if layer.unlit else _principled(b, layer.color, None, layer.extra)
+    return top if alpha is None else _shader_pair(b, 'ShaderNodeMixShader', shader, top, alpha)
+
+
+def _finish(material, b, layer, settings, layers=()):
+    """Attach the output for the blend mode of a layer, with others drawn on top of it."""
+    if not settings.use_alpha:
+        layer.blend, layer.alpha, layer.opacity = Blend.OPAQUE, None, None
+
+    blend = layer.blend
+    alpha = _layer_alpha(b, layer)
+
+    if settings.emissive_materials and blend in _ADDITIVE:
+        light, remains = _additive_light(b, layer, alpha)
+        behind = (1.0, 1.0, 1.0) if remains == 1.0 else b.scale((1.0, 1.0, 1.0), remains)
+        shader = _shader_pair(b, 'ShaderNodeAddShader', _transparent(b, behind), light)
+    elif settings.emissive_materials and blend in _MULTIPLIED:
         # these multiply whatever is behind them.
-        tint = b.scale(color, 2.0) if blend == Blend.MOD2X else color
-        if opacity is not None:
-            tint = b.mix((1.0, 1.0, 1.0), tint, opacity)
+        tint = b.scale(layer.color, 2.0) if blend == Blend.MOD2X else layer.color
+        if layer.opacity is not None:
+            tint = b.mix((1.0, 1.0, 1.0), tint, layer.opacity)
 
         shader = _transparent(b, tint)
-    elif settings.emissive_materials and unlit:
-        shader = _emission(b, color)
-        if extra is not None:
-            shader = _shader_pair(b, 'ShaderNodeAddShader', shader, _emission(b, extra))
+    elif settings.emissive_materials and layer.unlit:
+        shader = _emission_with_extra(b, layer)
         if alpha is not None:
             shader = _shader_pair(b, 'ShaderNodeMixShader', _transparent(b), shader, alpha)
     else:
-        shader = _principled(b, color, alpha, extra)
+        shader = _principled(b, layer.color, alpha, layer.extra)
+
+    # other software needs a single Principled BSDF.
+    if settings.emissive_materials and settings.use_alpha:
+        for top in layers:
+            shader = _add_layer(b, shader, top)
 
     output = b.new('ShaderNodeOutputMaterial')
     b.set(output.inputs['Surface'], shader)
@@ -243,7 +300,7 @@ def _environment_uv(b):
     """Sphere map coordinates, equivalent to calc_env_coord() in m2.vertex.shader."""
     normal = b.new('ShaderNodeNewGeometry').outputs['Normal']
     transform = b.new('ShaderNodeVectorTransform', vector_type='NORMAL', convert_from='WORLD', convert_to='CAMERA')
-    b.set(transform.inputs[0], normal)
+    b.set(transform.inputs['Vector'], normal)  # not the first input since 5.3
     return b.vector('ADD', b.scale(transform.outputs[0], 0.5), (0.5, 0.5, 0.0))
 
 
@@ -420,7 +477,7 @@ def _drive_socket(socket, axis, obj, name):
 # M2
 
 
-def _m2_combine(b, shader, t):
+def _m2_combine(b, shader, t, glow=1.0):
     """Return (colour, alpha or None, additive light or None)."""
     c1, a1 = t[0]
     if len(t) > 1:
@@ -430,6 +487,9 @@ def _m2_combine(b, shader, t):
 
     def lit2x():
         return b.scale(b.modulate(c1, c2), 2.0)
+
+    def faded(alpha):
+        return alpha if glow == 1.0 else b.mul(alpha, glow)
 
     match shader:
         case 'Opaque_Mod':
@@ -452,14 +512,14 @@ def _m2_combine(b, shader, t):
             return c1, a1, c2
         case 'Opaque_Mod2xNA_Alpha':
             return b.mix(lit2x(), c1, a1), None, None
-        case 'Opaque_AddAlpha':
-            return c1, None, b.scale(c2, a2)
+        case 'Opaque_AddAlpha' | 'Opaque_AddAlpha_Wgt':
+            return c1, None, b.scale(c2, faded(a2))
         case 'Opaque_AddAlpha_Alpha':
             return c1, None, b.scale(c2, b.mul(a2, b.invert(a1)))
         case 'Opaque_Mod2xNA_Alpha_Add':
-            return b.mix(lit2x(), c1, a1), None, b.scale(c3, a3)
-        case 'Mod_AddAlpha':
-            return c1, a1, b.scale(c2, a2)
+            return b.mix(lit2x(), c1, a1), None, b.scale(c3, faded(a3))
+        case 'Mod_AddAlpha' | 'Mod_AddAlpha_Wgt':
+            return c1, a1, b.scale(c2, faded(a2))
         case 'Mod_AddAlpha_Alpha':
             luminance = b.vector('DOT_PRODUCT', c2, (0.3, 0.59, 0.11))
             return c1, b.add(a1, b.mul(a2, luminance)), b.scale(c2, b.mul(a2, b.invert(a1)))
@@ -474,7 +534,8 @@ def _m2_combine(b, shader, t):
         case 'Opaque_Mod_Add_Wgt':
             return b.mix(c1, c2, a2), None, b.scale(c1, a1)
         case 'Opaque_Mod2xNA_Alpha_UnshAlpha':
-            return b.scale(b.mix(lit2x(), c1, a1), b.invert(a3)), None, b.scale(c3, a3)
+            amount = faded(a3)
+            return b.scale(b.mix(lit2x(), c1, a1), b.invert(amount)), None, b.scale(c3, amount)
         case 'Opaque_Mod2xNA_Alpha_Alpha':
             return b.mix(b.mix(lit2x(), c3, a3), c1, a1), None, None
         case 'Opaque_Alpha':
@@ -498,6 +559,13 @@ _THREE_TEXTURES = {
 }
 
 
+def weighted_texture(shader_id, texture_count):
+    """The texture which a shader fades on its own, see SurfaceTracks.js."""
+    return {
+        'Opaque_Mod2xNA_Alpha_Add': 2, 'Opaque_Mod2xNA_Alpha_UnshAlpha': 2, 'Opaque_AddAlpha_Wgt': 1, 'Mod_AddAlpha_Wgt': 1,
+    }.get(m2_shader_names(shader_id, texture_count)[0])
+
+
 def _textures_used(shader):
     if shader in _THREE_TEXTURES:
         return 3
@@ -505,8 +573,7 @@ def _textures_used(shader):
     return 1 if shader in {'Opaque', 'Mod'} else 2
 
 
-def create_m2_material(name, surface, settings, fps):
-    material, b = _new_material(name)
+def _m2_layer(b, surface, settings, fps):
     pixel, vertex = m2_shader_names(surface.shader, surface.texture_count)
 
     needed = _textures_used(pixel)
@@ -514,6 +581,8 @@ def create_m2_material(name, surface, settings, fps):
         # a layer was not exported; the first texture alone is the closest match.
         pixel = 'Mod' if pixel.startswith(('Mod', 'Guild')) and pixel != 'Guild_Opaque' else 'Opaque'
         needed = 1
+
+    glow = 1.0 if surface.glow is None else _follow_track(b, surface.glow, fps)
 
     slots = vertex.split('_')
     faded = slots[0] == 'EdgeFade'
@@ -546,7 +615,7 @@ def create_m2_material(name, surface, settings, fps):
         else:
             samples.append(_sample(b, image, coordinate(slot)))
 
-    color, alpha, extra = _m2_combine(b, pixel, samples)
+    color, alpha, extra = _m2_combine(b, pixel, samples, glow)
     if faded:
         alpha = _edge_fade(b) if alpha is None else b.mul(alpha, _edge_fade(b))
 
@@ -559,8 +628,14 @@ def create_m2_material(name, surface, settings, fps):
         opacity = value if opacity is None else b.mul(opacity, value)
 
     blend = M2_BLEND[surface.blend] if surface.blend < len(M2_BLEND) else Blend.OPAQUE
+    return _Layer(color, alpha, extra, blend, bool(surface.flags & M2_FLAG_UNLIT), opacity=opacity)
+
+
+def create_m2_material(name, surface, settings, fps):
+    material, b = _new_material(name)
     material.use_backface_culling = not surface.flags & M2_FLAG_TWO_SIDED
-    return _finish(material, b, color, alpha, extra, blend, settings, unlit=bool(surface.flags & M2_FLAG_UNLIT), opacity=opacity)
+    layers = [_m2_layer(b, unit, settings, fps) for unit in (surface, *surface.layers)]
+    return _finish(material, b, layers[0], settings, layers[1:])
 
 
 # ---------------------------------------------------------------------------
@@ -579,7 +654,87 @@ def create_textured_material(name, image, settings, blend=Blend.OPAQUE, extensio
     except ValueError:
         blend = Blend.ALPHA
 
-    return _finish(material, b, color, alpha, None, blend, settings, key_threshold=key_threshold)
+    return _finish(material, b, _Layer(color, alpha, blend=blend, key_threshold=key_threshold), settings)
+
+
+WMO_FLAG_UNLIT = 0x1
+WMO_FLAG_NIGHT_GLOW = 0x10
+
+# pixel shaders of WMOs which are opaque regardless of the blend mode, see wmo.fragment.shader.
+_WMO_OPAQUE_SHADERS = {3, 4, 5, 12, 14}
+
+NIGHT_GLOW = 'WoW Night Glow'
+
+
+@dataclass(frozen=True)
+class WMOSurface:
+    shader: int = 0  # pixel shader
+    blend: int = 0
+    flags: int = 0
+    night_color: int = 0  # 0xAARRGGBB
+    has_second_uv: bool = False
+    has_glow_strength: bool = False
+
+
+def _night_glow(b):
+    """Brightness of what only glows at night, such as windows. Shared by everything in the file."""
+    group = bpy.data.node_groups.get(NIGHT_GLOW)
+    if group is None:
+        group = bpy.data.node_groups.new(NIGHT_GLOW, 'ShaderNodeTree')
+        group.interface.new_socket('Strength', in_out='OUTPUT', socket_type='NodeSocketFloat')
+        inner = NodeBuilder(group)
+        value = inner.new('ShaderNodeValue', label='1 at night, 0 during the day')
+        value.outputs[0].default_value = 1.0
+        inner.set(inner.new('NodeGroupOutput').inputs[0], value.outputs[0])
+        inner.layout()
+
+    return b.group(group).outputs[0]
+
+
+def create_wmo_material(name, images, surface, settings):
+    """images are the up to three textures, None for those which are missing."""
+    material, b = _new_material(name)
+    if images[0] is None:
+        return _finish(material, b, _Layer((0.8, 0.8, 0.8)), settings)
+
+    color, alpha = _sample(b, images[0])
+    shader = surface.shader
+    lights = []
+
+    # reflections, which the alpha of the first texture is the mask of.
+    reflection = images[2] if shader == 7 else images[1] if shader in {3, 5, 11} else None
+    if reflection is not None:
+        light = _sample(b, reflection, _environment_uv(b))[0]
+        lights.append(b.scale(light if shader == 3 else b.modulate(color, light), alpha))
+
+    glow = images[2] if shader == 11 else images[1] if shader in {9, 13} else None
+    if glow is not None and surface.has_second_uv:
+        uv = b.new('ShaderNodeUVMap', uv_map='UV2Map').outputs['UV']
+        glow_color, amount = _sample(b, glow, uv)
+        strength = b.new('ShaderNodeAttribute', attribute_name='wmo_glow').outputs['Fac'] if surface.has_glow_strength else 1.0
+
+        if shader == 13:
+            # the second texture is a layer of its own, which replaces the first.
+            color = b.mix(b.scale(glow_color, b.invert(amount)), color, strength)
+            strength = b.invert(strength) if surface.has_glow_strength else 0.0
+
+        lights.append(b.scale(glow_color, b.mul(amount, strength)))
+
+    night_color = [(surface.night_color >> shift & 0xFF) / 255 for shift in (16, 8, 0)]
+    if surface.flags & WMO_FLAG_NIGHT_GLOW and any(night_color):
+        lights.append(b.scale(b.modulate(color, linear_color(night_color)), _night_glow(b)))
+
+    extra = None
+    for light in lights:
+        extra = light if extra is None else b.vector('ADD', extra, light)
+
+    try:
+        blend = Blend.OPAQUE if shader in _WMO_OPAQUE_SHADERS else Blend(surface.blend)
+    except ValueError:
+        blend = Blend.ALPHA
+
+    layer = _Layer(color, alpha, extra, blend, bool(surface.flags & WMO_FLAG_UNLIT), key_threshold=0.904)
+    return _finish(material, b, layer, settings)
 
 
 def _height_blend_group(layers, name, minimum):
@@ -653,7 +808,7 @@ def create_wmo_blend_material(name, diffuse, heights, settings):
 
     blend = b.group(_height_blend_group(4, 'WoW WMO Blend', 0.004), **inputs)
     color = b.mix(blend.outputs['color'], (0.0, 0.0, 0.0), weights.outputs['Alpha'])
-    return _finish(material, b, color, None, None, Blend.OPAQUE, settings)
+    return _finish(material, b, _Layer(color), settings)
 
 
 # ---------------------------------------------------------------------------
@@ -701,7 +856,7 @@ def create_terrain_material(name, alpha_maps, layers, settings):
             inputs[f'height_{index}'] = scale + offset
 
     blend = b.group(_height_blend_group(len(layers), 'WoW Terrain Blend', 0.0), **inputs)
-    return _finish(material, b, blend.outputs['color'], None, None, Blend.OPAQUE, settings)
+    return _finish(material, b, _Layer(blend.outputs['color']), settings)
 
 
 # category: (colour, alpha, transmission, emission strength)

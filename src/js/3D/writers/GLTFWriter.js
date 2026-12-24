@@ -86,10 +86,10 @@ function vec3_to_mat4x4(v) {
  * @returns {object|undefined}
  */
 function get_mesh_extras(mesh) {
-	if (!mesh.renderState && !mesh.skinImages)
+	if (!mesh.renderState && !mesh.skinImages && !mesh.wmoState)
 		return undefined;
 
-	return { wow_export: mesh.renderState, wow_export_skins: mesh.skinImages };
+	return { wow_export: mesh.renderState, wow_export_skins: mesh.skinImages, wow_export_wmo: mesh.wmoState };
 }
 
 /**
@@ -254,6 +254,7 @@ class GLTFWriter {
 		this.inverseBindMatrices = [];
 		this.animations = [];
 		this.animation_events = [];
+		this.glow_strength = null;
 		this.global_loops = [];
 
 		this.textures = new Map();
@@ -476,9 +477,18 @@ class GLTFWriter {
 	 * @param {object} [renderState] Game render state, written as glTF extras.
 	 * @param {object} [surface] Transparency and sidedness, see get_surface().
 	 * @param {Array<number[]|null>} [skinImages] Images used by each skin, null for skins without this mesh.
+	 * @param {object} [wmoState] Render state for the shaders of WMOs, which are not those of other models.
 	 */
-	addMesh(name, triangles, matName, renderState, surface, skinImages) {
-		this.meshes.push({ name, triangles, matName, renderState, surface, skinImages });
+	addMesh(name, triangles, matName, renderState, surface, skinImages, wmoState) {
+		this.meshes.push({ name, triangles, matName, renderState, surface, skinImages, wmoState });
+	}
+
+	/**
+	 * Set how bright the glows of a WMO are at each vertex, written as application-specific attribute.
+	 * @param {number[]} values - From 0 to 1.
+	 */
+	setGlowStrength(values) {
+		this.glow_strength = values;
 	}
 
 	/**
@@ -1132,6 +1142,14 @@ class GLTFWriter {
 			});
 
 			writeData(index, uv, 2, GLTF_FLOAT);
+		}
+
+		if (this.glow_strength) {
+			const index = root.bufferViews.length;
+			primitive_attributes._WOW_GLOW = root.accessors.length;
+			root.accessors.push({ name: '_WOW_GLOW', bufferView: index, byteOffset: 0, componentType: GLTF_FLOAT, count: 0, type: 'SCALAR' });
+			root.bufferViews.push({ buffer: 0, byteLength: 0, byteOffset: 0, target: GLTF_ARRAY_BUFFER });
+			writeData(index, this.glow_strength, 1, GLTF_FLOAT);
 		}
 
 		for (let i = 0, n = this.meshes.length; i < n; i++) {

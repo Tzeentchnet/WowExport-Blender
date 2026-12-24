@@ -1385,16 +1385,20 @@ class ADTExporter {
 							if (usePosix)
 								modelFile = ExportHelper.win32ToPosix(modelFile);
 
+							// game objects are rows of GameObjects.db2, anything else is a placement from the ADT.
+							const position = model.Pos ?? model.position;
+							const rotation = model.Rot ?? model.rotation;
+
 							csv.addRow({
 								ModelFile: modelFile,
-								PositionX: model.Position?.[0] ?? model.position[0],
-								PositionY: model.Position?.[1] ?? model.position[1],
-								PositionZ: model.Position?.[2] ?? model.position[2],
-								RotationX: model.Rotation?.[0] ?? model.rotation[0],
-								RotationY: model.Rotation?.[1] ?? model.rotation[1],
-								RotationZ: model.Rotation?.[2] ?? model.rotation[2],
-								RotationW: model.Rotation?.[3] ?? model.rotation[3],
-								ScaleFactor: model.scale !== undefined ? model.scale / 1024 : 1,
+								PositionX: position[0],
+								PositionY: position[1],
+								PositionZ: position[2],
+								RotationX: rotation[0],
+								RotationY: rotation[1],
+								RotationZ: rotation[2],
+								RotationW: rotation[3],
+								ScaleFactor: model.Scale ?? (model.scale !== undefined ? model.scale / 1024 : 1),
 								ModelId: model.uniqueId ?? 0,
 								Type: csvName,
 								FileDataID: fileDataID,

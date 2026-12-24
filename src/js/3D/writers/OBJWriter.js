@@ -187,6 +187,34 @@ class OBJWriter {
 	}
 
 	/**
+	 * Get the vertices used by any mesh (accounting for vertex offsets from appended geometry).
+	 * @returns {Set<number>}
+	 */
+	_getUsedIndices() {
+		const used = new Set();
+		for (const mesh of this.meshes) {
+			const offset = mesh.vertexOffset || 0;
+			for (const index of mesh.triangles)
+				used.add(index + offset);
+		}
+
+		return used;
+	}
+
+	/**
+	 * Get which vertices the file has, in order. Unused ones are only kept in files for Blender.
+	 * @returns {number[]}
+	 */
+	getVertexIndices() {
+		const indices = Array.from({ length: this.verts.length / 3 }, (_, i) => i);
+		if (staging.contains(this.out))
+			return indices;
+
+		const used = this._getUsedIndices();
+		return indices.filter(index => used.has(index));
+	}
+
+	/**
 	 * Write the OBJ file (and associated MTLs).
 	 * @param {boolean} overwrite
 	 */
@@ -212,12 +240,7 @@ class OBJWriter {
 		if (this.mtl)
 			await writer.writeLine('mtllib ' + this.mtl);
 
-		// collect used indices (accounting for vertex offsets from appended geometry)
-		const usedIndices = new Set();
-		this.meshes.forEach(mesh => {
-			const offset = mesh.vertexOffset || 0;
-			mesh.triangles.forEach(index => usedIndices.add(index + offset));
-		});
+		const usedIndices = this._getUsedIndices();
 
 		const vertMap = new Map();
 		const normalMap = new Map();

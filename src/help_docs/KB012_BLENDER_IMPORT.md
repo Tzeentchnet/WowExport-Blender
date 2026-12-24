@@ -1,4 +1,4 @@
-! blender extension import animations events cameras particles foliage geosets collision materials
+! blender extension import animations events glow emission windows night cameras particles foliage geosets collision materials
 # KB012: Importing into Blender
 This article is about our extension for Blender 5.0 and newer. If you do not have it yet, see [KB011](::KB011).
 
@@ -59,6 +59,15 @@ Many models have surfaces which fade or change color during animations, such as 
 The values are custom properties of the armature, named `wow_opacity_` and `wow_tint_` with a number. Materials read them with drivers. To show a surface which is hidden, mute the curve of its property in the `Graph Editor` and set the value yourself.
 
 This only works in Blender, as other software ignores these values in glTF files.
+
+## Glows
+Glowing surfaces emit light in Blender, like magic crystals and lava. glTF files have no equivalent for most of them, so the extension uses additional data in the exported files. If you exported a building or model with an older version, export it again to get its glows.
+
+Some buildings have windows which are only lit at night, and these are lit by default. To turn them off, open the `Shader Editor`, select the `WoW Night Glow` group in the material of a window and press `Tab`. Setting its value to 0 affects every window in the file.
+
+For OBJ files, glows require the metadata of models and WMOs, which is enabled by default in the settings. WMOs with their groups exported to separate files do not have glows.
+
+Blender does not add a halo around bright surfaces by itself. Use the `Glare` node in the `Compositor` for this.
 
 ## Particle Emitters
 Particle effects such as fire and smoke are not recreated, but you can use the exported emitters to make your own. Every emitter is an empty which follows the animations, and is in the `Particle Emitters` collection. It emits along its Z axis.
