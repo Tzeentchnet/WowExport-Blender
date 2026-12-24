@@ -5,7 +5,7 @@ If you've tried to import a map tile into Blender and found there are no models 
 ## Step 1: Exporting
 Before doing anything else, ensure that you exported the tile with the correct settings checked.
 
-![export options](res/KB008_export_options.png)
+![export options](res/KB008_export_options.webp)
 
 - **Export WMO**: This exports large models such as buildings or cities.
 - **Export WMO Sets**: This includes models inside buildings, such as interior props.
@@ -16,7 +16,7 @@ When importing into Blender, make sure you are using the wow.export Blender add-
 
 On the import dialog, check the left-hand side and ensure that you have the correct import options checked.
 
-![import options](res/KB008_import_options.png)
+![import options](res/KB008_import_options.webp)
 
 ## Step 3: ADT Duplication
 If all of the above has failed, you may be experiencing duplication protection.

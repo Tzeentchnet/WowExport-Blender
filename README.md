@@ -1,4 +1,4 @@
-<p align="center"><img width="150" src="src/images/logo.png"></p>
+<p align="center"><img width="150" src="src/images/logo.webp" alt=""></p>
 
 # WowExport-Blender
 

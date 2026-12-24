@@ -4,7 +4,7 @@ When encountering an issue with WowExport-Blender, you may be requested to provi
 
 The quickest way to view your runtime log is to click the context-menu in the top-right corner of WowExport-Blender and select `Open Runtime Log`.
 
-![context menu](res/KB001_context_menu.png)
+![context menu](res/KB001_context_menu.webp)
 
 ## Manual Access
 There may be situations where you are unable to access this menu - loading loops, crashes, etc. In this scenario, you can find the file manually at the following locations.

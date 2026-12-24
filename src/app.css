@@ -127,7 +127,7 @@ body {
 
 #logo-background {
 	z-index: -5;
-	background: url(./images/logo.png) no-repeat center center;
+	background: url(./images/logo.webp) no-repeat center center;
 	position: absolute;
 	top: 0;
 	left: 0;
@@ -189,7 +189,7 @@ body {
 	display: flex;
 	align-items: center;
 	margin: 0 15px;
-	background: url(./images/logo.png) no-repeat center left;
+	background: url(./images/logo.webp) no-repeat center left;
 	font-size: 25px;
 	font-weight: 700;
 	padding: 0 0 3px 40px;
@@ -2570,7 +2570,7 @@ input[type=text].geoset-filter {
 #sound-player-anim {
 	width: 309px;
 	height: 397px;
-	background: url(./images/audiobox.png) no-repeat;
+	background: url(./images/audiobox.webp) no-repeat;
 	animation: sound-audiobox-anim 0.7s steps(14, end) infinite paused;
 }
 #sound-player-controls {

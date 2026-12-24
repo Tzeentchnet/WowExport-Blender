@@ -4,7 +4,7 @@ In the event of most errors, WowExport-Blender will show a simple error message 
 
 In the event that it cannot continue, you may be faced with the following screen, informing you the kākāpō has exploded.
 
-![oh no](res/KB003_kakapo.png)
+![oh no](res/KB003_kakapo.webp)
 
 In this scenario, you'll need to restart WowExport-Blender and try again - however this should never happen, so if it does, you should report it to us immediately so we can work on a fix.
 
@@ -15,4 +15,4 @@ A kākāpō is the world's only flightless parrot; they're native to New Zealand
 
 Consider donating to [Kākāpō Recovery](https://www.doc.govt.nz/our-work/kakapo-recovery/get-involved/donate/) to help support the conservation of these finely blotched creatures.
 
-![kākāpō](res/KB003_kakapo_real.png)
+![kākāpō](res/KB003_kakapo_real.webp)

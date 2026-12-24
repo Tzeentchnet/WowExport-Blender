@@ -14,7 +14,7 @@ A terrain tile is made up of 256 chunks. By default, WowExport-Blender is going 
 
 If you desire the alpha map channels to be compacted into a single image, disable the `Split Alpha Maps` option in settings.
 
-![split alpha maps](res/KB010_split_alpha_maps.png)
+![split alpha maps](res/KB010_split_alpha_maps.webp)
 
 Note: This may result in more than one image due to variable layer counts. See below.
 
@@ -22,7 +22,7 @@ An alpha map is a 64x64 mask which dictates how a specific layer (texture) is pa
 
 For efficiency, WowExport-Blender combines these masks into fewer images by placing one layer in each channel of the output image.
 
-![rgb](res/KB007_rgb.png)
+![rgb](res/KB007_rgb.webp)
 
 NOTE: As of Midnight, terrain can now have more than 3 layers. We compact this into one or more images using the `Red`, `Green`, `Blue` and `Alpha` channels of each image.
 

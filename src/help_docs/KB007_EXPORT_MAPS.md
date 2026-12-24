@@ -4,11 +4,11 @@ To export a map (or sections of a map) from WowExport-Blender, navigate to the `
 
 Once selected, you should see an overview of all the tiles available on the map.
 
-![map tab](res/KB007_map_tab.png)
+![map tab](res/KB007_map_tab.webp)
 
 At the top of the viewer, you can see the controls for navigating and selecting tiles. Start by selecting one of more tiles of your choice.
 
-![export](res/KB007_export.png)
+![export](res/KB007_export.webp)
 
 On the right-hand side, you'll see numerous options to fine-tune your export.
 
@@ -22,14 +22,14 @@ On the right-hand side, you'll see numerous options to fine-tune your export.
 
 Once exported, you will have an `.obj` file which contains the geometry of your terrain and a corresponding `.mtl` which maps the textures onto it. You can import this into the 3D software of your choice.
 
-![terrain](res/KB007_terrain.png)
+![terrain](res/KB007_terrain.webp)
 
 ## World Models
 You may have noticed in the above that we exported the world models (WMO/M2) but they didn't import. These models are exported as individual models, and then mapped onto the terrain via a `ModelPlacementInformation.csv` file.
 
 If you're using Blender, you can use the wow.export Blender add-on to import the terrain `.obj` and it will automatically use this `.csv` file to load in all of the models as well.
 
-![map models](res/KB007_map_models.png)
+![map models](res/KB007_map_models.webp)
 
 Note: If you import the same map tile more than once into the same Blender scene, world models will not be placed. See [KB008](::KB008) for more information.
 
@@ -38,7 +38,7 @@ When exporting liquids, you will find a `liquid_x_y.json` file alongside your te
 
 For Blender users, the wow.export Blender add-on will automatically import these for you.
 
-![liquids](res/KB007_liquids.png)
+![liquids](res/KB007_liquids.webp)
 
 ## Terrain Texture Quality
 WowExport-Blender offers a number of different quality options for terrain exporting.
@@ -55,19 +55,19 @@ Despite this, terrain baking is a suitable option for quickly getting decent ter
 ### Minimaps
 In-game minimaps are per-tile textures rendered from a birds eye view in-game.
 
-![baked vs minimap](res/KB007_baked_vs_minimap.png)
+![baked vs minimap](res/KB007_baked_vs_minimap.webp)
 
 Despite being small, these contain a lot of detail and are perfect for an optimized far-shot. As such, as offer the option to export terrain using this as a texture.
 
-![minimap terrain](res/KB007_minimap.png)
+![minimap terrain](res/KB007_minimap.webp)
 
 ### Alpha Maps
 To render terrain efficiently and at full-resolution, you need to use `alpha maps`. These are small texture masks that define how the different textures layer ontop of each other.
 
-![alpha layers](res/KB007_alpha_layers.png)
+![alpha layers](res/KB007_alpha_layers.webp)
 
 While these are the best option for 1:1 quality and efficiency, they will require some assembly in the 3D software of your choice as they're not natively supported. For a technical breakdown of how to do this, see [KB010](::KB010).
 
 For those using Blender, the wow.export Blender add-on will automatically setup alpha maps for you, allowing you to get 1:1 in-game quality terrain in a single click.
 
-![done](res/KB007_final.png)
+![done](res/KB007_final.webp)
