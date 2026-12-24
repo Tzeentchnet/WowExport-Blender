@@ -75,6 +75,8 @@ What was changed:
 - Loading animations are now AVIF instead of GIF, going from 19 MB to 0.6 MB.
 - Images in the help articles are now WebP instead of PNG, going from 14 MB to 1.5 MB.
 
+[Bun](https://bun.sh) is no longer included in the app. It is still used to build it: to install packages, run the build scripts and bundle the source code. We plan to remove it from the build later, which will not affect the size of downloads.
+
 ## Installing
 
 Download the [latest release](https://github.com/Tzeentchnet/WowExport-Blender/releases/latest) for your system:
