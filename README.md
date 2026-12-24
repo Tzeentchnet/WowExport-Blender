@@ -54,6 +54,27 @@ Nine map tiles around Stormwind (about 16,800 objects) import in under 40 second
 - Textures no longer turn black in the original add-on on newer Blender versions ([#594](https://github.com/Kruithne/wow.export/pull/594) by Wobblucy).
 - Large buildings export without decoding the same textures repeatedly ([#591](https://github.com/Kruithne/wow.export/pull/591) by Wobblucy).
 
+### Streamlined builds
+**The Windows installer is a third of the size of the original**, with the same export features:
+
+| Windows | wow.export 0.2.21 | WowExport-Blender | |
+| --- | --- | --- | --- |
+| Installer download | 361 MB | **121 MB** | **66% smaller** |
+| Portable download | 320 MB | **157 MB** | **51% smaller** |
+| Installed | 591 MB | **346 MB** | **41% smaller** |
+
+What was removed:
+- The community showcase on the home tab, with its videos (77 MB). The list of what's new now uses the whole tab.
+- Shader compiler libraries for WebGPU, which the app does not use (25 MB).
+- Debug symbols in the Linux libraries (133 MB installed), and unused interface languages in the macOS version (48 MB installed).
+- Support for Macs with an Intel processor.
+
+What was changed:
+- The updater and installer were rewritten in Rust. Each is now about 0.5 MB instead of 110 MB.
+- The installer uses stronger compression (zstd), and checks that its files are not damaged.
+- Loading animations are now AVIF instead of GIF, going from 19 MB to 0.6 MB.
+- Images in the help articles are now WebP instead of PNG, going from 14 MB to 1.5 MB.
+
 ## Installing
 
 Download the [latest release](https://github.com/Tzeentchnet/WowExport-Blender/releases/latest) for your system:
