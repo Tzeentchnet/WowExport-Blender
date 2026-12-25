@@ -35,12 +35,13 @@ def _set_attribute(mesh, name, key, values):
     mesh.attributes[name].data.foreach_set(key, values.ravel())
 
 
-def build_mesh(name, positions, normals, uvs, parts, colors=None, glow=None):
+def build_mesh(name, positions, normals, uvs, parts, attributes=None):
     """Create a mesh.
 
     positions/normals are Z-up, uvs have a bottom-left origin and parts is a list
-    of (triangles, material or None). Returns (mesh, used), where `used` maps mesh
-    vertices back to rows of `positions`.
+    of (triangles, material or None). attributes has further values for each row of
+    `positions` by their name, which are either numbers or colors. Returns (mesh, used),
+    where `used` maps mesh vertices back to rows of `positions`.
     """
     mesh = bpy.data.meshes.new(name)
     slots = {}
@@ -89,15 +90,16 @@ def build_mesh(name, positions, normals, uvs, parts, colors=None, glow=None):
         layer = mesh.uv_layers.new(name=uv_name, do_init=False)
         layer.uv.foreach_set('vector', np.nan_to_num(uv[used[corners]]).astype(np.float32).ravel())
 
-    if colors is not None:
-        rgba = np.ones((len(used), 4), dtype=np.float32)
-        rgba[:, :colors.shape[1]] = colors[used]
-        attribute = mesh.color_attributes.new(name='wmo_colors2', type='FLOAT_COLOR', domain='POINT')
-        attribute.data.foreach_set('color', rgba.ravel())
+    for attribute_name, values in (attributes or {}).items():
+        if values.ndim == 1:
+            mesh.attributes.new(attribute_name, 'FLOAT', 'POINT')
+            _set_attribute(mesh, attribute_name, 'value', np.ascontiguousarray(values[used], dtype=np.float32))
+            continue
 
-    if glow is not None:
-        mesh.attributes.new('wmo_glow', 'FLOAT', 'POINT')
-        _set_attribute(mesh, 'wmo_glow', 'value', np.ascontiguousarray(glow[used], dtype=np.float32))
+        rgba = np.ones((len(used), 4), dtype=np.float32)
+        rgba[:, :values.shape[1]] = values[used]
+        attribute = mesh.color_attributes.new(name=attribute_name, type='FLOAT_COLOR', domain='POINT')
+        attribute.data.foreach_set('color', rgba.ravel())
 
     mesh.update(calc_edges=True)
     mesh.validate()

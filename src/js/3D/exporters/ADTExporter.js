@@ -1429,7 +1429,7 @@ class ADTExporter {
 					let worldModelIndex = 0;
 					const usingNames = !!objAdt.wmoNames;
 					for (const model of objAdt.worldModels) {
-						const useADTSets = model.flags & 0x80;
+						const doodadSets = objAdt.getDoodadSets(model);
 						helper.setCurrentTaskValue(worldModelIndex++);
 
 						let fileDataID;
@@ -1445,12 +1445,13 @@ class ADTExporter {
 							}
 
 							if (!isRawExport) {
+								const suffix = '_set' + doodadSets.join('-') + '.obj';
 								if (fileName !== undefined) {
 									// Replace WMO extension with OBJ.
-									fileName = ExportHelper.replaceExtension(fileName, '_set' + model.doodadSet + '.obj');
+									fileName = ExportHelper.replaceExtension(fileName, suffix);
 								} else {
 									// Handle unknown WMO files.
-									fileName = listfile.formatUnknownFile(fileDataID, '_set' + model.doodadSet + '.obj');
+									fileName = listfile.formatUnknownFile(fileDataID, suffix);
 								}
 							}
 
@@ -1460,7 +1461,6 @@ class ADTExporter {
 							else
 								modelPath = path.join(dir, path.basename(fileName));
 
-							const doodadSets = useADTSets ? objAdt.doodadSets : [model.doodadSet];
 							const cacheID = fileDataID + '-' + doodadSets.join(',');
 
 							if (!objectCache.has(cacheID)) {
@@ -1473,13 +1473,9 @@ class ADTExporter {
 
 								if (config.mapsIncludeWMOSets) {
 									const mask = { 0: { checked: true } };
-									if (useADTSets) {
-										for (const setIndex of objAdt.doodadSets)
-											mask[setIndex] = { checked: true };
-									} else {
-										mask[model.doodadSet] = { checked: true };
-									}
-									
+									for (const setIndex of doodadSets)
+										mask[setIndex] = { checked: true };
+
 									wmoLoader.setDoodadSetMask(mask);
 								}
 

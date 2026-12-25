@@ -27,6 +27,7 @@ const M3Exporter = require('./M3Exporter');
 const constants = require('../../constants');
 const WMOShaderMapper = require('../WMOShaderMapper');
 const { get_wmo_liquid_type, get_liquid_category } = require('../../wow/LiquidTypes');
+const { get_blend_colors, get_baked_light } = require('../WMOVertexColors');
 
 const doodadCache = new Set();
 
@@ -91,35 +92,45 @@ const has_glow = (wmo, group) => {
 };
 
 /**
- * Get what the Blender extension needs for the glows of a WMO, as OBJ files have no place for it.
+ * Get what the Blender extension needs for the glows and light of a WMO, as OBJ files have no place for it.
  * @param {WMOLoader} wmo
  * @param {Array<WMOLoader>} groups - Groups which are in the OBJ, in the same order.
  * @param {OBJWriter} obj
  * @returns {object|undefined} Encoded arrays with an entry for each vertex in the OBJ.
  */
 const get_vertex_data = (wmo, groups, obj) => {
-	if (!groups.some(group => has_glow(wmo, group)))
+	const has_glows = groups.some(group => has_glow(wmo, group));
+	const group_lights = groups.map(group => get_baked_light(wmo, group));
+	const is_lit = group_lights.some(light => light !== null);
+	if (!has_glows && !is_lit)
 		return undefined;
 
 	const indices = obj.getVertexIndices();
-	const strength = Buffer.alloc(indices.length, 255);
+	const strength = has_glows ? Buffer.alloc(indices.length, 255) : null;
+
+	// a byte for each color, where 255 is twice the brightness of the texture
+	const light = is_lit ? Buffer.alloc(indices.length * 3) : null;
 
 	// the second UV layer is not part of OBJ files by default
-	const uv = obj.uvs.length < 2 ? new Float32Array(indices.length * 2) : null;
+	const uv = has_glows && obj.uvs.length < 2 ? new Float32Array(indices.length * 2) : null;
 
 	let start = 0;
 	let position = 0;
-	for (const group of groups) {
+	for (const [group_index, group] of groups.entries()) {
 		const end = start + group.vertices.length / 3;
-		const colors = group.vertexColours?.[1];
+		const colors = get_blend_colors(group);
 		const group_uv = group.uvs?.[1];
+		const group_light = group_lights[group_index];
 
 		for (; position < indices.length && indices[position] < end; position++) {
 			const index = indices[position] - start;
 
 			// without a second set of vertex colors, glows have their full strength
-			if (colors)
+			if (strength && colors)
 				strength[position] = colors[index * 4 + 3];
+
+			for (let i = 0; group_light && i < 3; i++)
+				light[position * 3 + i] = Math.round(group_light[index * 3 + i] * 127.5);
 
 			if (uv && group_uv) {
 				uv[position * 2] = group_uv[index * 2];
@@ -132,7 +143,8 @@ const get_vertex_data = (wmo, groups, obj) => {
 
 	return {
 		vertices: indices.length,
-		strength: strength.toString('base64'),
+		strength: strength?.toString('base64'),
+		light: light?.toString('base64'),
 		uv: uv ? Buffer.from(uv.buffer).toString('base64') : undefined
 	};
 };
@@ -503,10 +515,12 @@ class WMOExporter {
 
 		const uv_maps = [];
 		const glow_strength = groups.some(group => has_glow(this.wmo, group)) ? new Array(nInd).fill(1) : null;
+		const group_lights = groups.map(group => get_baked_light(this.wmo, group));
+		const baked_light = group_lights.some(light => light !== null) ? new Float32Array(nInd * 3) : null;
 
 		// Iterate over groups again and fill the allocated arrays.
 		let indOfs = 0;
-		for (const group of groups) {
+		for (const [group_index, group] of groups.entries()) {
 			const indCount = group.vertices.length / 3;
 
 			const vertOfs = indOfs * 3;
@@ -534,9 +548,12 @@ class WMOExporter {
 			}
 
 			// Without a second set of vertex colors, glows have their full strength.
-			const glow_colors = group.vertexColours?.[1];
+			const glow_colors = get_blend_colors(group);
 			for (let i = 0; glow_strength && glow_colors && i < indCount; i++)
 				glow_strength[indOfs + i] = glow_colors[i * 4 + 3] / 255;
+
+			if (group_lights[group_index] !== null)
+				baked_light.set(group_lights[group_index], vertOfs);
 
 			const groupName = this.wmo.groupNames[group.nameOfs];
 
@@ -564,6 +581,9 @@ class WMOExporter {
 
 		if (glow_strength)
 			gltf.setGlowStrength(glow_strength);
+
+		if (baked_light)
+			gltf.setBakedLight(baked_light);
 
 		// TODO: Add support for exporting doodads inside a GLTF WMO.
 

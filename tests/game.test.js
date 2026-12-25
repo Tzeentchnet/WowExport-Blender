@@ -98,6 +98,21 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		}
 	});
 
+	test('glTF files have what Blender needs to light buildings and turn billboards', async () => {
+		const report = await call('export_models', { models: [{ model: FARM }, { model: 'creature/voidwalkeroutland/voidwalker_outland.m2' }], format: 'GLB', folder: 'extras' });
+		const [farm, voidwalker] = report.results.map(({ output }) => read_glb(output));
+
+		const { POSITION, _WOW_LIGHT } = farm.meshes[0].primitives[0].attributes;
+		const light = farm.accessors[_WOW_LIGHT];
+		assert.equal(light.type, 'VEC3');
+		assert.equal(light.count, farm.accessors[POSITION].count);
+		assert.ok(light.min.every(value => value >= 0) && light.max.every(value => value > 0 && value <= 2));
+
+		const billboards = voidwalker.nodes.filter(node => node.extras?.wow_export?.billboard);
+		assert.ok(billboards.length > 0 && billboards.every(node => node.extras.wow_export.billboard === 'spherical'));
+		assert.ok(billboards.every(node => voidwalker.skins[0].joints.includes(voidwalker.nodes.indexOf(node))));
+	});
+
 	test('models have the skin which was chosen', async () => {
 		const { skins } = await call('describe_model', { model: MURLOC });
 		const [first, second] = skins.items;

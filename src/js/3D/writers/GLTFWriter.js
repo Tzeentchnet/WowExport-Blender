@@ -41,6 +41,16 @@ const BONE_CHANNELS = [
 
 const MAX_INTERPOLATION = 1;
 
+// Flags of bones which face the camera, either completely or by only turning around one of their axes.
+const BONE_BILLBOARDS = [[0x8, 'spherical'], [0x10, 'x'], [0x20, 'y'], [0x40, 'z']];
+
+/**
+ * Get how a bone faces the camera, for inclusion in the extras of its node.
+ * @param {number} flags
+ * @returns {string|undefined} "spherical" or the axis it turns around, undefined for most bones.
+ */
+const get_billboard = flags => BONE_BILLBOARDS.find(([flag]) => (flags & flag) !== 0)?.[1];
+
 /**
  * Calculate the minimum/maximum values of an array buffer.
  * @param {Array} values 
@@ -256,6 +266,7 @@ class GLTFWriter {
 		this.animations = [];
 		this.animation_events = [];
 		this.glow_strength = null;
+		this.baked_light = null;
 		this.global_loops = [];
 
 		this.textures = new Map();
@@ -490,6 +501,14 @@ class GLTFWriter {
 	 */
 	setGlowStrength(values) {
 		this.glow_strength = values;
+	}
+
+	/**
+	 * Set the light which is baked into a WMO, written as application-specific attribute.
+	 * @param {Float32Array} values - RGB for each vertex, where 1 is a texture at its own brightness.
+	 */
+	setBakedLight(values) {
+		this.baked_light = values;
 	}
 
 	/**
@@ -782,6 +801,10 @@ class GLTFWriter {
 				{ name: bone_name, translation: bone.pivot.map((v, i) => v - parent_pos[i])};
 				
 				bone_lookup_map.set(bi, node);
+
+				const billboard = get_billboard(bone.flags);
+				if (billboard !== undefined)
+					node.extras = { wow_export: { billboard } };
 
 				// Without a prefix node, the bone itself carries the pivot offset. Animated
 				// translations replace that of the node, so they need to include it.
@@ -1145,12 +1168,15 @@ class GLTFWriter {
 			writeData(index, uv, 2, GLTF_FLOAT);
 		}
 
-		if (this.glow_strength) {
+		for (const [name, values, type, stride] of [['_WOW_GLOW', this.glow_strength, 'SCALAR', 1], ['_WOW_LIGHT', this.baked_light, 'VEC3', 3]]) {
+			if (!values)
+				continue;
+
 			const index = root.bufferViews.length;
-			primitive_attributes._WOW_GLOW = root.accessors.length;
-			root.accessors.push({ name: '_WOW_GLOW', bufferView: index, byteOffset: 0, componentType: GLTF_FLOAT, count: 0, type: 'SCALAR' });
+			primitive_attributes[name] = root.accessors.length;
+			root.accessors.push({ name, bufferView: index, byteOffset: 0, componentType: GLTF_FLOAT, count: 0, type });
 			root.bufferViews.push({ buffer: 0, byteLength: 0, byteOffset: 0, target: GLTF_ARRAY_BUFFER });
-			writeData(index, this.glow_strength, 1, GLTF_FLOAT);
+			writeData(index, values, stride, GLTF_FLOAT);
 		}
 
 		for (let i = 0, n = this.meshes.length; i < n; i++) {

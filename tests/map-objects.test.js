@@ -1,0 +1,82 @@
+/*!
+	WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Based on wow.export by Kruithne (https://github.com/Kruithne/wow.export)
+	Copyright (c) 2026 Tzeentchnet
+	License: MIT
+ */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { require_source } = require('./headless');
+
+const ADTLoader = require_source('3D/loaders/ADTLoader');
+const BufferWrapper = require_source('buffer');
+const FogDataProvider = require_source('map-viewer/FogDataProvider');
+const { get_baked_light, get_blend_colors, get_light_colors } = require_source('3D/WMOVertexColors');
+
+const get_chunk = (id, data) => {
+	const header = Buffer.alloc(8);
+	header.write([...id].reverse().join(''), 'latin1');
+	header.writeUInt32LE(data.byteLength, 4);
+	return Buffer.concat([header, Buffer.from(data.buffer)]);
+};
+
+test('buildings on map tiles only have their own doodad sets', () => {
+	const adt = new ADTLoader(new BufferWrapper(Buffer.concat([
+		get_chunk('MWDS', Uint16Array.of(7, 12, 1, 2, 3)),
+		get_chunk('MWDR', Uint32Array.of(0, 1, 2, 2, 3, 4))
+	])));
+	adt.loadObj();
+
+	assert.deepEqual([0, 1, 2].map(doodadSet => adt.getDoodadSets({ flags: 0x80, doodadSet })), [[7, 12], [1], [2, 3]]);
+	assert.deepEqual(adt.getDoodadSets({ flags: 0, doodadSet: 2 }), [2]);
+	assert.deepEqual(adt.getDoodadSets({ flags: 0x80, doodadSet: 3 }), [0]);
+});
+
+test('vertex colors of buildings are light, unless only the set for materials exists', () => {
+	const first = [0, 0, 0, 0];
+	const second = [0, 0, 0, 100];
+	assert.equal(get_blend_colors({ flags: 0x1000004, vertexColours: [first, second] }), second);
+	assert.equal(get_blend_colors({ flags: 0x1000000, vertexColours: [second] }), second);
+	assert.equal(get_blend_colors({ flags: 0x4, vertexColours: [first] }), undefined);
+
+	assert.equal(get_light_colors({ flags: 0x1000004, vertexColours: [first, second] }), first);
+	assert.equal(get_light_colors({ flags: 0x1000000, vertexColours: [second] }), undefined);
+	assert.equal(get_light_colors({ flags: 0 }), undefined);
+
+	assert.equal(get_baked_light({ flags: 0x8, ambientColor: 0 }, { flags: 0x1000008, vertices: [0, 0, 0], vertexColours: [second] }), null);
+});
+
+test('light of the map viewer comes from every direction, even with a single ambient color', () => {
+	const get_ambient = (row) => {
+		const provider = new FogDataProvider(0);
+		provider._light_data_table = { getRelationRows: () => [{ Time: 0, AmbientColor: 0xFF0000, ...row }] };
+		const { ambient, horizon_ambient, ground_ambient } = provider._calc_fog_for_param(1, 1440).light_colors;
+		return [ambient, horizon_ambient, ground_ambient];
+	};
+
+	assert.deepEqual(get_ambient({ HorizonAmbientColor: 0, GroundAmbientColor: 0 }), [[1, 0, 0], [1, 0, 0], [1, 0, 0]]);
+	assert.deepEqual(get_ambient({ HorizonAmbientColor: 0x00FF00, GroundAmbientColor: 0 }), [[1, 0, 0], [0, 1, 0], [1, 0, 0]]);
+});
+
+test('light of buildings is what the game adds up', () => {
+	const get_light = (wmo, group) => Array.from(get_baked_light(wmo, { vertices: [0, 0, 0], numBatchesA: 0, ...group }) ?? [], value => Math.round(value * 255));
+	const vertexColours = [[10, 20, 100, 64]];
+
+	// blue, green and red are twice as bright with this flag, and only rooms have the ambient light
+	assert.deepEqual(get_light({ flags: 0x8, ambientColor: 0xFF030201 }, { flags: 0x2004, vertexColours }), [203, 42, 21]);
+	assert.deepEqual(get_light({ flags: 0x8, ambientColor: 0xFF030201 }, { flags: 0xC, vertexColours }), [200, 40, 20]);
+
+	// older ones store it on top of the ambient light, and multiply it with alpha
+	assert.deepEqual(get_light({ flags: 0, ambientColor: 0xFF030201 }, { flags: 0x2004, vertexColours }), [200, 40, 20]);
+	assert.deepEqual(get_light({ flags: 0, ambientColor: 0xFF323232 }, { flags: 0x2004, vertexColours }), [200, 50, 50]);
+
+	// surfaces between rooms and the outside, where alpha is how much they belong to the outside
+	const transition = { numBatchesA: 1, renderBatches: [{ lastVertex: 0 }], vertexColours: [[0, 0, 0, 51]] };
+	assert.deepEqual(get_light({ flags: 0x8, ambientColor: 0xFF646464 }, { flags: 0x2004, ...transition }), [80, 80, 80]);
+
+	// rooms without vertex colors, and the ambient light of groups or newer buildings
+	assert.deepEqual(get_light({ flags: 0x8, ambientColor: 0xFF646464 }, { flags: 0x2000 }), [100, 100, 100]);
+	assert.deepEqual(get_light({ flags: 0x8, ambientColor: 0, globalAmbientColors: [0xFF100000, 0xFF200000] }, { flags: 0x2000 }), [24, 0, 0]);
+	assert.deepEqual(get_light({ flags: 0x8, ambientColor: 0 }, { flags: 0x2000, ambientColor: 0xFF000040 }), [0, 0, 64]);
+	assert.deepEqual(get_light({ flags: 0x8, ambientColor: 0 }, { flags: 0x2000, ambientColor: 0xFFFFFFFF }), []);
+});

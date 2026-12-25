@@ -125,6 +125,15 @@ const WMOChunkHandlers = {
 	},
 
 
+	// MAVG (Global Ambient Color) [WMO Root]
+	0x4D415647: function(data) {
+		data.move(20); // Position and range, which only matter for local ones.
+		const colors = data.readUInt32LE(3);
+
+		// Those from above, the side and below are only different with this flag.
+		this.globalAmbientColors = (data.readUInt32LE() & 0x1) === 0x1 ? colors : [colors[0]];
+	},
+
 	// MOTX (Textures) [Classic, WMO Root]
 	0x4D4F5458: function(data, chunkSize) {
 		this.textureNames = LoaderGenerics.ReadStringBlock(data, chunkSize);

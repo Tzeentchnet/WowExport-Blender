@@ -2,8 +2,13 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const LoaderGenerics = require('./LoaderGenerics');
+
+const MODF_FLAG_USE_SETS_FROM_TILE = 0x80;
 
 class ADTLoader {
 	/**
@@ -12,6 +17,21 @@ class ADTLoader {
 	 */
 	constructor(data) {
 		this.data = data;
+	}
+
+	/**
+	 * Get the doodad sets of a WMO on this tile, besides the first one which is always visible.
+	 * @param {{ flags: number, doodadSet: number }} model - An entry of worldModels.
+	 * @returns {number[]}
+	 */
+	getDoodadSets(model) {
+		if (!(model.flags & MODF_FLAG_USE_SETS_FROM_TILE))
+			return [model.doodadSet];
+
+		// These have several sets, which are a part of the list that all WMOs of the tile share.
+		const range = this.doodadSetRanges?.[model.doodadSet];
+		const sets = range ? this.doodadSets?.slice(range.first, range.last + 1) : undefined;
+		return sets?.length > 0 ? sets : [0];
 	}
 
 	/**
@@ -567,7 +587,20 @@ const ADTObjChunkHandlers = {
 
 	// MWDS
 	0x4D574453: function(data, chunkSize) {
-		this.doodadSets = data.readUInt16LE(chunkSize / 2);
+		const count = chunkSize / 2;
+		const sets = this.doodadSets = new Array(count);
+
+		for (let i = 0; i < count; i++)
+			sets[i] = data.readUInt16LE();
+	},
+
+	// MWDR (Ranges of MWDS)
+	0x4D574452: function(data, chunkSize) {
+		const count = chunkSize / 8;
+		const ranges = this.doodadSetRanges = new Array(count);
+
+		for (let i = 0; i < count; i++)
+			ranges[i] = { first: data.readUInt32LE(), last: data.readUInt32LE() };
 	}
 };
 

@@ -16,6 +16,17 @@ def set_thin_wall(principled):
         socket.default_value = True
 
 
+def exclude_from_lights(material):
+    """Have Cycles treat the surface like any other, instead of as one of the lights of the scene.
+
+    Its brightness stays the same. This is for large surfaces which are only a little bright, as
+    each of their triangles would be a light of its own, which is slow and makes renders noisy.
+    """
+    # Cycles is an add-on, which can be disabled.
+    if hasattr(material, 'cycles'):
+        material.cycles.emission_sampling = 'NONE'
+
+
 def set_anisotropic_filter(scene, level):
     """Keep textures sharp at shallow angles, which used to be a user preference only (5.2)."""
     if hasattr(scene.render, 'anisotropic_filter'):

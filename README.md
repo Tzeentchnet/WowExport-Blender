@@ -77,6 +77,8 @@ The exported files are identical to those of version 0.3.0, which the times are 
 - Bones which move on their own, such as spinning parts, do so in every animation of glTF exports.
 - Surfaces fade and change color during animations in Blender like they do in the game. Effects which are only visible during an attack no longer cover the model all the time.
 - Buildings have their glows and reflections in Blender, including windows which are lit at night.
+- Rooms are lit in Blender like they are in the game, and terrain has its shading.
+- Flares, beams and similar parts of models always face the camera in Blender.
 - glTF exports can include the size creatures have in the game, the cameras of their portraits, and their particle emitters. In Blender, emitters are empties with the settings needed to recreate the effect.
 - glTF exports can include attachment points, which become empties in Blender for placing weapons, armor and effects ([#223](https://github.com/Kruithne/wow.export/issues/223)).
 - WMOs can be exported with their collision, which is imported into Blender as a wireframe. This uses the **Export Model Collision** setting ([#227](https://github.com/Kruithne/wow.export/issues/227)).

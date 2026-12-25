@@ -505,10 +505,17 @@ function interpolate_light_data(a, b, t) {
 		lerp_color('SkyFogColor')
 	];
 
+	// many lights only have a single ambient color, which is then the same from every direction
+	const ambient = lerp_color('AmbientColor');
+	const lerp_ambient = field => {
+		const color = lerp_color(field);
+		return color.some(value => value > 0) ? color : [...ambient];
+	};
+
 	const light_colors = {
-		ambient: lerp_color('AmbientColor'),
-		horizon_ambient: lerp_color('HorizonAmbientColor'),
-		ground_ambient: lerp_color('GroundAmbientColor'),
+		ambient,
+		horizon_ambient: lerp_ambient('HorizonAmbientColor'),
+		ground_ambient: lerp_ambient('GroundAmbientColor'),
 		direct: lerp_color('DirectColor')
 	};
 

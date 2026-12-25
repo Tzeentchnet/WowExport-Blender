@@ -1,4 +1,7 @@
 #version 300 es
+// Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+// Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+// Changes copyright (c) 2026 Tzeentchnet
 precision highp float;
 precision highp int;
 
@@ -122,7 +125,7 @@ void main() {
 		}
 
 		case 12: // MapObjTwoLayerDiffuseOpaque
-			mat_diffuse = mix(tex2.rgb, tex1.rgb, v_color.a);
+			mat_diffuse = mix(tex2.rgb, tex1.rgb, v_color2.a);
 			final_opacity = 1.0;
 			break;
 

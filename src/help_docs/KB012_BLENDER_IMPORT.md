@@ -1,4 +1,4 @@
-! blender extension import animations events glow emission windows night cameras particles foliage geosets collision materials
+! blender extension import animations events glow emission windows night light dark rooms interior vertex colors billboards flares cameras particles foliage geosets collision materials
 # KB012: Importing into Blender
 This article is about our extension for Blender 5.0 and newer. If you do not have it yet, see [KB011](::KB011).
 
@@ -24,6 +24,7 @@ The import dialog has these sections. The most useful options are:
 - `Animations`: Turns every exported animation into an Action.
 - `Animation Events`: Marks footsteps, attack hits and other events in each Action, see below.
 - `Attachment Points`: Adds empties for placing weapons, armor and effects.
+- `Billboards`: Has flares, beams and similar parts always face the camera, see below.
 - `Particle Emitters`: Adds empties with the settings of particle effects, if they were exported. See below.
 - `Cameras`: Adds the cameras of the game, if they were exported.
 - `Collision`: Adds the collision as a wireframe that is not rendered, if it was exported.
@@ -32,6 +33,7 @@ The import dialog has these sections. The most useful options are:
 **Materials**
 - `Pack Into .blend`: Stores textures inside your `.blend` file. Otherwise, do not move or delete the exported images.
 - `Emissive Blend Modes`: Makes glowing surfaces emit light. Disable this if you are going to export to other software.
+- `Vertex Colors`: Lights rooms like in the game, and adds the shading of terrain. See below.
 
 **Maps and WMOs**
 - `WMOs`, `Doodads`, `Game Objects`, `Liquids` and `Foliage`: Choose what is placed on map tiles.
@@ -68,6 +70,22 @@ Some buildings have windows which are only lit at night, and these are lit by de
 For OBJ files, glows require the metadata of models and WMOs, which is enabled by default in the settings. WMOs with their groups exported to separate files do not have glows.
 
 Blender does not add a halo around bright surfaces by itself. Use the `Glare` node in the `Compositor` for this.
+
+## Light of Buildings
+The game stores the light of rooms in the buildings themselves. The extension uses this, so that you can see the inside of a building without adding any lights. It is in addition to your own lights.
+
+To change its strength, open the `Shader Editor`, select the `WoW Baked Light` group in the material of a building and press `Tab`. This affects every building in the file, and a value of 0 leaves only your own lights.
+
+Terrain has a similar shading, which is only its color. This needs the terrain to be exported with `Alpha Maps`, as other qualities have it as part of their textures.
+
+For OBJ files, the light requires the metadata of WMOs, which is enabled by default in the settings. WMOs with their groups exported to separate files do not have it. If you exported a building with an older version, export it again to get its light.
+
+## Billboards
+Flares, beams and similar parts of models are flat, and always face you in the game. In Blender, they face the active camera of the scene. To see this while you work, look through the camera with `Numpad 0`. Without a camera, they face the front of the model.
+
+This is for glTF, GLB and `.blend` files. Models placed in buildings and on map tiles do not have it.
+
+To pose one of them yourself, select its bone in `Pose Mode` and disable the `Billboard` constraint in the `Bone Constraints` tab.
 
 ## Particle Emitters
 Particle effects such as fire and smoke are not recreated, but you can use the exported emitters to make your own. Every emitter is an empty which follows the animations, and is in the `Particle Emitters` collection. It emits along its Z axis.

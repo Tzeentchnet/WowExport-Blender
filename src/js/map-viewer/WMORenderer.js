@@ -15,6 +15,7 @@ const GLTexture = require('../3D/gl/GLTexture');
 const BLPFile = require('../casc/blp');
 const WMOLoader = require('../3D/loaders/WMOLoader');
 const WMOShaderMapper = require('../3D/WMOShaderMapper');
+const { get_light_colors, get_blend_colors } = require('../3D/WMOVertexColors');
 const ADTLoader = require('../3D/loaders/ADTLoader');
 const listfile = require('../casc/listfile');
 const log = require('../log');
@@ -213,8 +214,8 @@ function build_group_geometry(group, amb_color, wmo_flags) {
 	const uvs3 = group.uvs?.[2];
 	const uvs4 = group.uvs?.[3];
 
-	const colors1 = group.vertexColours?.[0];
-	const colors2 = group.vertexColours?.[1];
+	const colors1 = get_light_colors(group);
+	const colors2 = get_blend_colors(group);
 	const colors3 = group.colors2 ? group.colors2 : null;
 
 	fix_color_vertex_alpha(colors1, amb_color, wmo_flags, group.flags ?? 0, group.numBatchesA ?? 0, group.renderBatches);
@@ -259,14 +260,12 @@ function build_group_geometry(group, amb_color, wmo_flags) {
 			view.setFloat32(offset + 52, uvs4[uv + 1], true);
 		}
 
-		// color1 (BGRA in file → RGBA swizzle)
+		// color1 (BGRA in file → RGBA swizzle), which stays black without any as it is added to other light
 		if (colors1) {
 			view.setUint8(offset + 56, colors1[c + 2]);
 			view.setUint8(offset + 57, colors1[c + 1]);
 			view.setUint8(offset + 58, colors1[c]);
 			view.setUint8(offset + 59, colors1[c + 3]);
-		} else {
-			view.setUint32(offset + 56, 0xFFFFFFFF);
 		}
 
 		// color2 (BGRA → RGBA)
@@ -820,8 +819,7 @@ class WMORenderer {
 		entry.ref_count++;
 		entry.tile_placements.set('__global__', [{
 			file_data_id, matrix, world_pos, is_global: true,
-			doodad_set_index: placement.doodadSetIndex || 0,
-			modf_flags: placement.flags || 0
+			doodad_sets: [placement.doodadSetIndex || 0]
 		}]);
 
 		if (!entry.groups && !entry.queued && !this._wmo_loading.has(file_data_id)) {
@@ -1014,23 +1012,10 @@ class WMORenderer {
 		if (!instances)
 			return;
 
-		const tile = this._tile_data.get(tile_key);
 		const all_doodads = [];
 
 		for (const placement of instances) {
-			const active_sets = new Set();
-			active_sets.add(0);
-
-			if (placement.modf_flags & 0x80) {
-				const adt_sets = tile?.adt_doodad_sets;
-				if (adt_sets) {
-					for (const idx of adt_sets)
-						active_sets.add(idx);
-				}
-			} else if (placement.doodad_set_index > 0) {
-				active_sets.add(placement.doodad_set_index);
-			}
-
+			const active_sets = new Set([0, ...placement.doodad_sets]);
 			const doodads = generate_doodad_placements(entry.doodad_data, active_sets, placement.matrix);
 			for (const d of doodads)
 				all_doodads.push(d);
@@ -1115,13 +1100,11 @@ class WMORenderer {
 
 				placements.push({
 					file_data_id, matrix, world_pos,
-					doodad_set_index: modf.doodadSet,
-					modf_flags: modf.flags
+					doodad_sets: obj_adt.getDoodadSets(modf)
 				});
 			}
 
 			tile.placements = placements;
-			tile.adt_doodad_sets = obj_adt.doodadSets || null;
 			tile.loaded = true;
 
 			// group by model and register in cache

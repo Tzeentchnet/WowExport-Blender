@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from enum import IntEnum
 
 import bpy
+import numpy as np
 
 from . import compat
 from .nodes import NodeBuilder
@@ -445,6 +446,11 @@ def linear_color(color):
     return tuple(value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in color)
 
 
+def linear_colors(colors):
+    """linear_color() for an array of them."""
+    return np.where(colors <= 0.04045, colors / 12.92, ((colors + 0.055) / 1.055) ** 2.4).astype(np.float32)
+
+
 def _follow_track(b, track, fps):
     """The value of a track, or a node of which the value follows it."""
     if not track.source and len(track.times) < 2:
@@ -664,6 +670,13 @@ WMO_FLAG_NIGHT_GLOW = 0x10
 _WMO_OPAQUE_SHADERS = {3, 4, 5, 12, 14}
 
 NIGHT_GLOW = 'WoW Night Glow'
+BAKED_LIGHT = 'WoW Baked Light'
+
+# names of mesh attributes
+GLOW_ATTRIBUTE = 'wmo_glow'
+LIGHT_ATTRIBUTE = 'wmo_light'
+BLEND_ATTRIBUTE = 'wmo_colors2'
+SHADING_ATTRIBUTE = 'terrain_shading'
 
 
 @dataclass(frozen=True)
@@ -674,21 +687,36 @@ class WMOSurface:
     night_color: int = 0  # 0xAARRGGBB
     has_second_uv: bool = False
     has_glow_strength: bool = False
+    has_light: bool = False
 
 
-def _night_glow(b):
-    """Brightness of what only glows at night, such as windows. Shared by everything in the file."""
-    group = bpy.data.node_groups.get(NIGHT_GLOW)
+def _shared_strength(b, name, label):
+    """Strength of an effect, as a node group which is shared by everything in the file."""
+    group = bpy.data.node_groups.get(name)
     if group is None:
-        group = bpy.data.node_groups.new(NIGHT_GLOW, 'ShaderNodeTree')
+        group = bpy.data.node_groups.new(name, 'ShaderNodeTree')
         group.interface.new_socket('Strength', in_out='OUTPUT', socket_type='NodeSocketFloat')
         inner = NodeBuilder(group)
-        value = inner.new('ShaderNodeValue', label='1 at night, 0 during the day')
+        value = inner.new('ShaderNodeValue', label=label)
         value.outputs[0].default_value = 1.0
         inner.set(inner.new('NodeGroupOutput').inputs[0], value.outputs[0])
         inner.layout()
 
     return b.group(group).outputs[0]
+
+
+def _night_glow(b):
+    """Brightness of what only glows at night, such as windows."""
+    return _shared_strength(b, NIGHT_GLOW, '1 at night, 0 during the day')
+
+
+def _baked_light(b, color):
+    """What a surface looks like in the light which is baked into its building, without any other.
+
+    Rooms in the game have no other light, so in Blender they would be dark.
+    """
+    light = b.new('ShaderNodeAttribute', attribute_name=LIGHT_ATTRIBUTE).outputs['Color']
+    return b.scale(b.modulate(color, light), _shared_strength(b, BAKED_LIGHT, '1 like in the game, 0 for only your own lights'))
 
 
 def create_wmo_material(name, images, surface, settings):
@@ -711,7 +739,7 @@ def create_wmo_material(name, images, surface, settings):
     if glow is not None and surface.has_second_uv:
         uv = b.new('ShaderNodeUVMap', uv_map='UV2Map').outputs['UV']
         glow_color, amount = _sample(b, glow, uv)
-        strength = b.new('ShaderNodeAttribute', attribute_name='wmo_glow').outputs['Fac'] if surface.has_glow_strength else 1.0
+        strength = b.new('ShaderNodeAttribute', attribute_name=GLOW_ATTRIBUTE).outputs['Fac'] if surface.has_glow_strength else 1.0
 
         if shader == 13:
             # the second texture is a layer of its own, which replaces the first.
@@ -724,16 +752,24 @@ def create_wmo_material(name, images, surface, settings):
     if surface.flags & WMO_FLAG_NIGHT_GLOW and any(night_color):
         lights.append(b.scale(b.modulate(color, linear_color(night_color)), _night_glow(b)))
 
-    extra = None
-    for light in lights:
-        extra = light if extra is None else b.vector('ADD', extra, light)
-
     try:
         blend = Blend.OPAQUE if shader in _WMO_OPAQUE_SHADERS else Blend(surface.blend)
     except ValueError:
         blend = Blend.ALPHA
 
-    layer = _Layer(color, alpha, extra, blend, bool(surface.flags & WMO_FLAG_UNLIT), key_threshold=0.904)
+    # surfaces which add light or are unlit already have their full brightness.
+    is_unlit = bool(surface.flags & WMO_FLAG_UNLIT)
+    if surface.has_light and not is_unlit and blend not in _ADDITIVE | _MULTIPLIED:
+        if not lights:
+            compat.exclude_from_lights(material)
+
+        lights.append(_baked_light(b, color))
+
+    extra = None
+    for light in lights:
+        extra = light if extra is None else b.vector('ADD', extra, light)
+
+    layer = _Layer(color, alpha, extra, blend, is_unlit, key_threshold=0.904)
     return _finish(material, b, layer, settings)
 
 
@@ -783,10 +819,10 @@ def _height_blend_group(layers, name, minimum):
     return group
 
 
-def create_wmo_blend_material(name, diffuse, heights, settings):
+def create_wmo_blend_material(name, diffuse, heights, has_light, settings):
     """WMO pixel shader 20: four layers weighted by the second vertex colour."""
     material, b = _new_material(name)
-    weights = b.new('ShaderNodeAttribute', attribute_name='wmo_colors2')
+    weights = b.new('ShaderNodeAttribute', attribute_name=BLEND_ATTRIBUTE)
     split = b.new('ShaderNodeSeparateColor')
     b.set(split.inputs[0], weights.outputs['Color'])
 
@@ -808,18 +844,24 @@ def create_wmo_blend_material(name, diffuse, heights, settings):
 
     blend = b.group(_height_blend_group(4, 'WoW WMO Blend', 0.004), **inputs)
     color = b.mix(blend.outputs['color'], (0.0, 0.0, 0.0), weights.outputs['Alpha'])
-    return _finish(material, b, _Layer(color), settings)
+    light = None
+    if has_light:
+        compat.exclude_from_lights(material)
+        light = _baked_light(b, color)
+
+    return _finish(material, b, _Layer(color, extra=light), settings)
 
 
 # ---------------------------------------------------------------------------
 # terrain and liquid
 
 
-def create_terrain_material(name, alpha_maps, layers, settings):
+def create_terrain_material(name, alpha_maps, layers, has_shading, settings):
     """Blend terrain layers using exported alpha maps.
 
     layers is a list of (image, height image or None, layer metadata); alpha_maps
-    each hold the weights of four layers, starting with layer 1.
+    each hold the weights of four layers, starting with layer 1. has_shading is whether
+    the mesh has an attribute with the color of the terrain at each vertex.
     """
     material, b = _new_material(name)
     uv = b.new('ShaderNodeUVMap', uv_map='UVMap').outputs['UV']
@@ -855,8 +897,11 @@ def create_terrain_material(name, alpha_maps, layers, settings):
         else:
             inputs[f'height_{index}'] = scale + offset
 
-    blend = b.group(_height_blend_group(len(layers), 'WoW Terrain Blend', 0.0), **inputs)
-    return _finish(material, b, _Layer(blend.outputs['color']), settings)
+    color = b.group(_height_blend_group(len(layers), 'WoW Terrain Blend', 0.0), **inputs).outputs['color']
+    if has_shading:
+        color = b.modulate(color, b.new('ShaderNodeAttribute', attribute_name=SHADING_ATTRIBUTE).outputs['Color'])
+
+    return _finish(material, b, _Layer(color), settings)
 
 
 # category: (colour, alpha, transmission, emission strength)

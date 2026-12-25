@@ -22,6 +22,7 @@ from .obj_reader import EmptyObjError, ObjError, read_mtl, read_obj
 
 MAP_HALF = 51200 / 3
 LIQUID_UNIT = 33.33333 / 8
+TERRAIN_UNIT = 1600 / 3 / 256  # half of the distance between vertices
 
 _GLTF_BLEND = {'MASK': materials.Blend.ALPHA_KEY, 'BLEND': materials.Blend.ALPHA}
 
@@ -35,10 +36,12 @@ class ImportSettings:
     use_alpha: bool = True
     emissive_materials: bool = True
     uv_animations: bool = True
+    vertex_colors: bool = True
     terrain_blending: bool = True
     import_animations: bool = True
     import_events: bool = True
     import_attachments: bool = True
+    import_billboards: bool = True
     import_particles: bool = True
     import_cameras: bool = True
     import_collision: bool = True
@@ -91,6 +94,7 @@ class Importer:
         self.materials = {}
         self.images = {}
         self.plants = {}
+        self.terrain = {}
         self.placed_ids = set()
         self.warnings = []
         self.objects = []
@@ -226,7 +230,7 @@ class Importer:
         name = os.path.splitext(file_name)[0]
         meta = self._read_json(os.path.splitext(path)[0] + '.json')
 
-        uvs, glow = _vertex_data(meta, obj)
+        uvs, attributes = self._vertex_data(name, meta, obj, base_dir)
         group_materials = [None] * len(obj.groups)
         if self.settings.import_textures:
             textures = {}
@@ -237,7 +241,7 @@ class Importer:
                     self.warn(f'material library not found: {obj.mtllib}')
 
             textures = {k: _join(base_dir, v) for k, v in textures.items()}
-            group_materials = self._group_materials(name, obj.groups, meta, textures, base_dir, len(uvs) > 1, glow is not None)
+            group_materials = self._group_materials(name, obj.groups, meta, textures, base_dir, len(uvs) > 1, attributes)
 
         positions = to_z_up(obj.positions)
         normals = None if obj.normals is None else to_z_up(obj.normals)
@@ -257,7 +261,7 @@ class Importer:
         models = []
         for model_name, batch in batches.items():
             parts = [(group.triangles, material) for group, material in batch]
-            mesh, used = build_mesh(model_name, positions, normals, uvs, parts, obj.colors, glow)
+            mesh, used = build_mesh(model_name, positions, normals, uvs, parts, attributes)
             models.append(Model(model_name, mesh, used, [(group.name, group.triangles) for group, _ in batch]))
 
         model = models[0]
@@ -271,12 +275,47 @@ class Importer:
 
         return model
 
-    def _group_materials(self, model_name, groups, meta, textures, base_dir, has_second_uv, has_glow_strength):
+    def _vertex_data(self, name, meta, obj, base_dir):
+        """All UV layers used by materials, and further attributes for them by name.
+
+        OBJ files only have the first UV layer by default, so the second is part of the metadata.
+        """
+        uvs, attributes = obj.uvs, {}
+        if obj.colors is not None:
+            attributes[materials.BLEND_ATTRIBUTE] = obj.colors
+
+        if name.startswith('adt_'):
+            settings = self.settings
+            if settings.import_textures and settings.terrain_blending and settings.vertex_colors:
+                shading = self._terrain_shading(obj, base_dir)
+                if shading is not None:
+                    attributes[materials.SHADING_ATTRIBUTE] = shading
+
+            return uvs, attributes
+
+        data = meta.get('vertexData')
+        if not data or data['vertices'] != len(obj.positions):
+            return uvs, attributes
+
+        if len(uvs) == 1 and data.get('uv'):
+            uvs = [*uvs, np.frombuffer(b64decode(data['uv']), dtype=np.float32).reshape(-1, 2)]
+
+        if data.get('strength'):
+            attributes[materials.GLOW_ATTRIBUTE] = np.frombuffer(b64decode(data['strength']), dtype=np.uint8).astype(np.float32) / 255
+
+        if data.get('light') and self.settings.vertex_colors:
+            light = np.frombuffer(b64decode(data['light']), dtype=np.uint8).reshape(-1, 3)
+            attributes[materials.LIGHT_ATTRIBUTE] = materials.linear_colors(light / 127.5)
+
+        return uvs, attributes
+
+    def _group_materials(self, model_name, groups, meta, textures, base_dir, has_second_uv, attributes):
         kind = meta.get('fileType')
 
         if model_name.startswith('adt_'):
             extension = 'EXTEND' if any(len(m.split('_')) == 4 for m in textures) else 'CLIP'
-            return [self._terrain_material(group.material, textures, base_dir, extension) for group in groups]
+            has_shading = materials.SHADING_ATTRIBUTE in attributes
+            return [self._terrain_material(group.material, textures, base_dir, extension, has_shading) for group in groups]
 
         if kind == 'm2':
             # groups are written in submesh order, skipping disabled geosets; any
@@ -300,7 +339,7 @@ class Importer:
         if kind == 'wmo':
             indexes = _wmo_material_indexes(meta, groups)
             return [
-                self._wmo_material(g.material, textures.get(g.material), meta, i, base_dir, has_second_uv, has_glow_strength)
+                self._wmo_material(g.material, textures.get(g.material), meta, i, base_dir, has_second_uv, attributes)
                 for g, i in zip(groups, indexes)
             ]
 
@@ -369,9 +408,10 @@ class Importer:
 
         return self._cached(key, create)
 
-    def _wmo_material(self, name, path, meta, index, base_dir, has_second_uv, has_glow_strength):
+    def _wmo_material(self, name, path, meta, index, base_dir, has_second_uv, attributes):
         info = meta['materials'][index] if index is not None and index < len(meta.get('materials', ())) else {}
 
+        has_light = materials.LIGHT_ATTRIBUTE in attributes
         files = {t['fileDataID']: t.get('fileNameExternal') for t in meta.get('textures', ())}
 
         def image(file_id):
@@ -382,17 +422,18 @@ class Importer:
             def create():
                 diffuse = [image(info.get(slot, 0)) for slot in ('texture2', 'texture3', 'color3', 'flags3')]
                 heights = [image(file_id) for file_id in (list(info.get('runtimeData', ())) + [0] * 4)[:4]]
-                return materials.create_wmo_blend_material(_display_name(name or 'WMO'), diffuse, heights, self.settings)
+                return materials.create_wmo_blend_material(_display_name(name or 'WMO'), diffuse, heights, has_light, self.settings)
 
             slots = tuple(info.get(slot, 0) for slot in ('texture2', 'texture3', 'color3', 'flags3'))
-            return self._cached(('wmo20', slots, tuple(info.get('runtimeData', ()))), create)
+            return self._cached(('wmo20', slots, tuple(info.get('runtimeData', ())), has_light), create)
 
         if name is None:
             return None
 
         others = info.get('texture2', 0), info.get('texture3', 0)
         surface = materials.WMOSurface(
-            info.get('pixelShader', 0), info.get('blendMode', 0), info.get('flags', 0), info.get('color1', 0), has_second_uv, has_glow_strength)
+            info.get('pixelShader', 0), info.get('blendMode', 0), info.get('flags', 0), info.get('color1', 0),
+            has_second_uv, materials.GLOW_ATTRIBUTE in attributes, has_light)
         return self._cached(('wmo', name, path, others, surface), lambda: materials.create_wmo_material(
             _display_name(name), [self._image(path), *map(image, others)], surface, self.settings))
 
@@ -482,13 +523,54 @@ class Importer:
 
     # -- terrain and liquid --------------------------------------------------
 
-    def _terrain_material(self, name, textures, base_dir, extension):
+    def _terrain_info(self, base_dir, name):
+        """Metadata of terrain with alpha maps, which is either for a chunk or the entire tile."""
+        path = os.path.join(base_dir, f'{name}.json')
+        if path not in self.terrain:
+            self.terrain[path] = self._read_json(path)
+
+        return self.terrain[path]
+
+    def _terrain_shading(self, obj, base_dir):
+        """The color which terrain is multiplied with at each vertex, or None if it has none."""
+        shading = np.ones((len(obj.positions), 3), dtype=np.float32)
+        is_shaded = False
+
+        # vertices are 17 rows of alternately 9 and 8 for each chunk, but those which are only used by
+        # holes can be missing. Their distance from the corner of the map tells which one it is.
+        columns, rows = np.rint((MAP_HALF - obj.positions[:, (0, 2)]) / TERRAIN_UNIT).astype(np.int64).T
+
+        for group in obj.groups:
+            colors = self._terrain_info(base_dir, group.material).get('vertexColors')
+            if not colors or not len(group.triangles):
+                continue
+
+            chunk = int(group.name.rpartition('_')[2])
+            if isinstance(colors[0], dict):
+                colors = next((entry['shading'] for entry in colors if entry['chunkIndex'] == chunk), None)
+                if colors is None:
+                    continue
+
+            vertices = np.unique(group.triangles)
+            column = (columns[vertices] - chunk % 16 * 16) % 256
+            row = (rows[vertices] - chunk // 16 * 16) % 256
+            index = row // 2 * 17 + np.where(row % 2, 9, 0) + column // 2
+
+            # stored as BGRA, where half of the maximum leaves the terrain as it is.
+            values = np.array(colors, dtype=np.int64)[index]
+            values = np.stack([values >> shift & 0xFF for shift in (8, 16, 24)], axis=1)
+            is_shaded = is_shaded or np.abs(values - 127.5).max() > 1
+            shading[vertices] = materials.linear_colors(values / 127.5)
+
+        return shading if is_shaded else None
+
+    def _terrain_material(self, name, textures, base_dir, extension, has_shading):
         path = textures.get(name)
         if path is None:
             return None
 
         def create():
-            layers = self._read_json(os.path.join(base_dir, name + '.json')).get('layers') if self.settings.terrain_blending else None
+            layers = self._terrain_info(base_dir, name).get('layers') if self.settings.terrain_blending else None
             if not layers:
                 return materials.create_textured_material(name, self._image(path), self.settings, extension=extension)
 
@@ -512,7 +594,7 @@ class Importer:
                     layer,
                 ))
 
-            return materials.create_terrain_material(name, alpha_maps, resolved, self.settings)
+            return materials.create_terrain_material(name, alpha_maps, resolved, has_shading, self.settings)
 
         return self._cached(('terrain', path), create)
 
@@ -647,6 +729,9 @@ class Importer:
         if skeleton and skeleton.points and self.settings.import_attachments:
             rig.create_attachment_points(skeleton, self._child_collection(collection, 'Attachment Points'))
 
+        if skeleton and skeleton.billboards and self.settings.import_billboards:
+            rig.create_billboards(skeleton, name, collection)
+
         if skeleton and skeleton.emitters and self.settings.import_particles:
             rig.create_particle_emitters(
                 skeleton, self._child_collection(collection, 'Particle Emitters'),
@@ -718,13 +803,20 @@ class Importer:
         if len(parts) == 1:
             name = parts[0][0]
 
+        further = {}
+        if '_WOW_GLOW' in attributes:
+            further[materials.GLOW_ATTRIBUTE] = gltf.accessor(attributes['_WOW_GLOW'])[:, 0]
+
+        if '_WOW_LIGHT' in attributes and self.settings.vertex_colors:
+            further[materials.LIGHT_ATTRIBUTE] = materials.linear_colors(gltf.accessor(attributes['_WOW_LIGHT']))
+
         mesh, used = build_mesh(
             name,
             to_z_up(gltf.accessor(attributes['POSITION'])),
             to_z_up(gltf.accessor(attributes['NORMAL'])),
             self._gltf_uvs(gltf, attributes),
             [(triangles, material) for _, triangles, material in parts],
-            glow=gltf.accessor(attributes['_WOW_GLOW'])[:, 0] if '_WOW_GLOW' in attributes else None,
+            further,
         )
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
@@ -769,7 +861,8 @@ class Importer:
             sources = [i if i >= 0 else None for i in info['images']]
             attributes = primitive['attributes']
             surface = materials.WMOSurface(
-                info['shader'], info['blend'], info['flags'], info['nightColor'], 'TEXCOORD_1' in attributes, '_WOW_GLOW' in attributes)
+                info['shader'], info['blend'], info['flags'], info['nightColor'],
+                'TEXCOORD_1' in attributes, '_WOW_GLOW' in attributes, '_WOW_LIGHT' in attributes and self.settings.vertex_colors)
             return self._cached(('wmo', base['name'], tuple(sources), surface), lambda: materials.create_wmo_material(
                 base['name'], [None if i is None else load(i) for i in sources], surface, self.settings))
 
@@ -789,25 +882,6 @@ def _gltf_layer(info, sources, tracks):
         opacity=[tracks[index] for index in info.get('opacity', ())],
         glow=tracks[info['glow']] if 'glow' in info else None,
     )
-
-
-def _vertex_data(meta, obj):
-    """All UV layers used by materials, and how bright the glows of WMOs are at each vertex or None.
-
-    OBJ files only have the first UV layer by default, so the second is part of the metadata.
-    """
-    data = meta.get('vertexData')
-    if not data or data['vertices'] != len(obj.positions):
-        return obj.uvs, None
-
-    uvs = list(obj.uvs)
-    if len(uvs) == 1 and data.get('uv'):
-        uvs.append(np.frombuffer(b64decode(data['uv']), dtype=np.float32).reshape(-1, 2))
-
-    if not data.get('strength'):
-        return uvs, None
-
-    return uvs, np.frombuffer(b64decode(data['strength']), dtype=np.uint8).astype(np.float32) / 255
 
 
 def _create_track(value, times=(), values=(), step=False, source=()):

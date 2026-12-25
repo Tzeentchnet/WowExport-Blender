@@ -47,6 +47,9 @@ _EMITTER_DESCRIPTIONS = {
 
 _PATHS = {'translation': 'location', 'rotation': 'rotation_quaternion', 'scale': 'scale'}
 
+# billboards which only turn around one of their axes: (axis to turn around, axis which faces the camera)
+_TURNING_BILLBOARDS = {'x': ('LOCK_X', 'TRACK_NEGATIVE_Z'), 'y': ('LOCK_Y', 'TRACK_NEGATIVE_Z'), 'z': ('LOCK_Z', 'TRACK_X')}
+
 
 @dataclass
 class Rig:
@@ -57,6 +60,7 @@ class Rig:
     attachments: dict  # glTF node index of a rigidly attached mesh -> (bone index, rest position)
     points: list  # (name, attachment ID, bone index, rest position) of each attachment point
     emitters: list  # (name, settings, bone index, rest position) of each particle emitter
+    billboards: list = field(default_factory=list)  # (bone index, "spherical" or the axis it turns around)
     surfaces: list = field(default_factory=list)  # (property, neutral value, keyframes of each animation, whether these are steps)
 
 
@@ -143,7 +147,12 @@ def create_rig(gltf, name, collection):
     attachments = {}
     points = []
     emitters = []
+    billboards = []
     for index, node in enumerate(skin['joints']):
+        billboard = nodes[node].get('extras', {}).get('wow_export', {}).get('billboard')
+        if billboard:
+            billboards.append((index, billboard))
+
         for child in nodes[node].get('children', ()):
             info = nodes[child].get('extras', {}).get('wow_export', {})
             attachment_id = info.get('attachment')
@@ -160,7 +169,7 @@ def create_rig(gltf, name, collection):
                 points.append((nodes[child]['name'], attachment_id, index, position))
 
     _pose_joints(obj, nodes, joints, parents, heads, bone_names)
-    return Rig(obj, bone_names, joints, offsets, attachments, points, emitters)
+    return Rig(obj, bone_names, joints, offsets, attachments, points, emitters, billboards)
 
 
 def _pose_joints(obj, nodes, joints, parents, heads, bone_names):
@@ -247,6 +256,58 @@ def create_particle_emitters(rig, collection, load_image):
         empty['wow_colors'] = [{'time': float(key['time']), 'color': linear_color(key['value'])} for key in info['colors']]
         empty['wow_opacity'] = [{'time': float(key['time']), 'opacity': float(key['value'])} for key in info['opacity']]
         empty['wow_sizes'] = [{'time': float(key['time']), 'size': [float(v) for v in key['value']]} for key in info['sizes']]
+
+
+def _follow_camera(obj, path, axis, expression, fallbacks):
+    """Drive a property of obj with the matrix of the active camera, whichever that is.
+
+    fallbacks are the values without a camera, by the column and row in the matrix. Expressions as simple
+    as these do not need permission to run scripts.
+    """
+    driver = obj.driver_add(path, axis).driver
+    driver.type = 'SCRIPTED'
+    for name, ((column, row), fallback) in zip('abc', fallbacks.items()):
+        variable = driver.variables.new()
+        variable.name = name
+        variable.type = 'CONTEXT_PROP'
+        target = variable.targets[0]
+        target.context_property = 'ACTIVE_SCENE'
+        target.data_path = f'camera.matrix_world[{column}][{row}]'
+        target.use_fallback_value = True
+        target.fallback_value = fallback
+
+    driver.expression = expression
+
+
+def create_billboards(rig, name, collection):
+    """Have bones face the active camera, which the game uses for flares, beams and similar.
+
+    They follow an empty, as constraints can only have a certain camera as their target. It is where
+    the camera is, with X towards the viewer, Y to the right and Z upwards. Without any camera it is far
+    in front of the model, so that everything stays as it is.
+    """
+    view = bpy.data.objects.new(f'{name}_Billboards', None)
+    # still used while hidden, and otherwise part of what is framed by View All.
+    view.hide_viewport = view.hide_render = True
+    collection.objects.link(view)
+
+    # the angles of a matrix with the Z, X and Y axes of the camera as its columns.
+    _follow_camera(view, 'rotation_euler', 0, 'atan2(a, b)', {(0, 2): 0.0, (1, 2): 1.0})
+    _follow_camera(view, 'rotation_euler', 1, 'atan2(-c, sqrt(a * a + b * b))', {(0, 2): 0.0, (1, 2): 1.0, (2, 2): 0.0})
+    _follow_camera(view, 'rotation_euler', 2, 'atan2(a, b)', {(2, 1): 0.0, (2, 0): 1.0})
+    for axis, fallback in enumerate((1000.0, 0.0, 0.0)):
+        _follow_camera(view, 'location', axis, 'a', {(3, axis): fallback})
+
+    for index, kind in rig.billboards:
+        constraints = rig.object.pose.bones[rig.bone_names[index]].constraints
+        if kind in _TURNING_BILLBOARDS:
+            constraint = constraints.new('LOCKED_TRACK')
+            constraint.lock_axis, constraint.track_axis = _TURNING_BILLBOARDS[kind]
+        else:
+            constraint = constraints.new('COPY_ROTATION')
+
+        constraint.name = 'Billboard'
+        constraint.target = view
 
 
 def attach_object(obj, rig, bone, position):

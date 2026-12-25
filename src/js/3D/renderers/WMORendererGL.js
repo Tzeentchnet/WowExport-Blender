@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const util = require('util');
@@ -15,6 +18,7 @@ const WMOLoader = require('../loaders/WMOLoader');
 const M2RendererGL = require('./M2RendererGL');
 const listfile = require('../../casc/listfile');
 const WMOShaderMapper = require('../WMOShaderMapper');
+const { get_light_colors, get_blend_colors } = require('../WMOVertexColors');
 const Shaders = require('../Shaders');
 
 const GLContext = require('../gl/GLContext');
@@ -270,18 +274,21 @@ class WMORendererGL {
 				let cbo = null;
 				let cbo2 = null;
 				let cbo3 = null;
-				if (group.vertexColours) {
+
+				const light_colors = get_light_colors(group);
+				if (light_colors) {
 					cbo = gl.createBuffer();
 					gl.bindBuffer(gl.ARRAY_BUFFER, cbo);
-					gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(group.vertexColours[0]), gl.STATIC_DRAW);
+					gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(light_colors), gl.STATIC_DRAW);
 					this.buffers.push(cbo);
+				}
 
-					if(group.vertexColours[1]){
-						cbo2 = gl.createBuffer();
-						gl.bindBuffer(gl.ARRAY_BUFFER, cbo2);
-						gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(group.vertexColours[1]), gl.STATIC_DRAW);
-						this.buffers.push(cbo2);
-					}
+				const blend_colors = get_blend_colors(group);
+				if (blend_colors) {
+					cbo2 = gl.createBuffer();
+					gl.bindBuffer(gl.ARRAY_BUFFER, cbo2);
+					gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(blend_colors), gl.STATIC_DRAW);
+					this.buffers.push(cbo2);
 				}
 
 				if(group.colors2){

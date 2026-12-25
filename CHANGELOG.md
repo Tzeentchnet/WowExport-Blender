@@ -5,6 +5,9 @@
 - Added animated opacity and tint of surfaces to Blender imports. This hides effects which are only visible during certain animations, and gives some models their proper color.
 - Added glows and reflections of buildings to Blender imports, including windows which are lit at night.
 - Added further layers of surfaces to Blender imports, such as glows on ice and crystals.
+- Added the light of rooms to Blender imports of buildings, which were dark before. Its strength can be changed for all buildings at once.
+- Added the shading of terrain to Blender imports of map tiles with alpha maps, which gives it more variety in color.
+- Added billboards to glTF exports and Blender. Flares, beams and similar parts of models always face the camera, rather than being invisible from the side.
 - Added an option to export the size creatures have in the game (glTF, GLB and Blend).
 - Added an option to export the cameras which the game uses for portraits (glTF, GLB and Blend).
 - Added an option to export particle emitters, which become empties with their settings in Blender (glTF, GLB and Blend).
@@ -21,6 +24,11 @@
 - Fixed glows and other effects of OBJ models in Blender which need a second UV layer, without having to export it.
 - Fixed additive glows of buildings being imported into Blender as ordinary transparency from glTF files.
 - Fixed signs, banners and other game objects missing from exports of map tiles.
+- Fixed some buildings on map tiles having the furniture and other doodads of several versions of them at once, in exports and the map viewer.
+- Fixed glows of some buildings having the same strength everywhere, in exports and previews.
+- Fixed previews of buildings and the map viewer showing the wrong mix of textures on many surfaces, such as moss on stone.
+- Fixed some buildings being far too bright in the map viewer.
+- Fixed everything which faces away from the sun being black in many zones of the map viewer.
 - Fixed some textures being black in previews and the map viewer, such as the banners of Stormwind.
 - Fixed the map viewer using the same light, sky, fog and color of water everywhere on a map. Each zone now has its own.
 - Fixed water in the map viewer being black or green, and lava and ground fog having the wrong color or no texture. This could change with each visit.
