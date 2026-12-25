@@ -1,4 +1,4 @@
-## Unreleased
+## 0.3.2 (24-12-2026)
 - Added support for AI assistants such as Claude, which can search and export models, creatures, NPCs and data tables for you. See the new help article for how to set this up.
 - Added "Batch Blends" to the Models and Creatures tabs, which exports all skins of a model to one .blend file. A menu in Blender switches between them, including their geosets and textures.
 - Added animation events to glTF exports, such as footsteps and attack hits. These become pose markers in Blender, along with the movement speed and blend times of animations.
