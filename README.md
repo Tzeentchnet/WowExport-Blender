@@ -4,7 +4,7 @@
 
 <img src="src/images/whats-new.webp" alt="What's new in the latest release, as listed in the changelog">
 
-<img src="docs/behind-the-scenes.webp" alt="Behind the scenes in 0.3.1: smaller builds, a rewritten updater and installer, and updated help articles">
+<img src="docs/behind-the-scenes.webp" alt="Behind the scenes in 0.3.2: a faster map viewer, a small server for AI assistants, and the first automated tests">
 
 WowExport-Blender is an independent fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
 
