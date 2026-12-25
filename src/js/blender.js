@@ -35,6 +35,12 @@ if name in bpy.context.preferences.addons:
 const REG_UNINSTALL = 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
 
 /**
+ * The version of Blender which exports use, as searching for it takes a while.
+ * @type {{ install: object, directory: string|undefined, modified: number }|null}
+ */
+let remembered = null;
+
+/**
  * Parse a version into numeric components.
  * @param {string} str
  * @returns {number[]|null}
@@ -97,6 +103,19 @@ const get_sub_directories = async (dir) => {
 		return entries.filter(entry => entry.isDirectory()).map(entry => path.join(dir, entry.name));
 	} catch {
 		return [];
+	}
+};
+
+/**
+ * Get when a file was last changed.
+ * @param {string} file
+ * @returns {Promise<number|null>} null if it does not exist.
+ */
+const get_modified_time = async (file) => {
+	try {
+		return (await fsp.stat(file)).mtimeMs;
+	} catch {
+		return null;
 	}
 };
 
@@ -185,7 +204,7 @@ const probe_executable = async (executable) => {
 /**
  * Find Blender installations, newest first. If the user has configured
  * a Blender directory, it is placed ahead of anything which was detected.
- * @returns {Promise<{ executable: string, version: number[], name: string }[]>}
+ * @returns {Promise<{ executable: string, version: number[], name: string, is_configured: boolean }[]>}
  */
 const find_installations = async () => {
 	const probe_all = async (files) => {
@@ -211,7 +230,10 @@ const find_installations = async () => {
 		log.write('No Blender executable in the configured directory: %s', custom_dir);
 
 	const detected = await probe_all(await get_candidates());
-	const installs = [...custom, ...detected.filter(e => !custom.some(c => c.executable === e.executable))];
+	const installs = [
+		...custom.map(e => ({ ...e, is_configured: true })),
+		...detected.filter(e => !custom.some(c => c.executable === e.executable)).map(e => ({ ...e, is_configured: false }))
+	];
 
 	log.write('Found Blender installations: %s', installs.map(e => e.name + ' (' + e.executable + ')').join(', ') || 'None');
 	return installs;
@@ -223,8 +245,38 @@ const find_installations = async () => {
  */
 const find_supported_installations = async () => {
 	const min_version = parse_version(constants.BLENDER.EXTENSION_MIN_VER);
-	const installs = await find_installations();
-	return installs.filter(e => compare_versions(e.version, min_version) >= 0);
+	const directory = core.view.config.blenderDirectory;
+	const installs = (await find_installations()).filter(e => compare_versions(e.version, min_version) >= 0);
+
+	// if there is none in the configured directory, keep looking, as it could still be added.
+	const [install] = installs;
+	const can_remember = install !== undefined && (install.is_configured || !directory?.trim());
+	remembered = can_remember ? { install, directory, modified: await get_modified_time(install.executable) } : null;
+
+	return installs;
+};
+
+/**
+ * Get the Blender installation to export with. It is only searched for if this has not been
+ * done before, or if it was changed, removed or another one was configured since then.
+ * @returns {Promise<{ executable: string, version: number[], name: string }|null>}
+ */
+const get_export_installation = async () => {
+	if (remembered !== null && remembered.directory === core.view.config.blenderDirectory) {
+		const modified = await get_modified_time(remembered.install.executable);
+		if (modified !== null && modified === remembered.modified)
+			return remembered.install;
+	}
+
+	const [install] = await find_supported_installations();
+	return install ?? null;
+};
+
+/**
+ * Search for Blender again on the next export.
+ */
+const forget_export_installation = () => {
+	remembered = null;
 };
 
 /**
@@ -305,6 +357,8 @@ module.exports = {
 	compare_versions,
 	find_installations,
 	find_supported_installations,
+	get_export_installation,
+	forget_export_installation,
 	has_been_started,
 	package_extension,
 	install_extension,

@@ -61,8 +61,8 @@ class BlendExporter {
 	 * @returns {Promise<BlendExporter|null>} null if there is no supported version of it
 	 */
 	static async start() {
-		const [install] = await blender.find_supported_installations();
-		if (install === undefined)
+		const install = await blender.get_export_installation();
+		if (install === null)
 			return null;
 
 		const exporter = new BlendExporter(install);
@@ -71,7 +71,15 @@ class BlendExporter {
 			await exporter._start();
 			return exporter;
 		} catch (e) {
+			log.write('%s could not be started: %s', install.name, e.message);
 			await exporter.close();
+
+			// it may have stopped working since it was found, so use another one if there is any.
+			blender.forget_export_installation();
+			const other = await blender.get_export_installation();
+			if (other !== null && other.executable !== install.executable)
+				return BlendExporter.start();
+
 			throw e;
 		}
 	}

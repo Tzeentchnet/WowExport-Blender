@@ -5,7 +5,7 @@ Models, creatures, decor, characters and maps can be exported straight to `.blen
 ## Requirements
 You need Blender 5.0 or newer on your computer, as WowExport-Blender runs it in the background to create the files. You do not need to open it yourself, and the Blender extension does not have to be installed.
 
-Blender is found automatically. If it is not, set the `Blender Directory` in the settings to the folder which contains Blender. This is also how to choose a version if you have several, as the newest is used otherwise.
+Blender is found automatically. If it is not, set the `Blender Directory` in the settings to the folder which contains Blender. This is also how to choose a version if you have several, as the newest is used otherwise. If you install a newer version while WowExport-Blender is open, restart it to have that one used.
 
 ## Exporting
 Click on the arrow of the export button, and choose `Export Blend`. Then export as usual.
