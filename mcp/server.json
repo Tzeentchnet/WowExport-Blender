@@ -1,5 +1,5 @@
 {
-	"instructions": "Finds and exports 3D models, creatures, NPCs, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
+	"instructions": "Finds and exports 3D models, creatures, NPCs, textures, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
 	"tools": [
 		{
 			"name": "get_status",
@@ -260,19 +260,15 @@
 							},
 							"collision": {
 								"type": "boolean",
-								"description": "Include collision, as separate .phys files for OBJ and STL."
+								"description": "Include collision, as separate .phys files for OBJ and STL. Buildings can also have it with GLTF, GLB and BLEND."
 							},
 							"uv_layers": {
 								"type": "boolean",
-								"description": "Include additional UV layers."
-							},
-							"creature_scale": {
-								"type": "boolean",
-								"description": "Give creatures the size that they have in the game, in GLTF, GLB and BLEND files."
+								"description": "Include additional UV layers in OBJ files. GLTF, GLB and BLEND files usually have them anyway."
 							},
 							"metadata": {
 								"type": "boolean",
-								"description": "Write what is known about the model to .json files."
+								"description": "Write what is known about the model to a .json file, if the format is OBJ."
 							},
 							"related_files": {
 								"type": "boolean",
@@ -440,23 +436,23 @@
 							},
 							"collision": {
 								"type": "boolean",
-								"description": "Include collision, as separate .phys files for OBJ and STL."
+								"description": "Include collision, as separate .phys files for OBJ and STL. Buildings can also have it with GLTF, GLB and BLEND."
 							},
 							"uv_layers": {
 								"type": "boolean",
-								"description": "Include additional UV layers."
-							},
-							"creature_scale": {
-								"type": "boolean",
-								"description": "Give creatures the size that they have in the game, in GLTF, GLB and BLEND files."
+								"description": "Include additional UV layers in OBJ files. GLTF, GLB and BLEND files usually have them anyway."
 							},
 							"metadata": {
 								"type": "boolean",
-								"description": "Write what is known about the model to .json files."
+								"description": "Write what is known about the model to a .json file, if the format is OBJ."
 							},
 							"related_files": {
 								"type": "boolean",
 								"description": "Include the files which a model consists of, such as its textures, skeleton and animations, if the format is RAW."
+							},
+							"creature_scale": {
+								"type": "boolean",
+								"description": "Give creatures the size that they have in the game, in GLTF, GLB and BLEND files."
 							}
 						},
 						"additionalProperties": false
@@ -464,6 +460,140 @@
 				},
 				"required": [
 					"creatures",
+					"format"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "search_textures",
+			"title": "Search textures",
+			"description": "Find textures by words in their file names, which include icons, maps and everything else that is an image. Icons are in interface/icons, and most textures of a model are in the same folder as it. For those that a model uses, see describe_model.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"query": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Words which all have to be in the file name, such as \"interface/icons sword\"."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 500,
+						"default": 25,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"required": [
+					"query"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "describe_texture",
+			"title": "Describe a texture",
+			"description": "Get the size of a texture and how it is stored. Its alpha channel is not always transparency, as many models use it for reflections or glows.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"texture": {
+						"type": [
+							"string",
+							"integer"
+						],
+						"minLength": 1,
+						"description": "File name of a texture in the game, such as interface/icons/inv_sword_39.blp, or its file data ID. See search_textures."
+					}
+				},
+				"required": [
+					"texture"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "export_textures",
+			"title": "Export textures",
+			"description": "Export textures to image files. Models are exported along with their textures, so this is only for using them on their own. Each one is reported separately, so check which of them are ok.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"textures": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 500,
+						"items": {
+							"type": [
+								"string",
+								"integer"
+							],
+							"minLength": 1,
+							"description": "File name of a texture in the game, such as interface/icons/inv_sword_39.blp, or its file data ID. See search_textures."
+						}
+					},
+					"format": {
+						"type": "string",
+						"enum": [
+							"PNG",
+							"WEBP",
+							"BLP"
+						],
+						"description": "WEBP is smaller than PNG. BLP is the file of the game."
+					},
+					"channels": {
+						"type": "array",
+						"minItems": 1,
+						"items": {
+							"type": "string",
+							"enum": [
+								"R",
+								"G",
+								"B",
+								"A"
+							]
+						},
+						"description": "Color channels to include, others are black. Images without A are opaque. The setting of the user if left out. Not for BLP."
+					},
+					"quality": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100,
+						"description": "Quality of WEBP, where 100 is lossless. The setting of the user if left out."
+					},
+					"folder": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out."
+					},
+					"overwrite": {
+						"type": "boolean",
+						"description": "Whether to replace files which already exist. The setting of the user if left out."
+					}
+				},
+				"required": [
+					"textures",
 					"format"
 				],
 				"additionalProperties": false
@@ -640,11 +770,11 @@
 							},
 							"liquids": {
 								"type": "boolean",
-								"description": "Include water and lava. For OBJ, these are described in a .json file."
+								"description": "Include water and lava. For OBJ and RAW, these are described in a .json file."
 							},
 							"holes": {
 								"type": "boolean",
-								"description": "Leave out terrain where caves and cellars have their entrance."
+								"description": "Leave out terrain where caves and cellars have their entrance. Not for RAW."
 							},
 							"textures": {
 								"type": "boolean",
@@ -716,7 +846,7 @@
 		{
 			"name": "describe_table",
 			"title": "Describe a data table",
-			"description": "Get the columns of a data table, and which other tables they refer to.",
+			"description": "Get the columns of a data table, and which other tables they refer to. Those which refer to a file have its file data ID, see identify_files.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -937,6 +1067,37 @@
 				"readOnlyHint": false,
 				"destructiveHint": true,
 				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "identify_files",
+			"title": "Identify files",
+			"description": "Get the names of files from their file data IDs, which data tables have in columns that refer to a file. This also works the other way around. Some files have no known name, but can still be used with their ID.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"files": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 1000,
+						"items": {
+							"type": [
+								"string",
+								"integer"
+							],
+							"minLength": 1
+						},
+						"description": "File data IDs, or file names such as interface/icons/inv_sword_39.blp."
+					}
+				},
+				"required": [
+					"files"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
 				"openWorldHint": false
 			}
 		}

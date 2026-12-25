@@ -2,10 +2,14 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const core = require('../core');
 const log = require('../log');
 const util = require('util');
+const path = require('path');
 const generics = require('../generics');
 const listfile = require('../casc/listfile');
 const BLPFile = require('../casc/blp');
@@ -39,10 +43,9 @@ const getFileInfoPair = (input) => {
  * @param {BLPFile} blp - The BLP file instance
  * @param {string} exportPath - The export path of the image file
  * @param {boolean} overwriteFiles - Whether to overwrite existing files
- * @param {object} manifest - The export manifest object
- * @param {number} fileDataID - The file data ID
+ * @returns {Promise<string>} Path of the JSON file
  */
-const exportBLPMetadata = async (blp, exportPath, overwriteFiles, manifest, fileDataID) => {
+const exportBLPMetadata = async (blp, exportPath, overwriteFiles) => {
 	const jsonOut = ExportHelper.replaceExtension(exportPath, '.json');
 	const json = new JSONWriter(jsonOut);
 	json.addProperty('encoding', blp.encoding);
@@ -55,7 +58,59 @@ const exportBLPMetadata = async (blp, exportPath, overwriteFiles, manifest, file
 	json.addProperty('mipmapSizes', blp.mapSizes);
 
 	await json.write(overwriteFiles);
-	manifest.succeeded.push({ type: 'META', fileDataID, file: jsonOut });
+	return jsonOut;
+};
+
+const FORMAT_EXTENSIONS = { PNG: '.png', WEBP: '.webp' };
+
+/**
+ * Get the file name that a texture is exported with.
+ * @param {string} file_name
+ * @param {number} file_data_id
+ * @param {string} format - PNG, WEBP or BLP
+ * @param {boolean} [is_local] - Files which are not from the game always keep their name
+ * @returns {string}
+ */
+const get_export_name = (file_name, file_data_id, format, is_local = false) => {
+	if (!is_local && !core.config.exportNamedFiles)
+		file_name = path.join(path.dirname(file_name), file_data_id + (file_name.toLowerCase().endsWith('.blp') ? '.blp' : '.png'));
+
+	return format === 'BLP' ? file_name : ExportHelper.replaceExtension(file_name, FORMAT_EXTENSIONS[format]);
+};
+
+/**
+ * Write a texture to a file, along with its metadata if this is enabled.
+ * @param {BufferWrapper} data - Contents of a BLP file
+ * @param {string} export_path
+ * @param {string} format - PNG, WEBP or BLP
+ * @param {FileWriter} [export_paths]
+ * @param {boolean} [overwrite]
+ * @returns {Promise<string|undefined>} Path of the metadata
+ */
+const write_texture = async (data, export_path, format, export_paths, overwrite = core.config.overwriteFiles) => {
+	if (!overwrite && await generics.fileExists(export_path)) {
+		log.write('Skipping export of %s (file exists, overwrite disabled)', export_path);
+		return;
+	}
+
+	if (format === 'BLP') {
+		await data.writeToFile(export_path);
+		await export_paths?.writeLine('BLP:' + export_path);
+		return;
+	}
+
+	const { exportChannelMask, exportWebPQuality, exportBLPMeta } = core.config;
+	const blp = new BLPFile(data);
+
+	if (format === 'WEBP')
+		await blp.saveToWebP(export_path, exportChannelMask, 0, exportWebPQuality);
+	else
+		await blp.saveToPNG(export_path, exportChannelMask);
+
+	await export_paths?.writeLine(format + ':' + export_path);
+
+	if (exportBLPMeta)
+		return await exportBLPMetadata(blp, export_path, overwrite);
 };
 
 /**
@@ -98,7 +153,6 @@ const exportFiles = async (files, isLocal = false, exportID = -1, isMPQ = false)
 	const exportPaths = core.openLastExportStream();
 
 	const overwriteFiles = isLocal || core.view.config.overwriteFiles;
-	const exportMeta = core.view.config.exportBLPMeta;
 
 	const manifest = { type: 'TEXTURES', exportID, succeeded: [], failed: [] };
 
@@ -108,27 +162,10 @@ const exportFiles = async (files, isLocal = false, exportID = -1, isMPQ = false)
 			return;
 			
 		const { fileName, fileDataID } = getFileInfoPair(fileEntry);
+		const markFileName = get_export_name(fileName, fileDataID, format, isLocal);
 		
 		try {
-			let exportFileName = fileName;
-			
-			// Use fileDataID as filename if exportNamedFiles is disabled
-			if (!isLocal && !core.view.config.exportNamedFiles) {
-				const ext = fileName.toLowerCase().endsWith('.blp') ? '.blp' : '.png';
-				const dir = require('path').dirname(fileName);
-				const fileDataIDName = fileDataID + ext;
-				exportFileName = dir === '.' ? fileDataIDName : require('path').join(dir, fileDataIDName);
-			}
-			
-			let exportPath = isLocal ? fileName : ExportHelper.getExportPath(exportFileName);
-			let markFileName = exportFileName;
-			if (format === 'WEBP') {
-				exportPath = ExportHelper.replaceExtension(exportPath, '.webp');
-				markFileName = ExportHelper.replaceExtension(exportFileName, '.webp');
-			} else if (format !== 'BLP') {
-				exportPath = ExportHelper.replaceExtension(exportPath, '.png');
-				markFileName = ExportHelper.replaceExtension(exportFileName, '.png');
-			}
+			const exportPath = isLocal ? markFileName : ExportHelper.getExportPath(markFileName);
 
 			if (overwriteFiles || !await generics.fileExists(exportPath)) {
 				let data;
@@ -146,26 +183,10 @@ const exportFiles = async (files, isLocal = false, exportID = -1, isMPQ = false)
 					// raw export for png/jpg (no blp conversion)
 					await data.writeToFile(exportPath);
 					await exportPaths?.writeLine(file_ext.slice(1).toUpperCase() + ':' + exportPath);
-				} else if (format === 'BLP') {
-					// export as raw file with no conversion
-					await data.writeToFile(exportPath);
-					await exportPaths?.writeLine('BLP:' + exportPath);
-				} else if (format === 'WEBP') {
-					// export as webp
-					const blp = new BLPFile(data);
-					await blp.saveToWebP(exportPath, core.view.config.exportChannelMask, 0, core.view.config.exportWebPQuality);
-					await exportPaths?.writeLine('WEBP:' + exportPath);
-
-					if (exportMeta)
-						await exportBLPMetadata(blp, exportPath, overwriteFiles, manifest, fileDataID);
 				} else {
-					// export as png
-					const blp = new BLPFile(data);
-					await blp.saveToPNG(exportPath, core.view.config.exportChannelMask);
-					await exportPaths?.writeLine('PNG:' + exportPath);
-
-					if (exportMeta)
-						await exportBLPMetadata(blp, exportPath, overwriteFiles, manifest, fileDataID);
+					const metaPath = await write_texture(data, exportPath, format, exportPaths, overwriteFiles);
+					if (metaPath !== undefined)
+						manifest.succeeded.push({ type: 'META', fileDataID, file: metaPath });
 				}
 			} else {
 				log.write('Skipping export of %s (file exists, overwrite disabled)', exportPath);
@@ -192,4 +213,4 @@ const exportSingleTexture = async (fileDataID) => {
 	await exportFiles([fileDataID], false);
 };
 
-module.exports = { exportFiles, exportSingleTexture, getFileInfoPair };
+module.exports = { exportFiles, exportSingleTexture, getFileInfoPair, get_export_name, write_texture };

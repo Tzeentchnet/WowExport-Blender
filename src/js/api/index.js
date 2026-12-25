@@ -26,8 +26,10 @@ const operations = {
 	...require('./game').operations,
 	...require('./models').operations,
 	...require('./creatures').operations,
+	...require('./textures').operations,
 	...require('./maps').operations,
-	...require('./tables').operations
+	...require('./tables').operations,
+	...require('./files').operations
 };
 
 let queue = Promise.resolve();

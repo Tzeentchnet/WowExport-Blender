@@ -6,9 +6,10 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Find the model of the human farm, and export it as GLB without the furniture."
 - "Export Archmage Arugal and Fenrus with their animations."
 - "Export Goldshire as a .blend file, with the best looking terrain."
+- "Export the icons of all swords as PNG files."
 - "Export the names of all maps to a CSV file."
 
-They can search and export models, creatures, NPCs, maps and data tables. Characters, items and textures are not available to them yet.
+They can search and export models, creatures, NPCs, textures, maps and data tables. Characters and items are not available to them yet.
 
 ## Setting It Up
 Your assistant needs to support MCP servers on your own computer, which most of them do. Each assistant has to be set up once.

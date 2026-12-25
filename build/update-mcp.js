@@ -15,7 +15,7 @@ const FILE = path.join(__dirname, '..', 'mcp', 'server.json');
 
 // assistants are given this along with the tools, so it is only for what concerns several of them.
 const INSTRUCTIONS = [
-	'Finds and exports 3D models, creatures, NPCs, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.',
+	'Finds and exports 3D models, creatures, NPCs, textures, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.',
 	'Call open_game first, which without parameters opens the version that was used last.',
 	'Look things up with the search and describe tools before exporting them, as names have to be exact. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.',
 	'If a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.'

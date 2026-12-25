@@ -1,5 +1,10 @@
 ## Unreleased
 - Added maps to what AI assistants can export. They find zones, towns and dungeons by name, and export their tiles as .blend, OBJ or raw files.
+- Added textures to what AI assistants can export, such as icons, as PNG, WebP or BLP files. They can also look up which file belongs to an ID, and the other way around.
+- Fixed AI assistants being told that options were used which make no difference for the chosen format, such as metadata for GLB files.
+- Fixed AI assistants being able to choose the size of a creature when exporting its model, which did nothing. This is only possible when exporting the creature itself.
+- Fixed AI assistants being referred to data tables which do not exist.
+- Fixed exports of several textures stopping if one of them fails.
 - Fixed wrong terrain textures when exporting several maps after each other, if some of them are older than others.
 - Fixed terrain textures and metadata of map tiles being replaced even if "Always Overwrite Existing Files" is disabled.
 - Improved speed of exporting buildings and map tiles to .blend files.

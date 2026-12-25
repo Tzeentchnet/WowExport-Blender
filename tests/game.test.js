@@ -16,6 +16,7 @@ const { require_source, start, preload } = require('./headless');
 const GAME_PATH = process.env.TEST_GAME_PATH;
 const MURLOC = 'creature/murloc2/murloc2.m2';
 const FARM = 'world/wmo/azeroth/buildings/human_farm/farm.wmo';
+const ICON = 'interface/icons/inv_sword_39.blp';
 
 // Goldshire
 const TILE = '31_49';
@@ -223,6 +224,73 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.deepEqual(staged.materials, complete.materials);
 	});
 
+	test('textures can be found and described', async () => {
+		const { total, textures } = await call('search_textures', { query: 'inv_sword_39' });
+		assert.ok(total >= 1);
+		assert.equal(textures[0].file, ICON);
+
+		const icon = await call('describe_texture', { texture: textures[0].file_data_id });
+		assert.deepEqual([icon.file, icon.width, icon.height], [ICON, 64, 64]);
+		assert.match(icon.compression, /^DXT/);
+		assert.deepEqual(await call('describe_texture', { texture: ICON }), icon);
+
+		await assert.rejects(call('describe_texture', { texture: 'interface/icons/inv_swrd_39.blp' }), error => error.code === 'NOT_FOUND' && error.details.suggestions.includes(ICON));
+		await assert.rejects(call('describe_texture', { texture: MURLOC }), { code: 'INVALID' });
+		await assert.rejects(call('describe_model', { model: ICON }), /export_textures/);
+	});
+
+	test('textures are exported in all formats', async () => {
+		const BLPFile = require_source('casc/blp');
+		const { file_data_id } = await call('describe_texture', { texture: ICON });
+		const file = await core.view.casc.getFile(file_data_id);
+		const data = file.readBuffer(file.byteLength, false);
+		const get_png = mask => new BLPFile(new (require_source('buffer'))(data)).toPNG(mask).raw;
+		const export_icon = async params => {
+			const report = await call('export_textures', { textures: [ICON], ...params });
+			assert.deepEqual(get_missing_files(report), []);
+			return { report, contents: fs.readFileSync(report.results[0].output) };
+		};
+
+		const png = await export_icon({ format: 'PNG', folder: 'icons' });
+		assert.deepEqual(png.contents, get_png(0b1111));
+		assert.deepEqual(png.report.channels, ['R', 'G', 'B', 'A']);
+		assert.deepEqual(png.report.results[0].files.items, [ICON.replace('.blp', '.png')]);
+
+		const opaque = await export_icon({ format: 'PNG', folder: 'icons', channels: ['b', 'G', 'R'] });
+		assert.deepEqual(opaque.contents, get_png(0b0111));
+		assert.deepEqual(opaque.report.channels, ['R', 'G', 'B']);
+
+		const webp = await export_icon({ format: 'WEBP', folder: 'icons', quality: 100 });
+		assert.equal(webp.contents.toString('latin1', 8, 12), 'WEBP');
+		assert.equal(webp.report.quality, 100);
+		assert.ok(webp.contents.length > (await export_icon({ format: 'WEBP', folder: 'icons', quality: 10 })).contents.length);
+
+		assert.deepEqual((await export_icon({ format: 'BLP', folder: 'icons' })).contents, data);
+		assert.equal(core.view.config.exportChannelMask, 0b1111);
+
+		await assert.rejects(export_icon({ format: 'BLP', channels: ['R'] }), { code: 'INVALID' });
+		await assert.rejects(export_icon({ format: 'PNG', quality: 50 }), { code: 'INVALID' });
+	});
+
+	test('textures which fail do not stop the others', async () => {
+		const params = { textures: ['nothing.blp', MURLOC, ICON, ICON], format: 'PNG', folder: 'texture_failures' };
+		const report = await call('export_textures', params);
+		assert.deepEqual(report.results.map(result => result.error?.code), ['NOT_FOUND', 'INVALID', undefined]);
+
+		fs.writeFileSync(report.results[2].output, 'kept');
+		const existing = await call('export_textures', { ...params, textures: [ICON], overwrite: false });
+		assert.equal(existing.results[0].already_existed, true);
+		assert.equal(fs.readFileSync(existing.results[0].output, 'utf8'), 'kept');
+	});
+
+	test('files are identified by their ID or name', async () => {
+		const { file_data_id } = await call('describe_texture', { texture: ICON });
+		const { files } = await call('identify_files', { files: [file_data_id, ICON, 'unknown/' + file_data_id + '.blp', 'nothing.blp', 999999999] });
+
+		const icon = { file: ICON, file_data_id, exists: true };
+		assert.deepEqual(files, [icon, icon, icon, { file: 'nothing.blp', file_data_id: undefined, exists: false }, { file: undefined, file_data_id: 999999999, exists: false }]);
+	});
+
 	test('maps, zones and places can be found', async () => {
 		const search = async (query, type) => (await call('search_maps', { query, type })).results;
 
@@ -312,6 +380,25 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.ok(report.results[0].output.includes(first.name.replaceAll(' ', '')));
 	});
 
+	test('only creatures have a size in the game', async () => {
+		const DBCreatures = require_source('db/caches/DBCreatures');
+		const DBCreatureList = require_source('db/caches/DBCreatureList');
+		await call('search_creatures', { query: 'murloc' });
+
+		const { id } = [...DBCreatureList.get_all_creatures().values()].find(({ displayID }) => {
+			const info = DBCreatures.getDisplayInfo(displayID);
+			return info?.scale >= 1.5 && !(info.extendedDisplayInfoID > 0) && DBCreatures.getCreatureDisplaysByFileDataID(DBCreatures.getFileDataIDByDisplayID(displayID));
+		});
+
+		const [scaled, plain] = [true, false].map(creature_scale => ({ creatures: [{ creature: id }], format: 'GLB', folder: 'scale_' + creature_scale, options: { creature_scale } }));
+		const [a, b] = [await call('export_creatures', scaled), await call('export_creatures', plain)];
+		assert.deepEqual([a.options.creature_scale, b.options.creature_scale], [true, false]);
+		assert.notDeepEqual(fs.readFileSync(a.results[0].output), fs.readFileSync(b.results[0].output));
+
+		// it depends on the creature, so there is none for models.
+		await assert.rejects(call('export_models', { models: [{ model: MURLOC }], format: 'GLB', options: { creature_scale: true } }), { code: 'INVALID' });
+	});
+
 	test('creatures with the same name do not replace each other', async () => {
 		const { creatures } = await call('search_creatures', { query: 'jaina proudmoore', limit: 500 });
 		const [first] = creatures;
@@ -353,7 +440,13 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		const { columns } = await call('describe_table', { table: 'creaturedisplayinfo' });
 		assert.equal(columns[0].name, 'ID');
 		assert.equal(columns.find(column => column.name === 'ModelID').refers_to, 'CreatureModelData.ID');
-		assert.equal(columns.find(column => column.name === 'TextureVariationFileDataID').length > 1, true);
+		const textures = columns.find(column => column.name === 'TextureVariationFileDataID');
+		assert.ok(textures.length > 1);
+		assert.equal(textures.refers_to, 'file');
+
+		// only to tables which exist.
+		const { tables } = await call('list_tables', { limit: 2000 });
+		assert.ok(columns.every(({ refers_to }) => refers_to === undefined || refers_to === 'file' || tables.includes(refers_to.split('.')[0])));
 
 		const query = async params => (await call('query_table', { table: 'Map', columns: ['ID', 'Directory'], ...params }));
 		assert.deepEqual((await query({ where: [{ column: 'directory', value: 'KALIMDOR' }] })).rows, [{ ID: 1, Directory: 'Kalimdor' }]);

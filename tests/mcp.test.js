@@ -84,7 +84,7 @@ test('the MCP server has the current tools', () => {
 
 	const { tools } = JSON.parse(file);
 	assert.ok(tools.every(tool => tool.title && tool.description && tool.inputSchema.additionalProperties === false));
-	assert.deepEqual(tools.filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name), ['open_game', 'export_models', 'export_creatures', 'export_map_tiles', 'export_table']);
+	assert.deepEqual(tools.filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name), ['open_game', 'export_models', 'export_creatures', 'export_textures', 'export_map_tiles', 'export_table']);
 });
 
 test('requests are answered', async () => {

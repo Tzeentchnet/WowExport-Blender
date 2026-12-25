@@ -20,20 +20,22 @@ const MAX_LISTED_FILES = 100;
 const FOLDER_PARAM = { type: 'string', minLength: 1, description: 'Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out.' };
 const OVERWRITE_PARAM = { type: 'boolean', description: 'Whether to replace files which already exist. The setting of the user if left out.' };
 
-// options for models, with the settings that they are used in place of.
+const RIGGED_FORMATS = ['BLEND', 'GLB', 'GLTF'];
+
+// options for models, with the settings that they are used in place of and the formats which they are for.
 const MODEL_OPTIONS = {
-	textures: { settings: ['modelsExportTextures'], description: 'Include textures.' },
-	alpha: { settings: ['modelsExportAlpha'], description: 'Include the alpha channel of textures.' },
-	animations: { settings: ['modelsExportAnimations'], description: 'Include animations, in GLTF, GLB and BLEND files.' },
-	attachments: { settings: ['modelsExportAttachments'], description: 'Include points where weapons, armor and effects are attached, in GLTF, GLB and BLEND files.' },
-	cameras: { settings: ['modelsExportCameras'], description: 'Include the cameras which the game uses for portraits, in GLTF, GLB and BLEND files.' },
-	particles: { settings: ['modelsExportParticles'], description: 'Include points with the settings of particle effects, in GLTF, GLB and BLEND files.' },
-	collision: { settings: ['modelsExportCollision'], description: 'Include collision, as separate .phys files for OBJ and STL.' },
-	uv_layers: { settings: ['modelsExportUV2'], description: 'Include additional UV layers.' },
-	creature_scale: { settings: ['modelsExportCreatureScale'], description: 'Give creatures the size that they have in the game, in GLTF, GLB and BLEND files.' },
-	metadata: { settings: ['exportM2Meta', 'exportWMOMeta'], description: 'Write what is known about the model to .json files.' },
+	textures: { settings: ['modelsExportTextures'], formats: [...RIGGED_FORMATS, 'OBJ', 'RAW'], description: 'Include textures.' },
+	alpha: { settings: ['modelsExportAlpha'], formats: [...RIGGED_FORMATS, 'OBJ'], description: 'Include the alpha channel of textures.' },
+	animations: { settings: ['modelsExportAnimations'], formats: RIGGED_FORMATS, description: 'Include animations, in GLTF, GLB and BLEND files.' },
+	attachments: { settings: ['modelsExportAttachments'], formats: RIGGED_FORMATS, description: 'Include points where weapons, armor and effects are attached, in GLTF, GLB and BLEND files.' },
+	cameras: { settings: ['modelsExportCameras'], formats: RIGGED_FORMATS, description: 'Include the cameras which the game uses for portraits, in GLTF, GLB and BLEND files.' },
+	particles: { settings: ['modelsExportParticles'], formats: RIGGED_FORMATS, description: 'Include points with the settings of particle effects, in GLTF, GLB and BLEND files.' },
+	collision: { settings: ['modelsExportCollision'], formats: [...RIGGED_FORMATS, 'OBJ', 'STL'], description: 'Include collision, as separate .phys files for OBJ and STL. Buildings can also have it with GLTF, GLB and BLEND.' },
+	uv_layers: { settings: ['modelsExportUV2'], formats: ['OBJ'], description: 'Include additional UV layers in OBJ files. GLTF, GLB and BLEND files usually have them anyway.' },
+	metadata: { settings: ['exportM2Meta', 'exportWMOMeta'], formats: ['OBJ'], description: 'Write what is known about the model to a .json file, if the format is OBJ.' },
 	related_files: {
 		settings: ['modelsExportSkin', 'modelsExportSkel', 'modelsExportBone', 'modelsExportAnim', 'modelsExportWMOGroups'],
+		formats: ['RAW'],
 		description: 'Include the files which a model consists of, such as its textures, skeleton and animations, if the format is RAW.'
 	}
 };
@@ -303,13 +305,24 @@ const export_items = async (params, items, get_reference, context, export_item, 
 };
 
 /**
- * Get the options that something is exported with.
- * @param {object} [options]
- * @param {Object<string, { settings: string[] }>} [available_options]
- * @returns {object}
+ * Get the options that something is exported with, which only includes those that make a
+ * difference for its format. If others were asked for, the caller has to know that they did not.
+ * @param {{ format: string, options?: object }} params
+ * @param {Object<string, { settings: string[], formats: string[] }>} [available_options]
+ * @returns {{ options: object, ignored_options?: string[] }}
  */
-const get_export_options = (options = {}, available_options = MODEL_OPTIONS) => {
-	return Object.fromEntries(Object.entries(available_options).map(([key, { settings }]) => [key, options[key] ?? settings.every(setting => core.view.config[setting])]));
+const get_export_options = ({ format, options = {} }, available_options = MODEL_OPTIONS) => {
+	const used = {};
+	const ignored = [];
+
+	for (const [key, { settings, formats }] of Object.entries(available_options)) {
+		if (formats.includes(format))
+			used[key] = options[key] ?? settings.every(setting => core.view.config[setting]);
+		else if (options[key])
+			ignored.push(key);
+	}
+
+	return { options: used, ...(ignored.length > 0 && { ignored_options: ignored }) };
 };
 
-module.exports = { FOLDER_PARAM, OVERWRITE_PARAM, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, get_options_param, export_items, get_export_options, get_directory };
+module.exports = { FOLDER_PARAM, OVERWRITE_PARAM, RIGGED_FORMATS, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, get_options_param, export_items, get_export_options, get_directory };

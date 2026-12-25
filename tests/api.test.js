@@ -173,6 +173,46 @@ test('calls wait for each other, but not for the user', async () => {
 	}
 });
 
+test('only options which make a difference for a format are reported', () => {
+	const { get_export_options } = require_source('api/export-session');
+
+	const glb = get_export_options({ format: 'GLB', options: { animations: true, metadata: true, related_files: false } });
+	assert.equal(glb.options.animations, true);
+	assert.equal(glb.options.textures, core.view.config.modelsExportTextures);
+	assert.ok(!('metadata' in glb.options) && !('related_files' in glb.options));
+	assert.deepEqual(glb.ignored_options, ['metadata']);
+
+	const obj = get_export_options({ format: 'OBJ', options: { metadata: true } });
+	assert.equal(obj.options.metadata, true);
+	assert.equal(obj.ignored_options, undefined);
+});
+
+test('textures which fail do not stop the others', async () => {
+	const { exportFiles } = require_source('ui/texture-exporter');
+	const BLPFile = require_source('casc/blp');
+	const BufferWrapper = require_source('buffer');
+
+	// 2 x 2 pixels without compression, after a header of 148 bytes.
+	const data = Buffer.alloc(148 + 16, 0x80);
+	data.fill(0, 0, 148);
+	data.write('BLP2', 0, 'latin1');
+	data.writeUInt32LE(1, 4);
+	data.set([3, 8, 8, 0], 8);
+	data.writeUInt32LE(2, 12);
+	data.writeUInt32LE(2, 16);
+	data.writeUInt32LE(148, 20);
+	data.writeUInt32LE(16, 84);
+
+	const [broken, valid] = ['broken', 'valid'].map(name => path.join(directory, name + '.blp'));
+	fs.writeFileSync(broken, 'nothing');
+	fs.writeFileSync(valid, data);
+
+	await exportFiles([broken, valid], true);
+	assert.equal(core.view.isBusy, 0);
+	assert.ok(!fs.existsSync(broken.replace('.blp', '.png')));
+	assert.deepEqual(fs.readFileSync(valid.replace('.blp', '.png')), new BLPFile(new BufferWrapper(data)).toPNG(core.view.config.exportChannelMask).raw);
+});
+
 test('nothing is exported outside of the export directory', () => {
 	const { get_directory } = require_source('api/export-session');
 

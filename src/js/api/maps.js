@@ -46,17 +46,20 @@ const TERRAIN_TEXTURES = new Map([
 	['BAKED_16K', 16384]
 ]);
 
+const MAP_FORMATS = ['BLEND', 'OBJ', 'RAW'];
+const CONVERTED_FORMATS = ['BLEND', 'OBJ'];
+
 const MAP_OPTIONS = {
-	buildings: { settings: ['mapsIncludeWMO'], description: 'Include buildings, caves and other large structures.' },
-	building_doodads: { settings: ['mapsIncludeWMOSets'], description: 'Include the furniture and decoration of buildings.' },
-	doodads: { settings: ['mapsIncludeM2'], description: 'Include trees, rocks, fences and other objects.' },
-	game_objects: { settings: ['mapsIncludeGameObjects'], description: 'Include signposts and other objects which players can interact with. Not for RAW.' },
-	foliage: { settings: ['mapsIncludeFoliage'], description: 'Include grass and other small plants.' },
-	liquids: { settings: ['mapsIncludeLiquid'], description: 'Include water and lava. For OBJ, these are described in a .json file.' },
-	holes: { settings: ['mapsIncludeHoles'], description: 'Leave out terrain where caves and cellars have their entrance.' },
-	textures: { ...MODEL_OPTIONS.textures, description: 'Include textures of buildings and objects.' },
+	buildings: { settings: ['mapsIncludeWMO'], formats: MAP_FORMATS, description: 'Include buildings, caves and other large structures.' },
+	building_doodads: { settings: ['mapsIncludeWMOSets'], formats: MAP_FORMATS, description: 'Include the furniture and decoration of buildings.' },
+	doodads: { settings: ['mapsIncludeM2'], formats: MAP_FORMATS, description: 'Include trees, rocks, fences and other objects.' },
+	game_objects: { settings: ['mapsIncludeGameObjects'], formats: CONVERTED_FORMATS, description: 'Include signposts and other objects which players can interact with. Not for RAW.' },
+	foliage: { settings: ['mapsIncludeFoliage'], formats: MAP_FORMATS, description: 'Include grass and other small plants.' },
+	liquids: { settings: ['mapsIncludeLiquid'], formats: MAP_FORMATS, description: 'Include water and lava. For OBJ and RAW, these are described in a .json file.' },
+	holes: { settings: ['mapsIncludeHoles'], formats: CONVERTED_FORMATS, description: 'Leave out terrain where caves and cellars have their entrance. Not for RAW.' },
+	textures: { ...MODEL_OPTIONS.textures, formats: MAP_FORMATS, description: 'Include textures of buildings and objects.' },
 	alpha: MODEL_OPTIONS.alpha,
-	collision: { ...MODEL_OPTIONS.collision, description: 'Include collision of buildings and objects.' },
+	collision: { ...MODEL_OPTIONS.collision, formats: CONVERTED_FORMATS, description: 'Include collision of buildings and objects.' },
 	related_files: { ...MODEL_OPTIONS.related_files, description: 'Include the files which buildings and objects consist of, such as their textures and skeletons, if the format is RAW.' }
 };
 
@@ -338,7 +341,7 @@ const export_map_tiles = {
 			},
 			format: {
 				type: 'string',
-				enum: ['BLEND', 'OBJ', 'RAW'],
+				enum: MAP_FORMATS,
 				description: 'BLEND has everything in one file for each tile, and requires Blender 5.0 or newer. OBJ has the terrain, with a .csv file for where to place the other models. RAW are the files of the game.'
 			},
 			terrain_textures: {
@@ -405,7 +408,7 @@ const export_map_tiles = {
 			});
 
 			const terrain_textures = [...TERRAIN_TEXTURES].find(([, value]) => value === quality)?.[0];
-			return { map: map.directory, ...report, terrain_textures: format === 'RAW' ? undefined : terrain_textures, options: get_export_options(params.options, MAP_OPTIONS) };
+			return { map: map.directory, ...report, terrain_textures: format === 'RAW' ? undefined : terrain_textures, ...get_export_options(params, MAP_OPTIONS) };
 		} finally {
 			ADTExporter.clearCache();
 		}

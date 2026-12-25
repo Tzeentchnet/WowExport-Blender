@@ -18,8 +18,14 @@ const ApiError = require('./api-error');
 const { get_page_params } = require('./params');
 const { search, suggest, get_page, format_float } = require('./search');
 const { get_game } = require('./game');
-const { MODEL_EXPORT_PARAMS, export_items, get_export_options } = require('./export-session');
+const { RIGGED_FORMATS, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, get_options_param, export_items, get_export_options } = require('./export-session');
 const { MODEL_TYPE_M2, TYPE_NAMES, read_model, describe_skin, export_model } = require('./models');
+
+// models do not have a size of their own, as it can be different for each creature that uses them.
+const CREATURE_OPTIONS = {
+	...MODEL_OPTIONS,
+	creature_scale: { settings: ['modelsExportCreatureScale'], formats: RIGGED_FORMATS, description: 'Give creatures the size that they have in the game, in GLTF, GLB and BLEND files.' }
+};
 
 const CREATURE_PARAM = { type: ['string', 'integer'], description: 'ID of a creature, or its full name if there is only one with this name. See search_creatures.' };
 
@@ -249,7 +255,8 @@ const export_creatures = {
 					required: ['creature']
 				}
 			},
-			...MODEL_EXPORT_PARAMS
+			...MODEL_EXPORT_PARAMS,
+			options: get_options_param(CREATURE_OPTIONS)
 		},
 		required: ['creatures', 'format']
 	},
@@ -290,9 +297,9 @@ const export_creatures = {
 				details.skins = skins.length;
 
 			return details;
-		});
+		}, { available_options: CREATURE_OPTIONS });
 
-		return { ...report, options: get_export_options(params.options) };
+		return { ...report, ...get_export_options(params, CREATURE_OPTIONS) };
 	}
 };
 

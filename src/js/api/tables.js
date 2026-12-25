@@ -125,6 +125,21 @@ const find_column = (table, name) => {
 };
 
 /**
+ * Get what a column refers to. Definitions are shared by all versions of the game, so some
+ * refer to tables which this one does not have.
+ * @param {string|undefined} reference - Such as Map::ID
+ * @param {string[]} names - Tables of this version of the game
+ * @returns {string|undefined}
+ */
+const get_reference = (reference, names) => {
+	const [name, column] = reference?.split('::') ?? [];
+	if (name === 'FileData')
+		return 'file';
+
+	return names.includes(name) ? name + '.' + column : undefined;
+};
+
+/**
  * Get a value from a query as it would be in a column.
  * @param {Table} table
  * @param {string} column
@@ -230,11 +245,12 @@ const list_tables = {
 
 const describe_table = {
 	title: 'Describe a data table',
-	description: 'Get the columns of a data table, and which other tables they refer to.',
+	description: 'Get the columns of a data table, and which other tables they refer to. Those which refer to a file have its file data ID, see identify_files.',
 	params: { type: 'object', properties: { table: TABLE_PARAM }, required: ['table'] },
 
 	run: async (params) => {
 		const table = await open_table(params.table);
+		const names = get_table_names();
 
 		return {
 			table: table.name,
@@ -242,7 +258,7 @@ const describe_table = {
 			rows: table.reader.size,
 			columns: table.columns.map(name => {
 				const [type, length] = [table.reader.schema.get(name)].flat();
-				return { name, type: TYPE_NAMES.get(type), length, refers_to: table.reader.references.get(name)?.replace('::', '.') };
+				return { name, type: TYPE_NAMES.get(type), length, refers_to: get_reference(table.reader.references.get(name), names) };
 			}),
 			...get_encryption_note(table)
 		};

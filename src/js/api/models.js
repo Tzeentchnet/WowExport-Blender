@@ -4,7 +4,6 @@
 	Copyright (c) 2026 Tzeentchnet
 	License: MIT
  */
-const path = require('path');
 const core = require('../core');
 const constants = require('../constants');
 const recorder = require('../export-recorder');
@@ -24,8 +23,9 @@ const DBCreatures = require('../db/caches/DBCreatures');
 const DBItemDisplays = require('../db/caches/DBItemDisplays');
 const ApiError = require('./api-error');
 const { get_page_params } = require('./params');
-const { search, suggest, get_page, format_float } = require('./search');
+const { get_page, format_float } = require('./search');
 const { get_game } = require('./game');
+const { find_file, search_files } = require('./files');
 const { MODEL_EXPORT_PARAMS, export_items, get_export_options } = require('./export-session');
 
 const { MODEL_TYPE_M2, MODEL_TYPE_M3, MODEL_TYPE_WMO, EXPORT_EXTENSIONS } = model_utils;
@@ -36,8 +36,6 @@ const CHUNK_MVER = 0x4D564552;
 const CHUNK_MOHD = 0x4D4F4844;
 
 const MODEL_PARAM = { type: ['string', 'integer'], description: 'File name of a model in the game, such as creature/murloc/murloc.m2, or its file data ID. See search_models.' };
-
-const get_base_name = file => path.basename(file, path.extname(file));
 
 let loaded_game = null;
 
@@ -89,7 +87,7 @@ const get_model_type = (data, name) => {
 	data.seek(0);
 
 	if (magic !== CHUNK_MVER)
-		throw new ApiError('INVALID', name + ' is not a model.');
+		throw new ApiError('INVALID', name + ' is not a model.' + (name.endsWith('.blp') ? ' Textures can be exported with export_textures.' : ''));
 
 	if (header !== CHUNK_MOHD)
 		throw new ApiError('INVALID', name + ' is only a part of a building. Use the model without a number at the end of its name.');
@@ -111,26 +109,15 @@ const get_model_type = (data, name) => {
  * @returns {Promise<Model>}
  */
 const read_model = async (reference) => {
-	const casc = get_game();
-
-	const is_id = typeof reference === 'number' || /^\s*\d+\s*$/.test(reference);
-	const { file_path, file_data_id } = is_id ? { file_data_id: Number(reference) } : listfile.parseFileEntry(reference.trim());
-	const id = file_data_id ?? listfile.getByFilename(file_path);
-
-	if (id === undefined || !casc.fileExists(id)) {
-		const suggestions = is_id ? [] : suggest(core.view.listfileModels.map(listfile.stripFileEntry), get_base_name(file_path), get_base_name);
-		throw new ApiError('NOT_FOUND', 'There is no file ' + reference + ' in this version of the game.', suggestions.length > 0 ? { suggestions } : {});
-	}
-
-	const data = await casc.getFile(id);
-	const name = listfile.getByID(id);
-	const type = get_model_type(data, name ?? 'File ' + id);
+	const { file_data_id, name } = find_file(reference, core.view.listfileModels);
+	const data = await get_game().getFile(file_data_id);
+	const type = get_model_type(data, name ?? 'File ' + file_data_id);
 
 	// exporters go by the extension, which can be wrong for files with an unknown name.
 	const extension = model_utils.get_model_extension(type);
-	const file = name === undefined ? listfile.formatUnknownFile(id, extension) : ExportHelper.replaceExtension(name, extension);
+	const file = name === undefined ? listfile.formatUnknownFile(file_data_id, extension) : ExportHelper.replaceExtension(name, extension);
 
-	return { file_data_id: id, file: ExportHelper.win32ToPosix(file), type, data };
+	return { file_data_id, file: ExportHelper.win32ToPosix(file), type, data };
 };
 
 const get_file_name = (file_data_id) => listfile.getByID(file_data_id) ?? listfile.formatUnknownFile(file_data_id);
@@ -414,14 +401,7 @@ const search_models = {
 		const models = core.view.listfileModels.map(listfile.parseFileEntry);
 		const extension = params.type === undefined ? '' : '.' + params.type.toLowerCase();
 
-		const matches = search(
-			models.filter(({ file_path }) => file_path.endsWith(extension) && !constants.LISTFILE_MODEL_FILTER.test(file_path)),
-			params.query,
-			entry => entry.file_path,
-			entry => get_base_name(entry.file_path)
-		);
-
-		const { total, items } = get_page(matches, params, ({ file_path, file_data_id }) => ({ file: file_path, file_data_id }));
+		const { total, items } = search_files(models.filter(({ file_path }) => file_path.endsWith(extension) && !constants.LISTFILE_MODEL_FILTER.test(file_path)), params);
 		return { total, models: items };
 	}
 };
@@ -524,7 +504,7 @@ const export_models = {
 			return details;
 		});
 
-		return { ...report, options: get_export_options(params.options) };
+		return { ...report, ...get_export_options(params) };
 	}
 };
 
