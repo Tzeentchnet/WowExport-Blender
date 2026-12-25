@@ -16,6 +16,7 @@ const EXECUTABLES = { win32: 'blender.exe', darwin: 'Contents/MacOS/Blender' };
 
 let core;
 let blender;
+let staging;
 let directory;
 let version;
 let probed;
@@ -44,6 +45,7 @@ before(() => {
 	};
 
 	blender = require_source('blender');
+	staging = require_source('staging');
 });
 
 beforeEach(() => {
@@ -137,4 +139,28 @@ test('exports use another Blender if the one from before no longer starts', asyn
 	broken = null;
 	t.mock.method(BlendExporter.prototype, '_start', async () => { throw new Error('missing files'); });
 	await assert.rejects(BlendExporter.start(), /missing files/);
+});
+
+test('metadata is only indented when it is written to disk', async () => {
+	const JSONWriter = require_source('3D/writers/JSONWriter');
+	const area = path.join(directory, 'staging');
+	const data = { groups: [{ id: 1, name: 'exterior' }], missing: undefined };
+	const received = new Map();
+
+	const write = async (file) => {
+		const json = new JSONWriter(file);
+		json.data = data;
+		await json.write();
+	};
+
+	staging.set_area({ directory: area, files: new Set(), receive: async (file, content) => received.set(file, content.toString()) });
+	try {
+		await write(path.join(area, 'staged.json'));
+		await write(path.join(directory, 'disk.json'));
+	} finally {
+		staging.set_area(null);
+	}
+
+	assert.deepEqual([...received], [[path.join(area, 'staged.json'), JSON.stringify(data) + '\n']]);
+	assert.equal(fs.readFileSync(path.join(directory, 'disk.json'), 'utf8'), JSON.stringify(data, null, '\t') + '\n');
 });

@@ -9,6 +9,7 @@
 const generics = require('../../generics');
 const path = require('path');
 const FileWriter = require('../../file-writer');
+const staging = require('../../staging');
 
 class JSONWriter {
 	/**
@@ -43,7 +44,7 @@ class JSONWriter {
 		await writer.writeLine(JSON.stringify(this.data, (key, value) => {
 			// Handle serialization of BigInt, as JS will not handle it as per spec (TC39)
 			return typeof value === 'bigint' ? value.toString() : value
-		}, '\t'));
+		}, staging.contains(this.out) ? undefined : '\t'));
 		await writer.close();
 	}
 }

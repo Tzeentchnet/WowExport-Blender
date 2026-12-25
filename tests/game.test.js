@@ -188,6 +188,38 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.deepEqual(get_missing_files(report), []);
 	});
 
+	test('buildings are sent to Blender without metadata which it does not use', async t => {
+		const installs = await require_source('blender').find_supported_installations();
+		if (installs.length === 0)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		const BlendExporter = require_source('3D/exporters/BlendExporter');
+		const { _send } = BlendExporter.prototype;
+		const sent = new Map();
+		t.mock.method(BlendExporter.prototype, '_send', function (message, data) {
+			if (data)
+				sent.set(path.basename(message.file), data);
+
+			return _send.call(this, message, data);
+		});
+
+		const blend = await call('export_models', { models: [{ model: FARM }], format: 'BLEND', folder: 'metadata' });
+		assert.deepEqual(get_missing_files(blend), []);
+		assert.equal(blend.results[0].warnings, undefined);
+
+		const obj = await call('export_models', { models: [{ model: FARM }], format: 'OBJ', folder: 'metadata', options: { metadata: true } });
+		const staged = JSON.parse(sent.get('farm.json'));
+		const complete = JSON.parse(fs.readFileSync(obj.results[0].output.replace('.obj', '.json')));
+
+		assert.ok(complete.doodads.length > 0 && complete.groups.every(group => group.materialInfo.length > 0 && group.vertexColours.length > 0));
+
+		// everything else is still there.
+		assert.deepEqual(Object.keys(staged), Object.keys(complete).filter(key => key !== 'doodads'));
+		const groups = complete.groups.map(({ materialInfo, vertexColours, colors2, ...group }) => group);
+		assert.deepEqual(staged.groups, groups);
+		assert.deepEqual(staged.materials, complete.materials);
+	});
+
 	test('creatures have their own skin and name', async () => {
 		const { creatures } = await call('search_creatures', { query: 'baby murloc' });
 		const [first, second] = creatures;

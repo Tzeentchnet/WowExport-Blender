@@ -12,6 +12,7 @@ const log = require('../../log');
 const listfile = require('../../casc/listfile');
 const path = require('path');
 const generics = require('../../generics');
+const staging = require('../../staging');
 
 const BLPFile = require('../../casc/blp');
 const WMOLoader = require('../loaders/WMOLoader');
@@ -892,6 +893,9 @@ class WMOExporter {
 			helper.clearCurrentTask();
 			helper.setCurrentTaskName(wmoName + ', writing meta data');
 
+			// the Blender extension has no use for some of it, which is most of the size.
+			const is_staged = staging.contains(out);
+
 			const json = new JSONWriter(ExportHelper.replaceExtension(out, '.json'));
 			json.addProperty('fileType', 'wmo');
 			json.addProperty('fileDataID', wmo.fileDataID);
@@ -936,10 +940,10 @@ class WMOExporter {
 					numBatchesC: group.numBatchesC,
 					liquidType: group.liquidType,
 					groupID: group.groupID,
-					materialInfo: group.materialInfo,
+					materialInfo: is_staged ? undefined : group.materialInfo,
 					renderBatches: group.renderBatches,
-					vertexColours: group.vertexColours,
-					colors2: group.colors2,
+					vertexColours: is_staged ? undefined : group.vertexColours,
+					colors2: is_staged ? undefined : group.colors2,
 					liquid: await get_liquid_meta(wmo, group)
 				};
 			}
@@ -988,7 +992,7 @@ class WMOExporter {
 			json.addProperty('materials', wmo.materials);
 			json.addProperty('doodadSets', wmo.doodadSets);
 			json.addProperty('fileDataIDs', wmo.fileDataIDs);
-			json.addProperty('doodads', wmo.doodads);
+			json.addProperty('doodads', is_staged ? undefined : wmo.doodads);
 			json.addProperty('groupIDs', wmo.groupIDs);
 			json.addProperty('vertexData', vertex_data);
 

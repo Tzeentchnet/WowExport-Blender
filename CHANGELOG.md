@@ -1,4 +1,5 @@
 ## Unreleased
+- Improved speed of exporting buildings and map tiles to .blend files.
 - Improved speed of exporting to .blend files again, as Blender is only searched for the first time.
 
 ## 0.3.2 (24-12-2026)
