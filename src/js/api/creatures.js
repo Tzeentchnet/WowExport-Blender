@@ -18,7 +18,7 @@ const ApiError = require('./api-error');
 const { get_page_params } = require('./params');
 const { search, suggest, get_page, format_float } = require('./search');
 const { get_game } = require('./game');
-const { MODEL_EXPORT_PARAMS, export_items, get_model_options } = require('./export-session');
+const { MODEL_EXPORT_PARAMS, export_items, get_export_options } = require('./export-session');
 const { MODEL_TYPE_M2, TYPE_NAMES, read_model, describe_skin, export_model } = require('./models');
 
 const CREATURE_PARAM = { type: ['string', 'integer'], description: 'ID of a creature, or its full name if there is only one with this name. See search_creatures.' };
@@ -292,7 +292,7 @@ const export_creatures = {
 			return details;
 		});
 
-		return { ...report, options: get_model_options(params.options) };
+		return { ...report, options: get_export_options(params.options) };
 	}
 };
 

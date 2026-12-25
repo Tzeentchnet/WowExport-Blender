@@ -1,5 +1,5 @@
 {
-	"instructions": "Finds and exports 3D models, creatures, NPCs and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
+	"instructions": "Finds and exports 3D models, creatures, NPCs, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
 	"tools": [
 		{
 			"name": "get_status",
@@ -464,6 +464,211 @@
 				},
 				"required": [
 					"creatures",
+					"format"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "search_maps",
+			"title": "Search maps",
+			"description": "Find maps, zones and places by name, along with their tiles. A map is an entire continent, dungeon or battleground. It is divided into square tiles of 533 yards, which are named like 32_48. The first number increases towards the east, the second one towards the south. Zones such as Elwynn Forest have all tiles of the area that their map in the game shows, which includes parts of zones next to it. Places are towns and other points of interest such as Goldshire, which can continue on the nearby tiles that are listed.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"query": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Words which all have to be in the name, such as \"goldshire\" or \"elwynn forest\"."
+					},
+					"type": {
+						"type": "string",
+						"enum": [
+							"map",
+							"zone",
+							"place"
+						],
+						"description": "Only find these."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 200,
+						"default": 20,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"required": [
+					"query"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "describe_map",
+			"title": "Describe a map",
+			"description": "Get details about a map: which tiles of terrain it has, for export_map_tiles. Many dungeons are a single building instead, which can be exported with export_models, using its file and doodad_set.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"map": {
+						"type": [
+							"string",
+							"integer"
+						],
+						"description": "Directory of a map, such as azeroth, its ID, or its name if there is only one with this name. See search_maps."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 4096,
+						"default": 1000,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"required": [
+					"map"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "export_map_tiles",
+			"title": "Export tiles of a map",
+			"description": "Export tiles of a map to files, with the terrain, buildings, plants and everything else on it. A tile usually takes 5 to 30 seconds, but over a minute in recent maps, and can be more than 100 MB, so only export those that are needed. Each one is reported separately, so check which of them are ok and whether there are warnings. The tiles fit together if several are imported.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"map": {
+						"type": [
+							"string",
+							"integer"
+						],
+						"description": "Directory of a map, such as azeroth, its ID, or its name if there is only one with this name. See search_maps."
+					},
+					"tiles": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 100,
+						"items": {
+							"type": "string",
+							"minLength": 1
+						},
+						"description": "Names of the tiles, such as 32_48. See search_maps and describe_map."
+					},
+					"format": {
+						"type": "string",
+						"enum": [
+							"BLEND",
+							"OBJ",
+							"RAW"
+						],
+						"description": "BLEND has everything in one file for each tile, and requires Blender 5.0 or newer. OBJ has the terrain, with a .csv file for where to place the other models. RAW are the files of the game."
+					},
+					"terrain_textures": {
+						"type": "string",
+						"enum": [
+							"NONE",
+							"ALPHA_MAPS",
+							"MINIMAP",
+							"LOD",
+							"BAKED_1K",
+							"BAKED_4K",
+							"BAKED_8K",
+							"BAKED_16K"
+						],
+						"description": "ALPHA_MAPS looks the best, and like the game, but only works in Blender. BAKED are images of the terrain in the given size, which work everywhere. MINIMAP is a small image that also shows buildings. LOD is what the game shows in the distance. The setting of the user if left out. Not for RAW, which always has the original textures."
+					},
+					"folder": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out."
+					},
+					"overwrite": {
+						"type": "boolean",
+						"description": "Whether to replace files which already exist. The setting of the user if left out."
+					},
+					"options": {
+						"type": "object",
+						"description": "What to include. The settings of the user apply to everything that is left out.",
+						"properties": {
+							"buildings": {
+								"type": "boolean",
+								"description": "Include buildings, caves and other large structures."
+							},
+							"building_doodads": {
+								"type": "boolean",
+								"description": "Include the furniture and decoration of buildings."
+							},
+							"doodads": {
+								"type": "boolean",
+								"description": "Include trees, rocks, fences and other objects."
+							},
+							"game_objects": {
+								"type": "boolean",
+								"description": "Include signposts and other objects which players can interact with. Not for RAW."
+							},
+							"foliage": {
+								"type": "boolean",
+								"description": "Include grass and other small plants."
+							},
+							"liquids": {
+								"type": "boolean",
+								"description": "Include water and lava. For OBJ, these are described in a .json file."
+							},
+							"holes": {
+								"type": "boolean",
+								"description": "Leave out terrain where caves and cellars have their entrance."
+							},
+							"textures": {
+								"type": "boolean",
+								"description": "Include textures of buildings and objects."
+							},
+							"alpha": {
+								"type": "boolean",
+								"description": "Include the alpha channel of textures."
+							},
+							"collision": {
+								"type": "boolean",
+								"description": "Include collision of buildings and objects."
+							},
+							"related_files": {
+								"type": "boolean",
+								"description": "Include the files which buildings and objects consist of, such as their textures and skeletons, if the format is RAW."
+							}
+						},
+						"additionalProperties": false
+					}
+				},
+				"required": [
+					"map",
+					"tiles",
 					"format"
 				],
 				"additionalProperties": false

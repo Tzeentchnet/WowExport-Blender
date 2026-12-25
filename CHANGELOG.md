@@ -1,4 +1,7 @@
 ## Unreleased
+- Added maps to what AI assistants can export. They find zones, towns and dungeons by name, and export their tiles as .blend, OBJ or raw files.
+- Fixed wrong terrain textures when exporting several maps after each other, if some of them are older than others.
+- Fixed terrain textures and metadata of map tiles being replaced even if "Always Overwrite Existing Files" is disabled.
 - Improved speed of exporting buildings and map tiles to .blend files.
 - Improved speed of exporting to .blend files again, as Blender is only searched for the first time.
 

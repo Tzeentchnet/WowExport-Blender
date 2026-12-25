@@ -12,7 +12,6 @@ const listfile = require('../casc/listfile');
 const constants = require('../constants');
 const InstallType = require('../install-type');
 
-const db2 = require('../casc/db2');
 const BLPFile = require('../casc/blp');
 const WDTLoader = require('../3D/loaders/WDTLoader');
 const ADTExporter = require('../3D/exporters/ADTExporter');
@@ -26,15 +25,14 @@ const PNGWriter = require('../png-writer');
 const JSONWriter = require('../3D/writers/JSONWriter');
 const wmo_minimap = require('../wmo-minimap');
 const journal_encounters = require('../journal-encounters');
+const { get_maps, get_tile_game_objects } = require('../db/caches/DBMaps');
 
 const TILE_SIZE = constants.GAME.TILE_SIZE;
-const MAP_OFFSET = constants.GAME.MAP_OFFSET;
 
 let selected_map_id = null;
 let selected_map_dir = null;
 let selected_map_name = null;
 let selected_wdt = null;
-let game_objects_db2 = null;
 let current_wmo_minimap = null;
 
 /**
@@ -106,44 +104,6 @@ const load_wmo_minimap_tile = async (x, y, size) => {
 	} catch (e) {
 		return false;
 	}
-};
-
-/**
- * Collect game objects from GameObjects.db2 for export.
- * @param {number} mapID
- * @param {function} filter
- */
-const collect_game_objects = async (mapID, filter) => {
-	if (game_objects_db2 === null) {
-		game_objects_db2 = new Map();
-		for (const row of (await db2.GameObjects.getAllRows()).values()) {
-			const fid_row = await db2.GameObjectDisplayInfo.getRow(row.DisplayID);
-			if (fid_row !== null) {
-				row.FileDataID = fid_row.FileDataID;
-
-				let map = game_objects_db2.get(row.OwnerID);
-				if (map === undefined) {
-					map = new Set();
-					map.add(row);
-					game_objects_db2.set(row.OwnerID, map);
-				} else {
-					map.add(row);
-				}
-			}
-		}
-	}
-
-	const result = new Set();
-	const map_objects = game_objects_db2.get(mapID);
-
-	if (map_objects !== undefined) {
-		for (const obj of map_objects) {
-			if (filter !== undefined && filter(obj))
-				result.add(obj);
-		}
-	}
-
-	return result;
 };
 
 /**
@@ -673,18 +633,9 @@ module.exports = {
 
 				const adt = new ADTExporter(selected_map_id, selected_map_dir, index);
 
-				let game_objects = undefined;
-				if (this.$core.view.config.mapsIncludeGameObjects === true) {
-					const start_x = MAP_OFFSET - (adt.tileX * TILE_SIZE) - TILE_SIZE;
-					const start_y = MAP_OFFSET - (adt.tileY * TILE_SIZE) - TILE_SIZE;
-					const end_x = start_x + TILE_SIZE;
-					const end_y = start_y + TILE_SIZE;
-
-					game_objects = await collect_game_objects(selected_map_id, obj => {
-						const [posX, posY] = obj.Pos;
-						return posX > start_x && posX < end_x && posY > start_y && posY < end_y;
-					});
-				}
+				const game_objects = this.$core.view.config.mapsIncludeGameObjects === true
+					? await get_tile_game_objects(selected_map_id, adt.tileX, adt.tileY)
+					: undefined;
 
 				try {
 					if (blend !== null) {
@@ -901,19 +852,7 @@ module.exports = {
 
 			await this.$core.progressLoadingScreen('Loading maps...');
 
-			const maps = [];
-			for (const [id, entry] of await db2.Map.getAllRows()) {
-				const wdt_path = `world/maps/${entry.Directory}/${entry.Directory}.wdt`;
-
-				if (entry.WdtFileDataID) {
-					if (!listfile.existsByID(entry.WdtFileDataID))
-						listfile.addEntry(entry.WdtFileDataID, wdt_path);
-
-					maps.push(util.format('%d\x19[%d]\x19%s\x19(%s)', entry.ExpansionID, id, entry.MapName_lang, entry.Directory));
-				} else if (listfile.getByFilename(wdt_path)) {
-					maps.push(util.format('%d\x19[%d]\x19%s\x19(%s)', entry.ExpansionID, id, entry.MapName_lang, entry.Directory));
-				}
-			}
+			const maps = (await get_maps()).map(map => util.format('%d\x19[%d]\x19%s\x19(%s)', map.expansion_id, map.id, map.name, map.directory));
 
 			this.$core.view.mapViewerMaps = maps;
 			this.$core.hideLoadingScreen();

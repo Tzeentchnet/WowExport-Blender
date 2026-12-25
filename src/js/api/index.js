@@ -26,6 +26,7 @@ const operations = {
 	...require('./game').operations,
 	...require('./models').operations,
 	...require('./creatures').operations,
+	...require('./maps').operations,
 	...require('./tables').operations
 };
 

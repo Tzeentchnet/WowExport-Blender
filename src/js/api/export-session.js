@@ -38,6 +38,17 @@ const MODEL_OPTIONS = {
 	}
 };
 
+/**
+ * Get the parameter for options which can be turned on and off.
+ * @param {Object<string, { description: string }>} options
+ * @returns {object}
+ */
+const get_options_param = (options) => ({
+	type: 'object',
+	description: 'What to include. The settings of the user apply to everything that is left out.',
+	properties: Object.fromEntries(Object.entries(options).map(([key, { description }]) => [key, { type: 'boolean', description }]))
+});
+
 const MODEL_EXPORT_PARAMS = {
 	format: {
 		type: 'string',
@@ -46,11 +57,7 @@ const MODEL_EXPORT_PARAMS = {
 	},
 	folder: FOLDER_PARAM,
 	overwrite: OVERWRITE_PARAM,
-	options: {
-		type: 'object',
-		description: 'What to include. The settings of the user apply to everything that is left out.',
-		properties: Object.fromEntries(Object.entries(MODEL_OPTIONS).map(([key, { description }]) => [key, { type: 'boolean', description }]))
-	}
+	options: get_options_param(MODEL_OPTIONS)
 };
 
 /**
@@ -75,9 +82,10 @@ const get_directory = (folder) => {
 /**
  * Get the settings for an export.
  * @param {{ folder?: string, overwrite?: boolean, options?: object }} params
+ * @param {Object<string, { settings: string[] }>} available_options
  * @returns {object}
  */
-const get_settings = ({ folder, overwrite, options = {} }) => {
+const get_settings = ({ folder, overwrite, options = {} }, available_options) => {
 	const settings = {
 		exportDirectory: get_directory(folder),
 		overwriteFiles: overwrite ?? core.view.config.overwriteFiles,
@@ -88,7 +96,7 @@ const get_settings = ({ folder, overwrite, options = {} }) => {
 	};
 
 	for (const [key, value] of Object.entries(options)) {
-		for (const setting of MODEL_OPTIONS[key].settings)
+		for (const setting of available_options[key].settings)
 			settings[setting] = value;
 	}
 
@@ -191,10 +199,13 @@ const start_blender = async () => {
  * @param {function(T): object} get_reference - How the caller refers to an item
  * @param {{ on_progress: function, signal?: AbortSignal }} context
  * @param {function(T, ExportSession): Promise<object>} export_item - Returns details for the result
+ * @param {object} [options]
+ * @param {Object<string, { settings: string[] }>} [options.available_options] - What params.options can have
+ * @param {object} [options.settings] - Further settings to export with
  * @returns {Promise<object>}
  */
-const export_items = async (params, items, get_reference, context, export_item) => {
-	const settings = get_settings(params);
+const export_items = async (params, items, get_reference, context, export_item, { available_options = MODEL_OPTIONS, settings: further_settings = {} } = {}) => {
+	const settings = { ...get_settings(params, available_options), ...further_settings };
 	const outputs = new Set();
 	const results = [];
 
@@ -292,12 +303,13 @@ const export_items = async (params, items, get_reference, context, export_item) 
 };
 
 /**
- * Get the options that models are exported with.
+ * Get the options that something is exported with.
  * @param {object} [options]
+ * @param {Object<string, { settings: string[] }>} [available_options]
  * @returns {object}
  */
-const get_model_options = (options = {}) => {
-	return Object.fromEntries(Object.entries(MODEL_OPTIONS).map(([key, { settings }]) => [key, options[key] ?? settings.every(setting => core.view.config[setting])]));
+const get_export_options = (options = {}, available_options = MODEL_OPTIONS) => {
+	return Object.fromEntries(Object.entries(available_options).map(([key, { settings }]) => [key, options[key] ?? settings.every(setting => core.view.config[setting])]));
 };
 
-module.exports = { FOLDER_PARAM, OVERWRITE_PARAM, MODEL_EXPORT_PARAMS, export_items, get_model_options, get_directory };
+module.exports = { FOLDER_PARAM, OVERWRITE_PARAM, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, get_options_param, export_items, get_export_options, get_directory };

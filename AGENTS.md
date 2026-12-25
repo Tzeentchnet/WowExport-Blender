@@ -54,7 +54,7 @@ Set `TEST_GAME_PATH` to a retail installation of the game to include the tests w
 
 **State.** `core.view` is the data of the Vue app, and is available everywhere. Templates are strings in each module, and use it as `$core.view`.
 
-**Settings.** `core.view.config` has those of the user, and any change to it is saved. Exporters read `core.config` instead, which the API can override for one export with `core.with_config()`. `ADTExporter` and the legacy exporters still read `core.view.config`, which has to change before the API can use them.
+**Settings.** `core.view.config` has those of the user, and any change to it is saved. Exporters read `core.config` instead, which the API can override for one export with `core.with_config()`. The legacy exporters still read `core.view.config`, which has to change before the API can use them.
 
 **Versions of the game.** Current versions use CASC (`core.view.casc`), old ones from 1.12 to 3.3.5 use MPQ (`core.view.mpq`). They have separate tabs and classes, with `legacy` in their name. Most files are identified by a file data ID, which `casc/listfile.js` converts to a name and back.
 
@@ -106,7 +106,7 @@ To test the extension without installing it, run a script with `blender --backgr
 
 ## Pitfalls
 
-- Tests have no DOM and only a stand-in for `nw`, and `mmap.node` only loads in NW.js. Code in `src/js/api` and everything it uses has to work without them, except for exporting NPCs.
+- Tests have no DOM and only a stand-in for `nw`, and `mmap.node` only loads in NW.js. Code in `src/js/api` and everything it uses has to work without them, except for exporting NPCs and baked terrain textures.
 - `BUILD_RELEASE` is false in debug builds, which load files from `src` instead of the bundle. Test changes to paths, workers and `build.json` with a release build.
 - NW.js calls listeners of `nw.App.on('open')` only once, so they have to be added again each time. They are never called after `chrome.runtime.reload()`, which also keeps the arguments the app was started with.
 - `mcp.exe` can't be replaced while an assistant is using it. The installer and updater rename it first, see `replace_mcp_server()` in `common`.

@@ -17,6 +17,9 @@ const GAME_PATH = process.env.TEST_GAME_PATH;
 const MURLOC = 'creature/murloc2/murloc2.m2';
 const FARM = 'world/wmo/azeroth/buildings/human_farm/farm.wmo';
 
+// Goldshire
+const TILE = '31_49';
+
 describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' }, () => {
 	let core;
 	let call;
@@ -218,6 +221,82 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		const groups = complete.groups.map(({ materialInfo, vertexColours, colors2, ...group }) => group);
 		assert.deepEqual(staged.groups, groups);
 		assert.deepEqual(staged.materials, complete.materials);
+	});
+
+	test('maps, zones and places can be found', async () => {
+		const search = async (query, type) => (await call('search_maps', { query, type })).results;
+
+		const [goldshire] = await search('goldshire', 'place');
+		assert.equal(goldshire.map, 'azeroth');
+		assert.equal(goldshire.tile, TILE);
+		assert.ok(goldshire.nearby_tiles.includes('32_49'));
+
+		const zone = (await search('elwynn forest', 'zone')).find(result => result.map === 'azeroth');
+		assert.ok(zone.tiles.items.includes(TILE) && zone.tiles.total < 60);
+
+		const azeroth = await call('describe_map', { map: 'azeroth', limit: 4096 });
+		assert.deepEqual([azeroth.id, azeroth.name, azeroth.kind], [0, 'Eastern Kingdoms', 'world']);
+		assert.ok(azeroth.tiles.items.includes(TILE) && azeroth.building === undefined);
+		assert.deepEqual(await call('describe_map', { map: 0, limit: 4096 }), azeroth);
+
+		await assert.rejects(call('describe_map', { map: 'azerot' }), error => error.code === 'NOT_FOUND' && error.details.suggestions.includes('azeroth'));
+		await assert.rejects(call('describe_map', { map: 'karazhan' }), { code: 'AMBIGUOUS' });
+
+		// dungeons without terrain are a building.
+		const { building, tiles } = await call('describe_map', { map: 'stormwindjail' });
+		assert.equal(tiles.total, 0);
+		assert.equal((await call('describe_model', { model: building.file_data_id })).file, building.file);
+		await assert.rejects(call('export_map_tiles', { map: 'stormwindjail', tiles: [TILE], format: 'OBJ' }), { code: 'INVALID' });
+	});
+
+	test('map tiles are exported with what was asked for', async () => {
+		const nothing = { buildings: false, doodads: false, game_objects: false, foliage: false, liquids: false };
+		const export_tiles = params => call('export_map_tiles', { map: 'azeroth', tiles: [TILE], ...params });
+
+		const report = await export_tiles({ tiles: [TILE, '0_0', TILE], format: 'OBJ', terrain_textures: 'LOD', folder: 'terrain', options: nothing });
+		assert.deepEqual(report.results.map(result => [result.tile, result.ok]), [[TILE, true], ['0_0', false]]);
+		assert.deepEqual(report.results[0].files.items.map(file => path.basename(file)).sort(), ['adt_31_49.mtl', 'adt_31_49.obj', 'tex_31_49.png']);
+		assert.equal(report.results[1].error.code, 'NOT_FOUND');
+
+		const objects = await export_tiles({ format: 'OBJ', terrain_textures: 'NONE', folder: 'objects', options: { ...nothing, buildings: true, building_doodads: false, liquids: true } });
+		assert.deepEqual(get_missing_files(objects), []);
+		const placements = fs.readFileSync(path.join(objects.directory, 'maps', 'azeroth', 'adt_31_49_ModelPlacementInformation.csv'), 'utf8');
+		assert.ok(placements.includes(';wmo;') && !placements.includes(';m2;') && !placements.includes(';gobj;'));
+
+		// the format of the maps tab makes no difference.
+		core.view.config.exportMapFormat = 'BLEND';
+		const raw = await export_tiles({ format: 'RAW', folder: 'raw', options: nothing });
+		core.view.config.exportMapFormat = 'OBJ';
+		assert.equal(path.basename(raw.results[0].output), 'azeroth_31_49.adt');
+		assert.ok(raw.results[0].files.items.includes('maps/azeroth/azeroth.wdt'));
+
+		await assert.rejects(export_tiles({ format: 'RAW', terrain_textures: 'LOD' }), { code: 'INVALID' });
+		await assert.rejects(export_tiles({ format: 'OBJ', terrain_textures: 'BAKED_1K' }), { code: 'GPU_REQUIRED' });
+	});
+
+	test('files of map tiles are only replaced if this was asked for', async () => {
+		const params = { map: 'azeroth', tiles: [TILE], format: 'OBJ', terrain_textures: 'ALPHA_MAPS', folder: 'kept', options: { buildings: false, doodads: false, game_objects: false, foliage: false, liquids: true } };
+		const { directory } = await call('export_map_tiles', params);
+
+		const files = fs.readdirSync(directory, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => path.join(entry.parentPath, entry.name));
+		assert.ok(files.length > 256);
+		for (const file of files)
+			fs.writeFileSync(file, 'kept');
+
+		const { results } = await call('export_map_tiles', { ...params, overwrite: false });
+		assert.equal(results[0].already_existed, true);
+		assert.deepEqual(files.filter(file => fs.readFileSync(file, 'utf8') !== 'kept'), []);
+	});
+
+	test('map tiles are exported to .blend files', async t => {
+		const installs = await require_source('blender').find_supported_installations();
+		if (installs.length === 0)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		const report = await call('export_map_tiles', { map: 'azeroth', tiles: [TILE, '32_49'], format: 'BLEND', terrain_textures: 'ALPHA_MAPS', folder: 'blend_map', options: { doodads: false, foliage: false } });
+		assert.equal(report.exported, 2);
+		assert.deepEqual(report.results.map(result => result.files.items), [['maps/azeroth/adt_31_49.blend'], ['maps/azeroth/adt_32_49.blend']]);
+		assert.deepEqual(get_missing_files(report), []);
 	});
 
 	test('creatures have their own skin and name', async () => {

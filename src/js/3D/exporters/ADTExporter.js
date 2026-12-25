@@ -33,6 +33,7 @@ const WMOExporter = require('../../3D/exporters/WMOExporter');
 const { get_liquid_category } = require('../../wow/LiquidTypes');
 const CSVWriter = require('../../3D/writers/CSVWriter');
 const JSONWriter = require('../../3D/writers/JSONWriter');
+const recorder = require('../../export-recorder');
 
 const MAP_SIZE = constants.GAME.MAP_SIZE;
 const TILE_SIZE = constants.GAME.TILE_SIZE;
@@ -130,6 +131,7 @@ let dbTextures;
 let dbDoodads;
 
 let glShaderProg;
+let isOldShader;
 let glCanvas;
 let gl;
 
@@ -344,6 +346,7 @@ const compileShaders = (useOld = false) => {
 	}
 
 	gl.useProgram(glShaderProg);
+	isOldShader = useOld;
 };
 
 class ADTExporter {
@@ -420,10 +423,12 @@ class ADTExporter {
 	 */
 	async export(dir, quality, gameObjects, helper) {
 		const casc = core.view.casc;
-		const config = core.view.config;
+		const config = core.config;
 
 		const isRawExport = config.exportMapFormat === 'RAW';
 		const out = { type: isRawExport ? 'ADT_RAW' : 'ADT_OBJ', path: '' };
+
+		const isWritable = async file => config.overwriteFiles || !await generics.fileExists(file);
 
 		const usePosix = config.pathFormat === 'posix';
 		const prefix = util.format('world/maps/%s/%s', this.mapDir, this.mapDir);
@@ -443,37 +448,37 @@ class ADTExporter {
 				
 				if (wdt.lgtFileDataID > 0) {
 					const lgtFile = await casc.getFile(wdt.lgtFileDataID);
-					lgtFile.writeToFile(path.join(dir, this.mapDir + '_lgt.wdt'));
+					await lgtFile.writeToFile(path.join(dir, this.mapDir + '_lgt.wdt'));
 				}
 
 				if (wdt.occFileDataID > 0) {
 					const occFile = await casc.getFile(wdt.occFileDataID);
-					occFile.writeToFile(path.join(dir, this.mapDir + '_occ.wdt'));
+					await occFile.writeToFile(path.join(dir, this.mapDir + '_occ.wdt'));
 				}
 
 				if (wdt.fogsFileDataID > 0) {
 					const fogsFile = await casc.getFile(wdt.fogsFileDataID);
-					fogsFile.writeToFile(path.join(dir, this.mapDir + '_fogs.wdt'));
+					await fogsFile.writeToFile(path.join(dir, this.mapDir + '_fogs.wdt'));
 				}
 
 				if (wdt.mpvFileDataID > 0) {
 					const mpvFile = await casc.getFile(wdt.mpvFileDataID);
-					mpvFile.writeToFile(path.join(dir, this.mapDir + '_mpv.wdt'));
+					await mpvFile.writeToFile(path.join(dir, this.mapDir + '_mpv.wdt'));
 				}
 
 				if (wdt.texFileDataID > 0) {
 					const texFile = await casc.getFile(wdt.texFileDataID);
-					texFile.writeToFile(path.join(dir, this.mapDir + '.tex'));
+					await texFile.writeToFile(path.join(dir, this.mapDir + '.tex'));
 				}
 
 				if (wdt.wdlFileDataID > 0) {
 					const wdlFile = await casc.getFile(wdt.wdlFileDataID);
-					wdlFile.writeToFile(path.join(dir, this.mapDir + '.wdl'));
+					await wdlFile.writeToFile(path.join(dir, this.mapDir + '.wdl'));
 				}
 
 				if (wdt.pd4FileDataID > 0) {
 					const pd4File = await casc.getFile(wdt.pd4FileDataID);
-					pd4File.writeToFile(path.join(dir, this.mapDir + '.pd4'));
+					await pd4File.writeToFile(path.join(dir, this.mapDir + '.pd4'));
 				}
 			}
 		}
@@ -541,9 +546,9 @@ class ADTExporter {
 			const isAlphaMaps = quality === -1;
 			const isTex0 = quality === -2;
 			const isLargeBake = quality >= 8192;
-			const isSplittingAlphaMaps = isAlphaMaps && core.view.config.splitAlphaMaps;
-			const isSplittingTextures = isLargeBake && core.view.config.splitLargeTerrainBakes;
-			const includeHoles = core.view.config.mapsIncludeHoles;
+			const isSplittingAlphaMaps = isAlphaMaps && core.config.splitAlphaMaps;
+			const isSplittingTextures = isLargeBake && core.config.splitLargeTerrainBakes;
+			const includeHoles = core.config.mapsIncludeHoles;
 		
 			// Calculate UV bounds for single texture mode normalization
 			let uvBounds = null;
@@ -723,7 +728,8 @@ class ADTExporter {
 							texFile = path.basename(texPath);
 						}
 					
-						await blp.toModelTexture().writeToFile(texPath);
+						if (await isWritable(texPath))
+							await blp.toModelTexture().writeToFile(texPath);
 					
 						return usePosix ? ExportHelper.win32ToPosix(texFile) : texFile;
 					};
@@ -836,7 +842,8 @@ class ADTExporter {
 								const imageSuffix = imageIndex === 0 ? '' : '_' + imageIndex;
 								const tilePath = path.join(dir, 'tex_' + prefix + imageSuffix + '.png');
 
-								await pngWriter.write(tilePath);
+								if (await isWritable(tilePath))
+									await pngWriter.write(tilePath);
 							}
 
 							// Create JSON metadata with image/channel mapping
@@ -860,7 +867,7 @@ class ADTExporter {
 							if (rootChunk.vertexShading)
 								json.addProperty('vertexColors', rootChunk.vertexShading.map(e => rgbaToInt(e)));
 
-							await json.write();
+							await json.write(config.overwriteFiles);
 
 							layers.length = 0;
 						} else {
@@ -959,7 +966,8 @@ class ADTExporter {
 							// save the combined image
 							const imageSuffix = imageIndex === 0 ? '' : '_' + imageIndex;
 							const mergedPath = path.join(dir, 'tex_' + this.tileID + imageSuffix + '.png');
-							await pngWriter.write(mergedPath);
+							if (await isWritable(mergedPath))
+								await pngWriter.write(mergedPath);
 						}
 
 						// write json metadata
@@ -969,7 +977,7 @@ class ADTExporter {
 						if (vertexColors.length > 0)
 							json.addProperty('vertexColors', vertexColors);
 
-						await json.write();
+						await json.write(config.overwriteFiles);
 					}
 				} else if (isTex0) {
 					// composite tex0 layers into a 1k atlas.
@@ -1033,7 +1041,11 @@ class ADTExporter {
 
 							if (!gl)
 								throw new Error('WebGL2 not supported');
+						}
 
+						// This depends on the map, which can be another one than before.
+						if (isOldShader !== !hasHeightTexturing) {
+							gl.deleteProgram(glShaderProg ?? null);
 							compileShaders(!hasHeightTexturing);
 						}
 
@@ -1334,6 +1346,16 @@ class ADTExporter {
 				const csv = new CSVWriter(csvPath);
 				csv.addField('ModelFile', 'PositionX', 'PositionY', 'PositionZ', 'RotationX', 'RotationY', 'RotationZ', 'RotationW', 'ScaleFactor', 'ModelId', 'Type', 'FileDataID', 'DoodadSetIndexes', 'DoodadSetNames');
 
+				// There can be hundreds of the same object, which all fail for the same reason.
+				const failedObjects = new Set();
+				const warnFailedObject = (fileName, fileDataID, error) => {
+					if (failedObjects.has(fileDataID))
+						return;
+
+					failedObjects.add(fileDataID);
+					recorder.warn('Failed to export %s [%d]: %s', fileName, fileDataID, error.message);
+				};
+
 				const exportObjects = async (exportType, objects, csvName) => {
 					const nObjects = objects?.length ?? objects.size;
 					log.write('Exporting %d %s for ADT...', nObjects, exportType);
@@ -1406,8 +1428,7 @@ class ADTExporter {
 								DoodadSetNames: ''
 							});
 						} catch (e) {
-							log.write('Failed to export %s [%d]', fileName, fileDataID);
-							log.write('Error: %s', e);
+							warnFailedObject(fileName, fileDataID, e);
 						}
 					}
 				};
@@ -1514,8 +1535,7 @@ class ADTExporter {
 								DoodadSetNames: doodadSets.map(e => doodadNames[e]).join(',')
 							});
 						} catch (e) {
-							log.write('Failed to export %s [%d]', fileName, fileDataID);
-							log.write('Error: %s', e);
+							warnFailedObject(fileName, fileDataID, e);
 						}
 					}
 				}
@@ -1572,7 +1592,7 @@ class ADTExporter {
 
 			const liquidJSON = new JSONWriter(liquidFile);
 			liquidJSON.addProperty('liquidChunks', enhancedLiquidChunks);
-			await liquidJSON.write();
+			await liquidJSON.write(config.overwriteFiles);
 		}
 
 		// Prepare foliage data tables if needed.
@@ -1604,7 +1624,7 @@ class ADTExporter {
 
 					// Create a foliage metadata JSON packed with the table data.
 					let foliageJSON;
-					if (core.view.config.exportFoliageMeta && !foliageEffectCache.has(layer.effectID)) {
+					if (core.config.exportFoliageMeta && !foliageEffectCache.has(layer.effectID)) {
 						foliageJSON = new JSONWriter(path.join(foliageDir, layer.effectID + '.json'));
 						foliageJSON.data = groundEffectTexture;
 
@@ -1654,7 +1674,7 @@ class ADTExporter {
 						}
 
 						foliageJSON.addProperty('DoodadModelIDs', doodadModelIDs);
-						await foliageJSON.write();
+						await foliageJSON.write(config.overwriteFiles);
 					}
 				}
 			}
@@ -1667,7 +1687,7 @@ class ADTExporter {
 				const json = new JSONWriter(path.join(dir, 'foliage_' + this.tileID + '.json'));
 				json.addProperty('effects', foliageEffects);
 				json.addProperty('cells', cells);
-				await json.write();
+				await json.write(config.overwriteFiles);
 			}
 
 			helper.setCurrentTaskName('Tile ' + this.tileID + ', foliage doodads');

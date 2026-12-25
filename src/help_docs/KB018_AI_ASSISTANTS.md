@@ -5,9 +5,10 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Export a murloc with all of its skins as a .blend file."
 - "Find the model of the human farm, and export it as GLB without the furniture."
 - "Export Archmage Arugal and Fenrus with their animations."
+- "Export Goldshire as a .blend file, with the best looking terrain."
 - "Export the names of all maps to a CSV file."
 
-They can search and export models, creatures, NPCs and data tables. Maps, characters, items and textures are not available to them yet.
+They can search and export models, creatures, NPCs, maps and data tables. Characters, items and textures are not available to them yet.
 
 ## Setting It Up
 Your assistant needs to support MCP servers on your own computer, which most of them do. Each assistant has to be set up once.
@@ -37,6 +38,11 @@ While your assistant is using WowExport-Blender, a message shows what it is doin
 - Other computers and websites can't connect to it.
 
 To turn this off, disable `Allow AI Assistants` in the settings.
+
+## Exporting Maps
+Your assistant finds zones, towns and dungeons by name, and exports the map tiles they are on. Each tile is a separate file, which usually takes up to half a minute, or longer in recent maps, and can be more than 100 MB, so ask for a town rather than an entire zone at first.
+
+It can choose everything that you can in the `Maps` tab, see [KB007](::KB007), but only exports maps as `.blend`, OBJ or raw files.
 
 ## Common Problems
 - **A creature can't be found**: The game only knows some of its creatures by name, as the others are only known to its servers. Ask for its model instead.
