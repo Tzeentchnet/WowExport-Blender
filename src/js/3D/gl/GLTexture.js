@@ -2,7 +2,32 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
+
+/**
+ * Get a level of a DXT texture with exactly as much data as WebGL expects. Small levels of some
+ * textures have less, such as one block for 2x8 pixels. WebGL rejects these, and draws a texture
+ * which is missing a level in black. Blocks are repeated to fill it.
+ * @param {{data: Uint8Array, width: number, height: number}} mipmap
+ * @param {number} format
+ * @returns {Uint8Array}
+ */
+const get_level_data = ({ data, width, height }, format) => {
+	const block_size = format === GLTexture.DXT3 || format === GLTexture.DXT5 ? 16 : 8;
+	const size = Math.ceil(width / 4) * Math.ceil(height / 4) * block_size;
+	if (data.length === size)
+		return data;
+
+	const result = new Uint8Array(size);
+	const available = data.length - data.length % block_size;
+	for (let ofs = 0; available > 0 && ofs < size; ofs += available)
+		result.set(data.subarray(0, Math.min(available, size - ofs)), ofs);
+
+	return result;
+};
 
 class GLTexture {
 	/**
@@ -87,7 +112,7 @@ class GLTexture {
 
 		for (let i = 0; i < mipmaps.length; i++) {
 			const mip = mipmaps[i];
-			gl.compressedTexImage2D(gl.TEXTURE_2D, i, format, mip.width, mip.height, 0, mip.data);
+			gl.compressedTexImage2D(gl.TEXTURE_2D, i, format, mip.width, mip.height, 0, get_level_data(mip, format));
 		}
 
 		this.width = mipmaps[0].width;

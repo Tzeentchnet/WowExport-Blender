@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const core = require('../core');
@@ -12,6 +15,7 @@ const GLTexture = require('../3D/gl/GLTexture');
 const BLPFile = require('../casc/blp');
 const WDCReader = require('../db/WDCReader');
 const listfile = require('../casc/listfile');
+const { LIQUID_CATEGORIES } = require('../wow/LiquidTypes');
 const log = require('../log');
 
 const TILE_SIZE = constants.GAME.TILE_SIZE;
@@ -84,19 +88,6 @@ function set_scene_uniforms(shader, params) {
 	}
 }
 
-function liquid_category(liquid_type) {
-	if (liquid_type === 2 || liquid_type === 14 || liquid_type === 15)
-		return 'ocean';
-
-	if (liquid_type === 3 || liquid_type === 4 || liquid_type === 7 || liquid_type === 8 || liquid_type === 19)
-		return 'magma';
-
-	if (liquid_type === 5 || liquid_type === 6 || liquid_type === 9 || liquid_type === 17 || liquid_type === 20 || liquid_type === 21)
-		return 'slime';
-
-	return 'water';
-}
-
 class LiquidRenderer {
 	constructor(gl_context) {
 		this.ctx = gl_context;
@@ -105,12 +96,14 @@ class LiquidRenderer {
 		this._casc = core.view.casc;
 
 		this._tile_data = new Map();
+		this._waiting_tiles = new Map(); // loaded, but their liquids are not built yet
 		this._texture_cache = new Map();
 		this._texture_load_queue = [];
 		this._texture_loading = new Set();
 
 		this._db_loaded = false;
 		this._db_loading = false;
+		this._db_failed = false;
 		this._liquid_type_cache = new Map();
 
 		this._default_texture = this._create_default_texture();
@@ -205,6 +198,7 @@ class LiquidRenderer {
 			this._liquid_type_cache.clear();
 			log.write('Liquid DB2 tables loaded');
 		} catch (e) {
+			this._db_failed = true;
 			log.write('Failed to load liquid DB2 tables: %s', e.message);
 		}
 		this._db_loading = false;
@@ -217,18 +211,13 @@ class LiquidRenderer {
 
 		const info = {
 			material_id: 1,
-			color: LIQUID_COLORS[liquid_category(liquid_type)],
+			color: LIQUID_COLORS.water,
 			flags: 0,
 			float0: 1.0,
 			float1: 0.0,
 			texture_id: 0,
 			generate_uv_from_pos: true
 		};
-
-		if (!this._db_loaded) {
-			this._liquid_type_cache.set(cache_key, info);
-			return info;
-		}
 
 		let resolved_type = liquid_type;
 
@@ -240,6 +229,12 @@ class LiquidRenderer {
 		}
 
 		const lt_row = this._liquid_type_db?.getRow(resolved_type);
+
+		// the basic types repeat in the order of the categories, starting with 1
+		const category = LIQUID_CATEGORIES[lt_row?.SoundBank ?? ((resolved_type - 1) & 3)];
+		if (category)
+			info.color = LIQUID_COLORS[category];
+
 		if (lt_row) {
 			info.material_id = lt_row.MaterialID ?? 1;
 			info.flags = lt_row.Flags ?? 0;
@@ -251,10 +246,10 @@ class LiquidRenderer {
 				info.float1 = floats[1] ?? 0.0;
 			}
 
-			// color (BGR→RGB)
-			const color1 = lt_row.Color;
-			if (color1 && (color1[0] > 0 || color1[1] > 0 || color1[2] > 0))
-				info.color = new Float32Array([color1[2] / 255, color1[1] / 255, color1[0] / 255]);
+			// packed ARGB, only a few such as fog on the ground have their own
+			const color = lt_row.Color?.[0] ?? 0;
+			if (color !== 0)
+				info.color = new Float32Array([((color >> 16) & 0xFF) / 255, ((color >> 8) & 0xFF) / 255, (color & 0xFF) / 255]);
 
 			// texture resolution: prefer LiquidTypeXTexture, fall back to string paths
 			const ltxt_entries = this._liquid_type_textures?.get(resolved_type);
@@ -293,9 +288,24 @@ class LiquidRenderer {
 	}
 
 	on_tile_loaded(key, liquid_chunks, chunk_positions) {
-		if (!liquid_chunks || this._disposed)
+		if (liquid_chunks && !this._disposed)
+			this._waiting_tiles.set(key, { liquid_chunks, chunk_positions });
+	}
+
+	_build_waiting_tile() {
+		// what kind of liquid it is, and with it the texture, color and UVs, comes from the tables
+		if (!this._db_loaded && !this._db_failed)
 			return;
 
+		// only one for each frame, since large ones can take a while
+		for (const [key, { liquid_chunks, chunk_positions }] of this._waiting_tiles) {
+			this._waiting_tiles.delete(key);
+			this._build_tile(key, liquid_chunks, chunk_positions);
+			break;
+		}
+	}
+
+	_build_tile(key, liquid_chunks, chunk_positions) {
 		const instances = [];
 
 		for (let i = 0; i < 256; i++) {
@@ -377,6 +387,8 @@ class LiquidRenderer {
 	}
 
 	on_tile_unloaded(key) {
+		this._waiting_tiles.delete(key);
+
 		const data = this._tile_data.get(key);
 		if (!data)
 			return;
@@ -520,11 +532,11 @@ class LiquidRenderer {
 	}
 
 	update() {
-		if (this._disposed)
+		if (this._disposed || !this.enabled)
 			return;
 
-		if (this.enabled)
-			this._pump_texture_queue();
+		this._build_waiting_tile();
+		this._pump_texture_queue();
 	}
 
 	_pump_texture_queue() {
@@ -712,6 +724,7 @@ class LiquidRenderer {
 
 	dispose() {
 		this._disposed = true;
+		this._waiting_tiles.clear();
 		this._texture_load_queue.length = 0;
 		this._texture_loading.clear();
 

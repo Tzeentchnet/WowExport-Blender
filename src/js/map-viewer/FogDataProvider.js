@@ -1,10 +1,15 @@
-const db2 = require('../casc/db2');
-const constants = require('../constants');
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
 
-const MAP_COORD_BASE = constants.GAME.MAP_COORD_BASE;
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
+const db2 = require('../casc/db2');
+
 const ZONE_BLEND_DIST = 50.0;
-const FOG_UPDATE_THRESHOLD = 32; // world units movement before recalc
+const FOG_UPDATE_THRESHOLD = 4; // world units movement before recalc, small enough to not see steps between zones
 const DENSITY_MULT = 0.0005;
+const UNLIMITED_DISTANCE = 50000; // for distances which are 0, meaning that they are not set
 
 class FogDataProvider {
 	constructor(map_id) {
@@ -13,7 +18,8 @@ class FogDataProvider {
 		this._loading = false;
 
 		// db2 data (indexed for fast lookup)
-		this._lights = [];        // Light records for this map + global default
+		this._lights = [];        // Light records with a position on this map
+		this._lights_by_id = new Map(); // of all maps, since zones also use those of others
 		this._default_light = null;
 		this._zone_lights = [];   // ZoneLight polygons for this map
 		this._light_data_cache = new Map(); // lightParamId -> sorted LightData rows
@@ -90,8 +96,9 @@ class FogDataProvider {
 		if (!this._loaded)
 			return;
 
-		const wow_x = MAP_COORD_BASE - viewer_cam[0];
-		const wow_y = MAP_COORD_BASE - viewer_cam[2];
+		// the viewer has Y up, with the X axis of the game as its Z
+		const wow_x = viewer_cam[2];
+		const wow_y = viewer_cam[0];
 		const wow_z = viewer_cam[1];
 
 		const dx = wow_x - this._last_pos[0];
@@ -128,6 +135,7 @@ class FogDataProvider {
 
 			const is_default = (x === 0 && y === 0 && z === 0);
 			const entry = { id, continent_id, x, y, z, falloff_start, falloff_end, light_params, is_default };
+			this._lights_by_id.set(id, entry);
 
 			if (is_default) {
 				if (continent_id === this._map_id)
@@ -138,6 +146,9 @@ class FogDataProvider {
 				this._lights.push(entry);
 			}
 		}
+
+		// smaller lights are inside of larger ones
+		this._lights.sort((a, b) => b.falloff_end - a.falloff_end);
 	}
 
 	_index_zone_lights(zone_light_table, zone_light_point_table) {
@@ -176,12 +187,17 @@ class FogDataProvider {
 			this._zone_lights.push({
 				id,
 				light_id: row.LightID ?? 0,
+				has_condition: (row.PlayerConditionID ?? 0) !== 0,
 				z_min: row.Zmin ?? -Infinity,
 				z_max: row.Zmax ?? Infinity,
 				points,
 				aabb: { min_x, max_x, min_y, max_y }
 			});
 		}
+
+		// parts of a zone usually have higher IDs than the zone itself. Conditions of players can't be
+		// checked here, so these lights are below all others.
+		this._zone_lights.sort((a, b) => (b.has_condition - a.has_condition) || (a.id - b.id));
 	}
 
 	_get_light_data(light_param_id) {
@@ -256,12 +272,30 @@ class FogDataProvider {
 		this._liquid_colors = liquid_colors_to_uniforms(liquid_result);
 	}
 
+	/**
+	 * Get which lights are used at a position, and how much of each. They add up to 1.
+	 * @param {number} wow_x
+	 * @param {number} wow_y
+	 * @param {number} wow_z
+	 * @returns {Array<{ light_param_id: number, blend: number }>}
+	 */
 	_calculate_light_blends(wow_x, wow_y, wow_z) {
 		const blends = [];
 
-		// default light always contributes
-		if (this._default_light)
-			blends.push({ light_param_id: this._default_light.light_params[0], blend: 1.0 });
+		// each light covers the ones before it
+		const add_light = (light, blend) => {
+			const light_param_id = light?.light_params[0] ?? 0;
+			if (blend <= 0 || !this._get_light_data(light_param_id))
+				return;
+
+			const share = blends.length > 0 ? blend : 1.0;
+			for (const other of blends)
+				other.blend *= 1.0 - share;
+
+			blends.push({ light_param_id, blend: share });
+		};
+
+		add_light(this._default_light, 1.0);
 
 		// zone lights (polygon-based)
 		for (const zl of this._zone_lights) {
@@ -276,9 +310,7 @@ class FogDataProvider {
 
 			if (blend_dist < 0) {
 				const blend_factor = Math.min(Math.max((-blend_dist) / (2 * ZONE_BLEND_DIST), 0), 1);
-				const light = this._find_light_by_id(zl.light_id);
-				if (light)
-					blends.push({ light_param_id: light.light_params[0], blend: blend_factor });
+				add_light(this._lights_by_id.get(zl.light_id), blend_factor);
 			}
 		}
 
@@ -303,23 +335,10 @@ class FogDataProvider {
 			else
 				alpha = Math.min(Math.max(((start - dist) / (end - start)) + 1.0, 0), 1);
 
-			if (alpha > 0)
-				blends.push({ light_param_id: light.light_params[0], blend: alpha });
+			add_light(light, alpha);
 		}
 
-		return blends;
-	}
-
-	_find_light_by_id(light_id) {
-		for (const light of this._lights) {
-			if (light.id === light_id)
-				return light;
-		}
-
-		if (this._default_light && this._default_light.id === light_id)
-			return this._default_light;
-
-		return null;
+		return blends.filter(entry => entry.blend > 0);
 	}
 
 	_calc_fog_for_param(light_param_id, time) {
@@ -415,7 +434,7 @@ function interpolate_light_data(a, b, t) {
 	const lerp = (x, y) => x + (y - x) * t;
 	const lerp_color = (field) => int_to_rgb(lerp_int_color(a[field] ?? 0, b[field] ?? 0, t));
 
-	const fog_end = lerp(a.FogEnd ?? 10000, b.FogEnd ?? 10000);
+	const fog_end = lerp(a.FogEnd || UNLIMITED_DISTANCE, b.FogEnd || UNLIMITED_DISTANCE);
 	const fog_scaler = Math.min(Math.max(lerp(a.FogScaler ?? 0, b.FogScaler ?? 0), -1), 1);
 	let fog_density = lerp(a.FogDensity ?? 0, b.FogDensity ?? 0);
 	const fog_height = Math.max(lerp(a.FogHeight ?? -10000, b.FogHeight ?? -10000), -10000);
@@ -494,8 +513,8 @@ function interpolate_light_data(a, b, t) {
 	};
 
 	const liquid_colors = {
-		close_river_color: lerp_color('CloseRiverColor'),
-		close_ocean_color: lerp_color('CloseOceanColor'),
+		close_river_color: lerp_color('RiverCloseColor'),
+		close_ocean_color: lerp_color('OceanCloseColor'),
 		river_shallow_alpha: 0.7,
 		river_deep_alpha: 0.7,
 		ocean_shallow_alpha: 0.7,
@@ -516,7 +535,7 @@ function interpolate_light_data(a, b, t) {
 		main_fog_start_dist,
 		main_fog_end_dist,
 		sun_fog_angle,
-		end_fog_color_distance: end_fog_color_distance > 0 ? end_fog_color_distance : 50000,
+		end_fog_color_distance: end_fog_color_distance > 0 ? end_fog_color_distance : UNLIMITED_DISTANCE,
 		sun_fog_strength,
 		fog_start_offset,
 		fog_color,

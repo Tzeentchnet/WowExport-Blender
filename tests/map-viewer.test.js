@@ -1,0 +1,252 @@
+/*!
+	WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Based on wow.export by Kruithne (https://github.com/Kruithne/wow.export)
+	Copyright (c) 2026 Tzeentchnet
+	License: MIT
+ */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { require_source } = require('./headless');
+
+const GLTexture = require_source('3D/gl/GLTexture');
+const M2Loader = require_source('3D/loaders/M2Loader');
+const SKELLoader = require_source('3D/loaders/SKELLoader');
+const { resolve_animation_alias } = require_source('3D/loaders/M2Generics');
+const FogDataProvider = require_source('map-viewer/FogDataProvider');
+const LiquidRenderer = require_source('map-viewer/LiquidRenderer');
+const M2Renderer = require_source('map-viewer/M2Renderer');
+const PerspectiveCamera = require_source('map-viewer/PerspectiveCamera');
+const { get_frustum_planes, get_local_planes, is_box_visible, is_sphere_visible, get_box_sphere, get_vertex_box, set_world_sphere } = require_source('map-viewer/culling');
+
+const get_camera = (position, target) => {
+	const camera = new PerspectiveCamera(60, 16 / 9, 1, 1000);
+	camera.position = position;
+	camera.lookAt(...target);
+	return camera;
+};
+
+const transform = (matrix, [x, y, z, w = 1]) => [0, 1, 2, 3].map(i => matrix[i] * x + matrix[i + 4] * y + matrix[i + 8] * z + matrix[i + 12] * w);
+
+// turned around the vertical axis, with the same scale for all axes.
+const get_matrix = (angle, scale, [x, y, z]) => {
+	const sin = Math.sin(angle) * scale, cos = Math.cos(angle) * scale;
+	return Float32Array.of(cos, 0, -sin, 0, 0, scale, 0, 0, sin, 0, cos, 0, x, y, z, 1);
+};
+
+test('objects are only skipped if no part of them is in view', () => {
+	const camera = get_camera([10, 20, 30], [60, 10, 5]);
+	const planes = get_frustum_planes(new Float32Array(24), camera.view_matrix, camera.projection_matrix);
+	const sphere = new Float32Array(4);
+	const skipped = { box: 0, sphere: 0 };
+
+	// always the same positions, so that this either always fails or never does.
+	let seed = 1;
+	const random = (min, max) => min + (seed = seed * 16807 % 2147483647) / 2147483647 * (max - min);
+
+	for (let i = 0; i < 2000; i++) {
+		const min = [random(-9, 0), random(-9, 0), random(-9, 0)];
+		const box = [...min, ...min.map(value => value + random(0, 20))];
+		const matrix = get_matrix(random(0, 7), random(0.2, 3), [random(-150, 150), random(-80, 80), random(-150, 150)]);
+
+		const is_in_view = Array.from({ length: 200 }).some(() => {
+			const point = [0, 1, 2].map(axis => random(box[axis], box[axis + 3]));
+			const [x, y, z, w] = transform(camera.projection_matrix, transform(camera.view_matrix, transform(matrix, point)));
+			return Math.abs(x) <= w && Math.abs(y) <= w && Math.abs(z) <= w;
+		});
+
+		const box_visible = is_box_visible(get_local_planes(new Float32Array(24), planes, matrix), box);
+		set_world_sphere(sphere, 0, get_box_sphere(box), matrix);
+		const sphere_visible = is_sphere_visible(planes, sphere, 0);
+
+		assert.ok(!is_in_view || (box_visible && sphere_visible), 'visible object ' + i + ' was skipped');
+		skipped.box += box_visible ? 0 : 1;
+		skipped.sphere += sphere_visible ? 0 : 1;
+	}
+
+	// most of them are behind the camera or next to its view.
+	assert.ok(skipped.box > 1400 && skipped.sphere > 1200, JSON.stringify(skipped));
+	assert.deepEqual(get_vertex_box([1, 2, 3, -4, 5, 0]), [-4, 2, 0, 1, 5, 3]);
+});
+
+test('doodads which are off screen are neither drawn nor animated', () => {
+	const uploads = [];
+	const renderer = Object.assign(Object.create(M2Renderer.prototype), {
+		gl: { bindBuffer() {}, bufferData() {}, bufferSubData: (target, ofs, data, start, length) => uploads.push([...data.subarray(start, length)]) },
+		render_distance: 500,
+		_frustum_planes: new Float32Array(24),
+		_visible_matrices: new Float32Array(0)
+	});
+
+	const poses = [];
+	const add_model = (...positions) => ({
+		...renderer._create_model_entry(),
+		vao: {},
+		sphere: [0, 0, 0, 1],
+		tile_instances: new Map([['tile', positions.map(position => ({ matrix: get_matrix(0, 1, position), world_pos: position }))]]),
+		bones: [],
+		bone_ubo: { set_mat4_array() {}, upload() { poses.push(this); } },
+		anim_index: 0,
+		anim_duration: 1000
+	});
+
+	const both_sides = add_model([50, 0, 0], [-50, 0, 0], [60, 0, 0], [900, 0, 0]);
+	const behind = add_model([-70, 0, 0]);
+	renderer._model_cache = new Map([[1, both_sides], [2, behind]]);
+	renderer._rebuild_instance_buffers([0, 0, 0]);
+
+	const draw = target => {
+		const camera = get_camera([0, 0, 0], target);
+		uploads.length = poses.length = 0;
+		renderer._advance_animations(0.1);
+		renderer._cull_instances(camera.view_matrix, camera.projection_matrix);
+		renderer._update_poses();
+		return [both_sides.visible_count, behind.visible_count];
+	};
+
+	assert.deepEqual(draw([1, 0, 0]), [2, 0]);
+	assert.deepEqual(uploads.map(data => [data[12], data[28]]), [[50, 60]]);
+	assert.deepEqual(poses, [both_sides.bone_ubo]);
+
+	// nothing has to be uploaded again while the camera stays where it is.
+	assert.deepEqual(draw([1, 0, 0]), [2, 0]);
+	assert.equal(uploads.length, 0);
+
+	// animations continue off screen, so they are where they should be once they are visible.
+	assert.deepEqual(draw([-1, 0, 0]), [1, 1]);
+	assert.deepEqual(uploads.map(data => data[12]), [-50, -70]);
+	assert.deepEqual(poses, [both_sides.bone_ubo, behind.bone_ubo]);
+	assert.equal(Math.round(behind.anim_time), 300);
+	assert.equal(both_sides.instance_count, 3);
+});
+
+test('textures with too little data for a small level are complete', () => {
+	const levels = [];
+	const gl = new Proxy({ compressedTexImage2D: (target, level, format, width, height, border, data) => levels.push([...data]) }, {
+		get: (target, key) => target[key] ?? (() => {})
+	});
+	const upload = (format, ...mipmaps) => {
+		levels.length = 0;
+		new GLTexture({ gl, ext_s3tc: true }).set_compressed(mipmaps.map(([width, height, ...data]) => ({ width, height, data: Uint8Array.from(data) })), format);
+		return levels;
+	};
+
+	const a = [1, 2, 3, 4, 5, 6, 7, 8];
+	const b = [9, 10, 11, 12, 13, 14, 15, 16];
+	assert.deepEqual(upload(GLTexture.DXT1_RGB, [4, 8, ...a, ...b], [2, 8, ...a], [1, 4, ...b]), [[...a, ...b], [...a, ...a], b]);
+	assert.deepEqual(upload(GLTexture.DXT5, [2, 8, ...a, ...b], [1, 1, ...a, ...b, ...a]), [[...a, ...b, ...a, ...b], [...a, ...b]]);
+	assert.deepEqual(upload(GLTexture.DXT3, [4, 4]), [new Array(16).fill(0)]);
+});
+
+test('aliases of animations which lead nowhere are not followed', async () => {
+	const alias = aliasNext => ({ id: 0, variationIndex: 0, flags: 0x40, aliasNext });
+	const animation = { id: 0, variationIndex: 0, flags: 0x20, aliasNext: 0 };
+	const resolve = (...animations) => resolve_animation_alias(animations, 0);
+
+	assert.equal(resolve(animation), 0);
+	assert.equal(resolve(alias(2), animation, alias(1)), 1);
+	assert.equal(resolve(alias(0)), 0);
+	assert.equal(resolve(alias(1), alias(2), alias(1)), 2);
+	assert.equal(resolve(alias(7)), 0);
+	assert.equal(resolve(), 0);
+
+	for (const Loader of [M2Loader, SKELLoader]) {
+		const loader = Object.assign(Object.create(Loader.prototype), { animations: [alias(7), alias(2), animation], animFileIDs: [], animFiles: new Map() });
+		await loader.loadAnims();
+		assert.equal(await loader.loadAnimsForIndex(0), false);
+	}
+});
+
+test('zones have their own light, which replaces the one below', () => {
+	const [blue, green, red, white, grey] = [0x0000FF, 0x00FF00, 0xFF0000, 0xFFFFFF, 0x808080];
+	const get_light = (GameCoords, ContinentID, param, GameFalloffStart = 0, GameFalloffEnd = 0) => ({ GameCoords, ContinentID, GameFalloffStart, GameFalloffEnd, LightParamsID: [param, 0] });
+	const get_data = RiverCloseColor => [{ Time: 0, RiverCloseColor, OceanCloseColor: RiverCloseColor, AmbientColor: grey, FogEnd: 0, FogDensity: 4 }];
+
+	const provider = new FogDataProvider(5);
+	const data = new Map([[1, get_data(blue)], [2, get_data(green)], [3, get_data(red)], [4, get_data(white)]]);
+	provider._light_data_table = { getRelationRows: id => data.get(id) ?? [] };
+
+	// the zone uses a light of another map, and has further ones for certain players and without any data.
+	provider._index_lights({ rows: new Map([
+		[1, get_light([0, 0, 0], 5, 1)],
+		[2, get_light([0, 0, 0], 6, 2)],
+		[3, get_light([1500, 0, 100], 5, 3, 50, 150)],
+		[4, get_light([9000, 9000, 0], 5, 4, 1, 2)],
+		[5, get_light([9000, 9000, 0], 5, 99, 1, 2)]
+	]) });
+
+	const zone = { MapID: 5, Zmin: -64000, Zmax: 64000 };
+	const get_points = ([x, y], size) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([dx, dy], PointOrder) => ({ Pos: [x + dx * size, y + dy * size], PointOrder }));
+	provider._index_zone_lights(
+		{ rows: new Map([[7, { ...zone, LightID: 2 }], [8, { ...zone, LightID: 4, PlayerConditionID: 1 }], [9, { ...zone, LightID: 5 }]]) },
+		{ getRelationRows: id => id === 8 ? get_points([1800, 0], 120) : get_points([1500, 0], 500) }
+	);
+	provider._loaded = true;
+
+	// the viewer has the Y axis of the game first, then the height.
+	const get_colors = (x, y, height = 100) => {
+		provider.update([y, height, x]);
+		assert.deepEqual([...provider.light_uniforms.ambient_color].map(value => Math.round(value * 255)), [128, 128, 128]);
+		assert.deepEqual(provider.liquid_colors.close_river_color, provider.liquid_colors.close_ocean_color);
+		return [...provider.liquid_colors.close_river_color].map(value => Math.round(value * 100));
+	};
+
+	assert.deepEqual(get_colors(0, 1500), [0, 0, 100]);
+	assert.deepEqual(get_colors(1800, 0), [0, 100, 0]);
+	assert.deepEqual(get_colors(2000, 0), [0, 50, 50]);
+	assert.deepEqual(get_colors(1500, 0), [100, 0, 0]);
+	assert.deepEqual(get_colors(1500, 0, 200), [50, 50, 0]);
+	assert.deepEqual(get_colors(1500, 0, 300), [0, 100, 0]);
+
+	// this distance is not set, rather than being 0.
+	assert.ok(provider.fog_uniforms.density_params[1] > 10000);
+});
+
+test('liquids are what the tables say, even if tiles load before them', () => {
+	const rows = {
+		4: { SoundBank: 3, MaterialID: 2, Flags: 322, Color: [0, 0, 0] },
+		5: { SoundBank: 0, MaterialID: 1, Flags: 15, Color: [0, 0, 0] },
+		15: { SoundBank: 2, MaterialID: 2, Flags: 120, Color: [0, 0, 0] },
+		21: { SoundBank: 3, MaterialID: 2, Flags: 322, Color: [0, 0, 0] },
+		809: { SoundBank: 0, MaterialID: 10, Flags: 8, Color: [0xFF336699 | 0, 0, 0] }
+	};
+	const create = state => Object.assign(Object.create(LiquidRenderer.prototype), {
+		enabled: true,
+		_tile_data: new Map(),
+		_waiting_tiles: new Map(),
+		_liquid_type_cache: new Map(),
+		_texture_load_queue: [],
+		_texture_loading: new Set(),
+		_build_liquid_geometry: () => ({ index_count: 6, bounds_min: [0, 0, 0], bounds_max: [1, 1, 1] }),
+		_upload_liquid_vao: () => ({ dispose() {} }),
+		...state
+	});
+	const load = (renderer, key, ...types) => renderer.on_tile_loaded(key, [{ instances: types.map(liquidType => ({ liquidType, liquidObject: 0 })) }], [[0, 0, 0]]);
+	const get_liquids = (renderer, key) => renderer._tile_data.get(key).instances.map(({ info }) => [info.flags, ...[...info.color].map(value => Math.round(value * 10))]);
+
+	const renderer = create();
+	load(renderer, 'a', 5, 4, 15, 21, 809);
+	load(renderer, 'b', 5);
+	load(renderer, 'c', 5);
+	renderer.update();
+	assert.equal(renderer.instance_count, 0);
+
+	renderer.on_tile_unloaded('b');
+	Object.assign(renderer, { _db_loaded: true, _liquid_type_db: { getRow: id => rows[id] } });
+	renderer.set_enabled(false);
+	renderer.update();
+	assert.equal(renderer.instance_count, 0);
+
+	renderer.set_enabled(true);
+	for (let i = 0; i < 3; i++)
+		renderer.update();
+
+	assert.deepEqual([...renderer._tile_data.keys()], ['a', 'c']);
+	assert.deepEqual(get_liquids(renderer, 'a'), [[15, 0, 2, 5], [322, 2, 5, 1], [120, 6, 2, 0], [322, 2, 5, 1], [8, 2, 4, 6]]);
+	assert.deepEqual(get_liquids(renderer, 'c'), [[15, 0, 2, 5]]);
+
+	// without the tables, the basic types are still known.
+	const fallback = create({ _db_failed: true });
+	load(fallback, 'a', 1, 2, 3, 4, 5);
+	fallback.update();
+	assert.deepEqual(get_liquids(fallback, 'a').map(([, ...color]) => color), [[0, 2, 5], [0, 1, 4], [6, 2, 0], [2, 5, 1], [0, 2, 5]]);
+});

@@ -8,7 +8,7 @@ const db2 = require('../casc/db2');
 const log = require('../log');
 
 // indexed by the lowest bits of basic liquid types, and by LiquidType.SoundBank
-const CATEGORIES = ['water', 'ocean', 'magma', 'slime'];
+const LIQUID_CATEGORIES = ['water', 'ocean', 'magma', 'slime'];
 
 // LiquidType IDs for each of the categories when used in a WMO
 const WMO_LIQUID_TYPES = [13, 14, 19, 20];
@@ -63,11 +63,11 @@ const get_wmo_liquid_type = (wmo_flags, group) => {
 const get_liquid_category = async (liquid_type) => {
 	try {
 		const row = await db2.LiquidType.getRow(liquid_type);
-		return CATEGORIES[row?.SoundBank];
+		return LIQUID_CATEGORIES[row?.SoundBank];
 	} catch (e) {
 		log.write('Unable to look up liquid type %d: %s', liquid_type, e.message);
 		return undefined;
 	}
 };
 
-module.exports = { get_wmo_liquid_type, get_liquid_category };
+module.exports = { LIQUID_CATEGORIES, get_wmo_liquid_type, get_liquid_category };

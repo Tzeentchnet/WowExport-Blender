@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const core = require('../core');
@@ -13,6 +16,7 @@ const GLTexture = require('../3D/gl/GLTexture');
 const GLContext = require('../3D/gl/GLContext');
 const BLPFile = require('../casc/blp');
 const M2Loader = require('../3D/loaders/M2Loader');
+const { resolve_animation_alias } = require('../3D/loaders/M2Generics');
 const log = require('../log');
 
 const MAX_BONES = 256;
@@ -568,18 +572,12 @@ class SkyboxM2Renderer {
 				anim_index = find_anim_index(m2.animations, 0, 147);
 
 				if (anim_index >= 0) {
+					anim_index = resolve_animation_alias(m2.animations, anim_index);
+
+					// load external .anim file if needed
 					await m2.loadAnimsForIndex(anim_index);
 
-					let resolved_idx = anim_index;
-					let resolved_anim = m2.animations[anim_index];
-					while (resolved_anim && (resolved_anim.flags & 0x40) === 0x40) {
-						resolved_idx = resolved_anim.aliasNext;
-						resolved_anim = m2.animations[resolved_idx];
-						await m2.loadAnimsForIndex(resolved_idx);
-					}
-
-					anim_index = resolved_idx;
-					anim_duration = m2.animations[anim_index]?.duration ?? 0;
+					anim_duration = m2.animations[anim_index].duration ?? 0;
 				}
 			}
 

@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const core = require('../core');
@@ -14,9 +17,11 @@ const GLTexture = require('../3D/gl/GLTexture');
 const GLContext = require('../3D/gl/GLContext');
 const BLPFile = require('../casc/blp');
 const M2Loader = require('../3D/loaders/M2Loader');
+const { resolve_animation_alias } = require('../3D/loaders/M2Generics');
 const ADTLoader = require('../3D/loaders/ADTLoader');
 const listfile = require('../casc/listfile');
 const log = require('../log');
+const { get_frustum_planes, is_sphere_visible, get_vertex_box, get_box_sphere, set_world_sphere } = require('./culling');
 
 const DEG_TO_RAD = Math.PI / 180;
 const MAP_COORD_BASE = constants.GAME.MAP_COORD_BASE;
@@ -27,6 +32,9 @@ const CAMERA_DIRTY_THRESHOLD_SQ = 33.33 * 33.33;
 const M2_VERTEX_STRIDE = 48;
 const MAX_BONES = 256;
 const ALPHA_TEST_VALUE = 0.501960814;
+
+// the bounding box of a few models is slightly too small for their animation.
+const BOUNDS_MARGIN = 1.2;
 
 // stand animation ID 0, fallback to closed (147)
 const ANIM_STAND = 0;
@@ -247,6 +255,23 @@ function build_model_geometry(m2, skin) {
 		index_data[i] = skin.indices[skin.triangles[i]];
 
 	return { vertex_data, index_data, index_count: index_data.length };
+}
+
+/**
+ * get a sphere around a model which holds for its entire animation, as [x, y, z, radius].
+ * vertices alone are not enough: they are only a single pose, which others can be far outside of.
+ */
+function get_model_sphere(vertices, bounding_box) {
+	const box = get_vertex_box(vertices);
+
+	if (bounding_box) {
+		for (let i = 0; i < 3; i++) {
+			box[i] = Math.min(box[i], bounding_box.min[i]);
+			box[i + 3] = Math.max(box[i + 3], bounding_box.max[i]);
+		}
+	}
+
+	return get_box_sphere(box, BOUNDS_MARGIN);
 }
 
 // ---- animation utilities ----
@@ -643,6 +668,9 @@ class M2Renderer {
 		this._instances_dirty = false;
 		this._disposed = false;
 
+		this._frustum_planes = new Float32Array(24);
+		this._visible_matrices = new Float32Array(0);
+
 		this._selected_id = 0;
 		this._selected_instance = null;
 		this._bbox_vao = null;
@@ -751,9 +779,8 @@ class M2Renderer {
 		if (this._instances_dirty)
 			this._rebuild_instance_buffers(camera_pos);
 
-		// advance animations
 		if (delta_time > 0)
-			this._update_animations(delta_time);
+			this._advance_animations(delta_time);
 	}
 
 	render(view, proj, scene_params) {
@@ -763,6 +790,9 @@ class M2Renderer {
 		const gl = this.gl;
 		const ctx = this.ctx;
 		const shader = this.shader;
+
+		this._cull_instances(view, proj);
+		this._update_poses();
 
 		shader.use();
 		shader.set_uniform_mat4('u_view', false, view);
@@ -780,7 +810,7 @@ class M2Renderer {
 		let drawn = 0;
 
 		for (const entry of this._model_cache.values()) {
-			if (!entry.vao || entry.instance_count === 0)
+			if (!entry.vao || entry.visible_count === 0)
 				continue;
 
 			entry.vao.bind();
@@ -825,10 +855,10 @@ class M2Renderer {
 					tex.bind(t);
 				}
 
-				gl.drawElementsInstanced(gl.TRIANGLES, dc.count, entry.vao.index_type, dc.start * 2, entry.instance_count);
+				gl.drawElementsInstanced(gl.TRIANGLES, dc.count, entry.vao.index_type, dc.start * 2, entry.visible_count);
 			}
 
-			drawn += entry.instance_count;
+			drawn += entry.visible_count;
 		}
 
 		// reset state
@@ -931,9 +961,14 @@ class M2Renderer {
 			texture_ids: null,
 			instance_buffer: null,
 			instance_count: 0,
+			instance_matrices: null,
+			instance_spheres: null,
+			instance_visible: null,
+			visible_count: 0,
 			ref_count: 0,
 			tile_instances: new Map(),
 			bounding_box: null,
+			sphere: null,
 			queued: false,
 			bones: null,
 			bone_count: 0,
@@ -943,7 +978,8 @@ class M2Renderer {
 			anim_duration: 0,
 			anim_time: 0,
 			global_loops: null,
-			global_seq_times: null
+			global_seq_times: null,
+			pose_outdated: false
 		};
 	}
 
@@ -1110,22 +1146,12 @@ class M2Renderer {
 				anim_index = find_anim_index(m2.animations, ANIM_STAND, ANIM_CLOSED);
 
 				if (anim_index >= 0) {
+					anim_index = resolve_animation_alias(m2.animations, anim_index);
+
 					// load external .anim file if needed
 					await m2.loadAnimsForIndex(anim_index);
 
-					const anim = m2.animations[anim_index];
-
-					// resolve alias
-					let resolved_idx = anim_index;
-					let resolved_anim = anim;
-					while (resolved_anim && (resolved_anim.flags & 0x40) === 0x40) {
-						resolved_idx = resolved_anim.aliasNext;
-						resolved_anim = m2.animations[resolved_idx];
-						await m2.loadAnimsForIndex(resolved_idx);
-					}
-
-					anim_index = resolved_idx;
-					anim_duration = m2.animations[anim_index]?.duration ?? 0;
+					anim_duration = m2.animations[anim_index].duration ?? 0;
 				}
 			}
 
@@ -1174,6 +1200,7 @@ class M2Renderer {
 
 			this._upload_queue.push({
 				file_data_id, draw_calls, texture_loads, bounding_box,
+				sphere: get_model_sphere(m2.vertices, bounding_box),
 				bones, bone_count, anim_index, anim_duration,
 				global_loops, global_seq_times,
 				...geo
@@ -1277,6 +1304,7 @@ class M2Renderer {
 		entry.texture_ids = texture_ids;
 		entry.instance_buffer = instance_buffer;
 		entry.bounding_box = data.bounding_box;
+		entry.sphere = data.sphere;
 		entry.queued = false;
 
 		// animation state
@@ -1310,7 +1338,8 @@ class M2Renderer {
 		}
 	}
 
-	_update_animations(dt) {
+	// only moves the time on, as poses are not needed for models which turn out to be off screen
+	_advance_animations(dt) {
 		const dt_ms = dt * 1000;
 
 		for (const entry of this._model_cache.values()) {
@@ -1332,6 +1361,15 @@ class M2Renderer {
 				}
 			}
 
+			entry.pose_outdated = true;
+		}
+	}
+
+	_update_poses() {
+		for (const entry of this._model_cache.values()) {
+			if (!entry.pose_outdated || entry.visible_count === 0)
+				continue;
+
 			// compute bone matrices
 			compute_bone_matrices(
 				entry.bones, entry.anim_index, entry.anim_time,
@@ -1341,7 +1379,49 @@ class M2Renderer {
 			// upload to GPU
 			entry.bone_ubo.set_mat4_array(0, entry.bone_matrices, entry.bone_count);
 			entry.bone_ubo.upload();
+			entry.pose_outdated = false;
 		}
+	}
+
+	_cull_instances(view, proj) {
+		const planes = get_frustum_planes(this._frustum_planes, view, proj);
+
+		for (const entry of this._model_cache.values()) {
+			if (!entry.vao || entry.instance_count === 0)
+				continue;
+
+			const visible = entry.instance_visible;
+			let changed = false;
+
+			for (let i = 0; i < entry.instance_count; i++) {
+				const is_visible = is_sphere_visible(planes, entry.instance_spheres, i * 4) ? 1 : 0;
+				if (visible[i] !== is_visible) {
+					visible[i] = is_visible;
+					changed = true;
+				}
+			}
+
+			if (changed)
+				this._upload_visible_instances(entry);
+		}
+	}
+
+	_upload_visible_instances(entry) {
+		const matrices = this._visible_matrices;
+		let count = 0;
+
+		for (let i = 0; i < entry.instance_count; i++) {
+			if (entry.instance_visible[i])
+				matrices.set(entry.instance_matrices[i], count++ * 16);
+		}
+
+		entry.visible_count = count;
+		if (count === 0)
+			return;
+
+		const gl = this.gl;
+		gl.bindBuffer(gl.ARRAY_BUFFER, entry.instance_buffer);
+		gl.bufferSubData(gl.ARRAY_BUFFER, 0, matrices, 0, count * 16);
 	}
 
 	_rebuild_instance_buffers(camera_pos) {
@@ -1366,17 +1446,26 @@ class M2Renderer {
 				}
 			}
 
-			entry.instance_count = matrices.length;
+			const count = matrices.length;
+			entry.instance_count = count;
+			entry.instance_matrices = matrices;
+			entry.instance_spheres = new Float32Array(count * 4);
 
-			if (matrices.length === 0)
+			// nothing is visible yet, so that _cull_instances() fills the buffer
+			entry.instance_visible = new Uint8Array(count);
+			entry.visible_count = 0;
+
+			if (count === 0)
 				continue;
 
-			const buf = new Float32Array(matrices.length * 16);
-			for (let i = 0; i < matrices.length; i++)
-				buf.set(matrices[i], i * 16);
+			for (let i = 0; i < count; i++)
+				set_world_sphere(entry.instance_spheres, i * 4, entry.sphere, matrices[i]);
+
+			if (this._visible_matrices.length < count * 16)
+				this._visible_matrices = new Float32Array(count * 16);
 
 			gl.bindBuffer(gl.ARRAY_BUFFER, entry.instance_buffer);
-			gl.bufferData(gl.ARRAY_BUFFER, buf, gl.DYNAMIC_DRAW);
+			gl.bufferData(gl.ARRAY_BUFFER, count * 64, gl.DYNAMIC_DRAW);
 		}
 	}
 

@@ -314,12 +314,7 @@ class SKELLoader {
 		if (this.animFiles.has(animation_index))
 			return true;
 
-		let animation = this.animations[animation_index];
-
-		if ((animation.flags & 0x40) === 0x40) {
-			while ((animation.flags & 0x40) === 0x40)
-				animation = this.animations[animation.aliasNext];
-		}
+		const animation = this.animations[M2Generics.resolve_animation_alias(this.animations, animation_index)];
 
 		if (!this.animFileIDs)
 			return false;
@@ -410,13 +405,7 @@ class SKELLoader {
 			return;
 
 		for (let i = 0; i < this.animations.length; i++) {
-			let animation = this.animations[i];
-
-			// if animation is an alias, resolve it
-			if ((animation.flags & 0x40) === 0x40) {
-				while ((animation.flags & 0x40) === 0x40)
-					animation = this.animations[animation.aliasNext];
-			}
+			const animation = this.animations[M2Generics.resolve_animation_alias(this.animations, i)];
 
 			if ((animation.flags & 0x20) === 0x20) {
 				log.write('Skipping .anim loading for ' + AnimMapper.get_anim_name(animation.id) + ' because it should be in SKEL');

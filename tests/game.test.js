@@ -206,6 +206,21 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.equal(results[0].error.code, 'GPU_REQUIRED');
 	});
 
+	test('water in the map viewer has the color of its zone', async () => {
+		const provider = new (require_source('map-viewer/FogDataProvider'))(0);
+		await provider.load();
+
+		const colors = [[630, 170, -8830], [-3700, 60, -10350]].map(position => {
+			provider.update(position);
+			const { close_river_color, close_ocean_color } = provider.liquid_colors;
+			return [...close_river_color, ...close_ocean_color];
+		});
+
+		// Stormwind and the Swamp of Sorrows
+		assert.ok(colors.flat().every(value => value > 0 && value < 1), JSON.stringify(colors));
+		assert.notDeepEqual(colors[0], colors[1]);
+	});
+
 	test('tables can be queried', async () => {
 		assert.ok((await call('list_tables', { query: 'creature display' })).tables.includes('CreatureDisplayInfo'));
 

@@ -10,6 +10,7 @@
 - Added an option to export particle emitters, which become empties with their settings in Blender (glTF, GLB and Blend).
 - Improved the camera of model previews, which now frames the visible model. Many characters and creatures were far too small, or out of view.
 - Improved the list of skins, which now has the versions of items with glows and other effects.
+- Improved the speed of the map viewer, which is about three times as fast in cities. Buildings and doodads outside of the view are no longer drawn.
 - Fixed many creatures being shown with the skin of another creature.
 - Fixed creatures being exported without textures, with the skin of another creature or with all of their geosets at once, unless they were being previewed.
 - Fixed nothing happening when starting WowExport-Blender again while its window is minimized.
@@ -20,6 +21,10 @@
 - Fixed glows and other effects of OBJ models in Blender which need a second UV layer, without having to export it.
 - Fixed additive glows of buildings being imported into Blender as ordinary transparency from glTF files.
 - Fixed signs, banners and other game objects missing from exports of map tiles.
+- Fixed some textures being black in previews and the map viewer, such as the banners of Stormwind.
+- Fixed the map viewer using the same light, sky, fog and color of water everywhere on a map. Each zone now has its own.
+- Fixed water in the map viewer being black or green, and lava and ground fog having the wrong color or no texture. This could change with each visit.
+- Fixed the app freezing in the map viewer near a few doodads, and when exporting these with animations.
 - Fixed white shapes in exports of items, for glows and other effects which the selected skin does not have.
 
 ## 0.3.1 (23-12-2026)

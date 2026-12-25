@@ -9,6 +9,8 @@
 // which animation is playing, and have a single entry which is never in .anim files.
 const NO_GLOBAL_SEQUENCE = 0xFFFF;
 
+const ANIM_FLAG_ALIAS = 0x40;
+
 class M2Track {
 	/**
 	 * Construct a new M2Track instance.
@@ -258,4 +260,27 @@ function read_caa_bb(data) {
 	return { min: data.readFloatLE(3), max: data.readFloatLE(3) };
 }
 
-module.exports = { NO_GLOBAL_SEQUENCE, M2Track, read_m2_array_array, read_m2_track, read_m2_track_base, read_caa_bb, patch_track_animation }
+/**
+ * Get the index of the animation which an alias stands for. Some models have aliases which only
+ * lead back to themselves, or to animations that do not exist. These are used like any other.
+ * @param {Array<{ flags: number, aliasNext: number }>} animations
+ * @param {number} index
+ * @returns {number} the same index if this animation is not an alias
+ */
+function resolve_animation_alias(animations, index) {
+	const visited = new Set();
+
+	while ((animations[index]?.flags & ANIM_FLAG_ALIAS) !== 0) {
+		visited.add(index);
+
+		const next = animations[index].aliasNext;
+		if (visited.has(next) || !animations[next])
+			break;
+
+		index = next;
+	}
+
+	return index;
+}
+
+module.exports = { NO_GLOBAL_SEQUENCE, M2Track, resolve_animation_alias, read_m2_array_array, read_m2_track, read_m2_track_base, read_caa_bb, patch_track_animation }

@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const core = require('../core');
@@ -15,6 +18,7 @@ const WMOShaderMapper = require('../3D/WMOShaderMapper');
 const ADTLoader = require('../3D/loaders/ADTLoader');
 const listfile = require('../casc/listfile');
 const log = require('../log');
+const { get_frustum_planes, get_local_planes, is_box_visible, get_vertex_box } = require('./culling');
 
 const DEG_TO_RAD = Math.PI / 180;
 const MAP_COORD_BASE = constants.GAME.MAP_COORD_BASE;
@@ -694,6 +698,9 @@ class WMORenderer {
 		this._culled_dirty = false;
 		this._disposed = false;
 
+		this._frustum_planes = new Float32Array(24);
+		this._local_planes = new Float32Array(24);
+
 		this._selected_id = 0;
 		this._selected_instance = null;
 		this._bbox_vao = null;
@@ -885,6 +892,8 @@ class WMORenderer {
 		ctx.set_cull_face(false);
 		ctx.set_blend(false);
 
+		const planes = get_frustum_planes(this._frustum_planes, view, proj);
+		const local_planes = this._local_planes;
 		let drawn = 0;
 
 		for (const entry of this._model_cache.values()) {
@@ -892,11 +901,21 @@ class WMORenderer {
 				continue;
 
 			for (const inst of entry.culled_instances) {
-				shader.set_uniform_mat4('u_model', false, inst.matrix);
+				get_local_planes(local_planes, planes, inst.matrix);
+				let is_visible = false;
 
 				for (const group of entry.groups) {
 					if (inst.visible_groups && !inst.visible_groups.has(group.group_index))
 						continue;
+
+					if (!is_box_visible(local_planes, group.box))
+						continue;
+
+					if (!is_visible) {
+						shader.set_uniform_mat4('u_model', false, inst.matrix);
+						is_visible = true;
+						drawn++;
+					}
 
 					group.vao.bind();
 
@@ -918,8 +937,6 @@ class WMORenderer {
 						gl.drawElements(gl.TRIANGLES, dc.count, gl.UNSIGNED_SHORT, dc.start * 2);
 					}
 				}
-
-				drawn++;
 			}
 		}
 
@@ -1239,7 +1256,7 @@ class WMORenderer {
 					if (draw_calls.length === 0)
 						continue;
 
-					group_data.push({ ...geo, draw_calls, group_index: i });
+					group_data.push({ ...geo, draw_calls, group_index: i, box: get_vertex_box(group.vertices) });
 				} catch (e) {
 					group_meta.push({ flags: 0, bb_min: null, bb_max: null, ofs_portals: 0, num_portals: 0 });
 					log.write('Failed to load WMO group ' + i + ' for ' + file_data_id + ': ' + e.message);
@@ -1409,7 +1426,7 @@ class WMORenderer {
 
 		vao.set_index_buffer(geo.index_data);
 
-		entry.groups.push({ vao, draw_calls: geo.draw_calls, group_index: geo.group_index });
+		entry.groups.push({ vao, draw_calls: geo.draw_calls, group_index: geo.group_index, box: geo.box });
 	}
 
 	_rebuild_culled_lists(camera_pos) {
