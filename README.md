@@ -18,23 +18,27 @@ This page covers what the fork adds. For the full feature list, the roadmap and 
 ## What this fork adds
 
 ### Blender 5.0+ extension
-- Imports OBJ, glTF/GLB and complete map tiles, from the import menu or by dropping files into Blender.
-- Recreates materials from the original shaders, including texture animations and terrain blending.
+- Imports OBJ, glTF/GLB and complete map tiles, from the import menu or by dropping files into Blender. **Import Last Export** in the sidebar imports everything you exported last, without having to find the files.
+- Recreates materials from the original shaders, including glows, reflections, texture animations and terrain blending.
+- Turns exported animations into Blender Actions, which can be switched in the sidebar. Footsteps, attack hits and other events become pose markers.
+- Fades surfaces and changes their color during animations like the game does. Effects which are only visible during an attack no longer cover the model all the time, and skies go from night to day.
+- Lights rooms like they are in the game, including windows which are lit at night, and adds the shading of terrain.
+- Has flares, beams and similar parts always face the camera, except on models which are placed in buildings or on maps.
+- Adds empties for attachment points and particle emitters, and the cameras of portraits, if you exported them.
 - Scatters grass, flowers and pebbles over map tiles using the game's own placement data. Density and the amount shown in the viewport can be changed at any time from the sidebar.
 - Imports water, lava and slime, both on map tiles and inside buildings and dungeons ([#488](https://github.com/Kruithne/wow.export/issues/488)).
-- Turns exported animations into Blender Actions.
 - Uses features of Blender 5.2 where available, such as texture animations without keyframes.
 - Can be installed from the Blender screen in the app.
 
-The original add-on is still included for older versions of Blender.
+See [KB012](src/help_docs/KB012_BLENDER_IMPORT.md) for how to use it. The original add-on is still included for Blender 2.8 to 4.5, and imports OBJ files.
 
 ### Mounts & Pets tab
 Lists every mount and battle pet that players can collect, rather than having to know which creature or model it is. Filter them by where they come from, by type of mount or by family of pet. Those with several looks can be previewed and exported with each of them.
 
 ### Export to .blend
-Models, creatures, decor, characters and maps can be exported straight to `.blend` files with their textures packed inside. This needs Blender 5.0 or newer installed, which the app runs in the background.
+Models, creatures, mounts, pets, decor, characters and maps can be exported straight to `.blend` files with their textures packed inside. This needs Blender 5.0 or newer installed, which the app runs in the background. The extension is not needed for it.
 
-Models are built in Blender directly, without a glTF file in between. A detailed human with all of its 424 animations takes about 4 seconds, down from 7.5 seconds in version 0.3.2. This was measured in Blender 5.3 on a Ryzen 7 9800X3D.
+Models are built in Blender directly, without a glTF file in between. A detailed human with all of its 424 animations takes about 4 seconds this way, instead of 7.5 seconds. This was measured in Blender 5.3 on a Ryzen 7 9800X3D, and does not include starting Blender, which is done once for each export.
 
 **Batch Blends** puts every skin of a model in one file. A menu in Blender switches between them, changing geosets and textures like the skin list in the app does.
 
@@ -51,7 +55,7 @@ They can search, describe and export models, creatures, NPCs, mounts, pets, text
 See [KB019](src/help_docs/KB019_MAP_VIEWER.md) for how to use the map viewer.
 
 ### Faster map imports
-Nine map tiles around Stormwind (about 16,800 objects) import in under 40 seconds, compared with about 13 minutes using the original add-on. This was measured in Blender 5.2.2 on a Ryzen 7 9800X3D; your times will vary.
+Nine map tiles around Stormwind (about 16,800 objects) import in about 30 seconds, compared with about 13 minutes using the original add-on. This was measured in Blender 5.2.2 on a Ryzen 7 9800X3D, without foliage and game objects; your times will vary.
 
 ### Faster app
 **Map tiles export about twice as fast**, and tabs with a lot of content open sooner:
@@ -86,14 +90,10 @@ The exported files are identical to those of version 0.3.0, which the times are 
 
 ### Other export fixes
 - glTF exports include transparency and double-sided materials, so leaves, hair and cloth look right in any program that supports glTF ([#409](https://github.com/Kruithne/wow.export/issues/409)). Glowing surfaces are exported as transparent, as glTF has no equivalent, but the Blender extension recreates them.
-- glTF exports include animation events such as footsteps and attack hits, which become pose markers in Blender.
+- glTF exports include animation events such as footsteps and attack hits.
 - Bones which move on their own, such as spinning parts, do so in every animation of glTF exports.
-- Surfaces fade and change color during animations in Blender like they do in the game. Effects which are only visible during an attack no longer cover the model all the time.
-- Buildings have their glows and reflections in Blender, including windows which are lit at night.
-- Rooms are lit in Blender like they are in the game, and terrain has its shading.
-- Flares, beams and similar parts of models always face the camera in Blender.
-- glTF exports can include the size creatures have in the game, the cameras of their portraits, and their particle emitters. In Blender, emitters are empties with the settings needed to recreate the effect.
-- glTF exports can include attachment points, which become empties in Blender for placing weapons, armor and effects ([#223](https://github.com/Kruithne/wow.export/issues/223)).
+- glTF and `.blend` exports can include the size creatures have in the game, the cameras of their portraits, and their particle emitters. In Blender, emitters are empties with the settings needed to recreate the effect.
+- glTF and `.blend` exports can include attachment points, which become empties in Blender for placing weapons, armor and effects ([#223](https://github.com/Kruithne/wow.export/issues/223)).
 - WMOs can be exported with their collision, which is imported into Blender as a wireframe. This uses the **Export Model Collision** setting ([#227](https://github.com/Kruithne/wow.export/issues/227)).
 - glTF animations work when exporting without the bone prefix.
 - Cancelling an export no longer causes missing textures or doodads in the next one.
