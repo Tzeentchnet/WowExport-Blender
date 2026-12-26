@@ -10,7 +10,7 @@ WowExport-Blender exports models, maps, textures and data of World of Warcraft, 
 - **Only commit, push or tag when asked.** This includes starting the release workflow. Pushing a tag should start it, but has not done so in this fork. If there is no run for the tag, use `gh workflow run deploy.yml --repo Tzeentchnet/WowExport-Blender --ref <tag>`.
 - **Leave the data of the installed app alone.** Its settings and cache are in a folder named `WowExport-Blender` (see the top of `src/default_config.jsonc`). Debug and release builds use the same folder, see [Testing in the app](#testing-in-the-app).
 - **Building deletes `bin/<build>` first.** Ask before replacing a build that you did not create. In debug builds, `bin/win-x64-debug/src` is a link to `src`, so remove this link before deleting the folder in any other way.
-- **Keep the licenses apart.** `addons/blender` and `prototypes/direct-blend/model-to-blend.js` are GPL-2.0-or-later, everything else is MIT. Do not copy code out of them.
+- **Keep the licenses apart.** `addons/blender`, `prototypes/direct-blend/model-to-blend.js`, and `scene_builder.py` and `worker.py` in `prototypes/direct-scene` are GPL-2.0-or-later, everything else is MIT. Do not copy code out of them.
 - **Keep the headers of files**, and add the one for changed or new files as described in CONTRIBUTING.md.
 - **Ask before adding dependencies** or changing the build process.
 

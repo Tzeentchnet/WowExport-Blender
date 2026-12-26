@@ -2,6 +2,8 @@
 
 December 24, 2026, for version 0.3.2. This is a prototype, nothing in the app uses it.
 
+A later investigation keeps Blender, but [builds scenes without glTF](../direct-scene/README.md). It also found that glTF takes a larger part of the time for characters than for the models below.
+
 **Question:** can `.blend` files be created directly from the files of the game, instead of converting them to another format first?
 
 **Answer:** yes, the prototype does so for animated models, and Blender 5.0, 5.2 and 5.3 open the result. But replacing the current export is not worth it for speed alone. The conversion is a small part of the time, most of it can be saved in simpler ways, and all of the material, skeleton and foliage code would have to exist twice.

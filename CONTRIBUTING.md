@@ -15,7 +15,7 @@ For large changes, new third-party libraries or changes to the build process, pl
 ### Licensing
 Contributions are accepted under the license of the code they change:
 - The Blender extension and add-on in `addons/blender` use the GNU General Public License, version 2 or later.
-- `prototypes/direct-blend/model-to-blend.js` is based on the extension, so it is also under the GPL, version 2 or later. Nothing in the app uses it.
+- `prototypes/direct-blend/model-to-blend.js`, and `scene_builder.py` and `worker.py` in `prototypes/direct-scene`, are based on the extension, so they are also under the GPL, version 2 or later. Nothing in the app uses them.
 - Everything else uses the [MIT License](LICENSE).
 
 Keep existing copyright and license notices in place, and credit the source of any code that is not your own.
