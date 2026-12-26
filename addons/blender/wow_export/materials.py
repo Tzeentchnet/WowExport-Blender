@@ -56,11 +56,11 @@ _M2_SHADERS = (
     ('Opaque_AddAlpha_Wgt', 'T1_T2'),
     ('Opaque_Mod_Add_Wgt', 'T1_Env'),
     ('Opaque_Mod2xNA_Alpha_UnshAlpha', 'T1_Env_T1'),
-    ('Mod', 'T1'),  # Dual_Crossfade, driven by animated weights
+    ('Mod_Dual_Crossfade', 'T1_T1_T1'),
     ('Mod', 'EdgeFade_T1'),  # Depth
     ('Opaque_Mod2xNA_Alpha_Alpha', 'T1_T1_T1'),
     ('Mod_Mod', 'EdgeFade_T1_T2'),
-    ('Mod', 'T1_T2'),  # Masked_Dual_Crossfade, driven by animated weights
+    ('Mod_Masked_Dual_Crossfade', 'T1_T1_T1_T2'),
     ('Opaque_Alpha', 'T1_T1'),
     ('Opaque_Mod2xNA_Alpha_UnshAlpha', 'T1_Env_T2'),
     ('Mod', 'EdgeFade_Env'),  # Depth
@@ -127,6 +127,7 @@ class M2Surface:
     tint: Track | None = None
     opacity: list = field(default_factory=list)  # Tracks, multiplied with each other
     glow: Track | None = None  # strength of the texture which some shaders add on top
+    fades: list = field(default_factory=list)  # how much of the second and third texture replaces the first, None for all of it
     layers: list = field(default_factory=list)  # further surfaces, drawn on top of this one
 
 
@@ -483,7 +484,17 @@ def _drive_socket(socket, axis, obj, name):
 # M2
 
 
-def _m2_combine(b, shader, t, glow=1.0):
+def _crossfade(b, samples, fades):
+    """Fade from the first texture to each of the others."""
+    color, alpha = samples[0]
+    for (next_color, next_alpha), amount in zip(samples[1:], fades):
+        color = b.mix(color, next_color, amount)
+        alpha = b.add(b.mul(alpha, b.invert(amount)), b.mul(next_alpha, amount))
+
+    return color, alpha
+
+
+def _m2_combine(b, shader, t, glow=1.0, fades=()):
     """Return (colour, alpha or None, additive light or None)."""
     c1, a1 = t[0]
     if len(t) > 1:
@@ -553,6 +564,11 @@ def _m2_combine(b, shader, t, glow=1.0):
             return b.modulate(c1, b.mix((1.0, 1.0, 1.0), c2, a2)), a1, None
         case 'Mod_Mod_Mod_Const':
             return b.modulate(b.modulate(c1, c2), c3), b.mul(b.mul(a1, a2), a3), None
+        case 'Mod_Dual_Crossfade':
+            return *_crossfade(b, t, fades), None
+        case 'Mod_Masked_Dual_Crossfade':
+            color, alpha = _crossfade(b, t[:3], fades)
+            return color, b.mul(alpha, t[3][1]), None
         case 'Mod':
             return c1, a1, None
 
@@ -561,8 +577,10 @@ def _m2_combine(b, shader, t, glow=1.0):
 
 _THREE_TEXTURES = {
     'Opaque_Mod2xNA_Alpha_Add', 'Opaque_Mod2xNA_Alpha_3s', 'Opaque_Mod2xNA_Alpha_UnshAlpha',
-    'Opaque_Mod2xNA_Alpha_Alpha', 'Guild', 'Guild_Opaque', 'Mod_Mod_Mod_Const',
+    'Opaque_Mod2xNA_Alpha_Alpha', 'Guild', 'Guild_Opaque', 'Mod_Mod_Mod_Const', 'Mod_Dual_Crossfade',
 }
+
+_CROSSFADES = {'Mod_Dual_Crossfade', 'Mod_Masked_Dual_Crossfade'}
 
 
 def weighted_texture(shader_id, texture_count):
@@ -572,7 +590,14 @@ def weighted_texture(shader_id, texture_count):
     }.get(m2_shader_names(shader_id, texture_count)[0])
 
 
+def is_crossfade(shader_id, texture_count):
+    return m2_shader_names(shader_id, texture_count)[0] in _CROSSFADES
+
+
 def _textures_used(shader):
+    if shader == 'Mod_Masked_Dual_Crossfade':
+        return 4
+
     if shader in _THREE_TEXTURES:
         return 3
 
@@ -582,13 +607,17 @@ def _textures_used(shader):
 def _m2_layer(b, surface, settings, fps):
     pixel, vertex = m2_shader_names(surface.shader, surface.texture_count)
 
+    if pixel in _CROSSFADES and not surface.fades:
+        # exported by an earlier version, without the strength of each texture.
+        pixel = 'Mod'
+
     needed = _textures_used(pixel)
     if any(image is None for image in surface.textures[:needed]) or len(surface.textures) < needed:
         # a layer was not exported; the first texture alone is the closest match.
         pixel = 'Mod' if pixel.startswith(('Mod', 'Guild')) and pixel != 'Guild_Opaque' else 'Opaque'
         needed = 1
 
-    glow = 1.0 if surface.glow is None else _follow_track(b, surface.glow, fps)
+    glow, *fades = [1.0 if track is None else _follow_track(b, track, fps) for track in (surface.glow, *surface.fades)]
 
     slots = vertex.split('_')
     faded = slots[0] == 'EdgeFade'
@@ -621,7 +650,7 @@ def _m2_layer(b, surface, settings, fps):
         else:
             samples.append(_sample(b, image, coordinate(slot)))
 
-    color, alpha, extra = _m2_combine(b, pixel, samples, glow)
+    color, alpha, extra = _m2_combine(b, pixel, samples, glow, fades)
     if faded:
         alpha = _edge_fade(b) if alpha is None else b.mul(alpha, _edge_fade(b))
 

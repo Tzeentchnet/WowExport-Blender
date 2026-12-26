@@ -6,6 +6,7 @@
  */
 const { NO_GLOBAL_SEQUENCE } = require('./loaders/M2Generics');
 const ShaderMapper = require('./ShaderMapper');
+const M2Effects = require('./M2Effects');
 
 // Pixel shaders which fade one of their textures on its own, usually a glow.
 const WEIGHTED_TEXTURES = {
@@ -15,9 +16,11 @@ const WEIGHTED_TEXTURES = {
 	Combiners_Opaque_Mod2xNA_Alpha_UnshAlpha: 2
 };
 
-const MAX_OPACITY = 32767;
+// Pixel shaders which fade from their first texture to the second and third, such as clouds which
+// have another one for each time of the day.
+const CROSSFADES = new Set(['Combiners_Mod_Dual_Crossfade', 'Combiners_Mod_Masked_Dual_Crossfade']);
 
-const NO_TINT = [1, 1, 1];
+const MAX_OPACITY = 32767;
 
 const round = value => Math.round(value * 10000) / 10000;
 const convert_opacity = value => round(Math.min(Math.max(value / MAX_OPACITY, 0), 1));
@@ -46,13 +49,14 @@ const get_keyframes = (track, index, convert) => {
 	return { times: timestamps.map(time => time / 1000), values };
 };
 
-/**
- * Get the value for models which are not animated. Some surfaces fade in at the start of an
- * animation, so opacity is as high as it gets. Those which are hidden all the time remain so.
- * @param {Array} [values]
- * @returns {number|number[]|undefined}
- */
-const get_still_value = values => typeof values?.[0] === 'number' ? Math.max(...values) : values?.[0];
+// The value for models which are not animated. Some surfaces fade in at the start of an animation,
+// so opacity is as high as it gets. Those which are hidden all the time remain so.
+const get_highest = values => values && Math.max(...values);
+const get_first = values => values?.[0];
+
+const TINT = { convert: convert_tint, neutral: [1, 1, 1], get_still_value: get_first };
+const OPACITY = { convert: convert_opacity, neutral: 1, get_still_value: get_highest };
+const FADE = { convert: convert_opacity, neutral: 1, get_still_value: get_first };
 
 /**
  * Collects the opacity and tint of the surfaces of models, which change during animations. These
@@ -71,15 +75,16 @@ class SurfaceTracks {
 	 * @param {Array} model.animations
 	 * @param {function} model.get_source - Maps the index of an animation to { colors, weights, index } with its tracks.
 	 * @param {boolean} is_animated - Without this, everything is as it is during Stand.
-	 * @returns {function} Gets { tint, opacity, glow } for a texture unit, which are indices of this.tracks.
+	 * @returns {function} Gets { tint, opacity, glow, fades } for a texture unit, which are indices of
+	 * this.tracks. Fades are for the second and third texture, null if these are at full strength.
 	 */
 	addModel({ m2, animations, get_source }, is_animated) {
 		const stand_index = Math.max(animations.findIndex(e => e.id === 0 && e.variationIndex === 0), 0);
 		const known = new Map();
 
-		const add = (key, get_track, convert, neutral) => {
+		const add = (key, get_track, kind) => {
 			if (!known.has(key)) {
-				const track = this._describe(animations, stand_index, get_source, get_track, convert, neutral, is_animated);
+				const track = this._describe(animations, stand_index, get_source, get_track, kind, is_animated);
 				known.set(key, track === null ? undefined : this._addTrack(track));
 			}
 
@@ -87,29 +92,18 @@ class SurfaceTracks {
 		};
 
 		return texUnit => {
-			const color = texUnit?.colorIndex;
-			const weight = m2.transparencyLookup[texUnit?.textureWeightComboIndex];
-			const opacity = [];
-			let tint;
+			const { color_idx, opacity_idx, tex_weight_idxs } = M2Effects.get_indices(m2, texUnit);
+			const add_color = (name, kind) => color_idx === -1 ? undefined : add(name + color_idx, source => source.colors?.[color_idx][name], kind);
+			const add_weight = (idx, name, kind) => idx === -1 ? undefined : add(name + idx, source => source.weights?.[idx], kind);
 
-			if (color < m2.colors.length) {
-				tint = add('tint' + color, source => source.colors?.[color].color, convert_tint, NO_TINT);
-				opacity.push(add('alpha' + color, source => source.colors?.[color].alpha, convert_opacity, 1));
-			}
+			const tint = add_color('color', TINT);
+			const opacity = [add_color('alpha', OPACITY), add_weight(opacity_idx, 'weight', OPACITY)].filter(e => e !== undefined);
 
-			if (weight < m2.textureWeights.length)
-				opacity.push(add('weight' + weight, source => source.weights?.[weight], convert_opacity, 1));
+			const pixel_shader = texUnit && ShaderMapper.getPixelShader(texUnit.textureCount, texUnit.shaderID);
+			const glow = add_weight(tex_weight_idxs[WEIGHTED_TEXTURES[pixel_shader]] ?? -1, 'weight', OPACITY);
+			const fades = CROSSFADES.has(pixel_shader) ? tex_weight_idxs.slice(1).map(idx => add_weight(idx, 'fade', FADE) ?? null) : undefined;
 
-			let glow;
-			if (texUnit) {
-				const texture = WEIGHTED_TEXTURES[ShaderMapper.getPixelShader(texUnit.textureCount, texUnit.shaderID)];
-				const glow_weight = m2.transparencyLookup[texUnit.textureWeightComboIndex + texture];
-				if (glow_weight < m2.textureWeights.length)
-					glow = add('weight' + glow_weight, source => source.weights?.[glow_weight], convert_opacity, 1);
-			}
-
-			const tracks = opacity.filter(e => e !== undefined);
-			return { tint, opacity: tracks.length > 0 ? tracks : undefined, glow };
+			return { tint, opacity: opacity.length > 0 ? opacity : undefined, glow, fades };
 		};
 	}
 
@@ -131,7 +125,7 @@ class SurfaceTracks {
 	 * @private
 	 * @returns {object|null} null if the track has no effect.
 	 */
-	_describe(animations, stand_index, get_source, get_track, convert, neutral, is_animated) {
+	_describe(animations, stand_index, get_source, get_track, { convert, neutral, get_still_value }, is_animated) {
 		const stand_source = get_source(stand_index);
 		const track = get_track(stand_source);
 		const interpolation = track?.interpolation === 0 ? 'STEP' : 'LINEAR';

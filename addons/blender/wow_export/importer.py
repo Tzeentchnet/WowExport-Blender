@@ -387,18 +387,18 @@ class Importer:
             index = lookup[slot] if slot < len(lookup) else 0xFFFF
             transforms.append(table[index] if index < len(table) else None)
 
-        tint, opacity, glow = _meta_tracks(meta, unit)
+        tint, opacity, glow, fades = _meta_tracks(meta, unit)
         return materials.M2Surface(
             textures=paths, blend=render['blendingMode'], flags=render['flags'], shader=unit['shaderID'],
-            texture_count=count, transforms=transforms, tint=tint, opacity=opacity, glow=glow,
+            texture_count=count, transforms=transforms, tint=tint, opacity=opacity, glow=glow, fades=fades,
         )
 
     def _m2_material(self, name, load, layers):
         """layers have whatever identifies their textures, which load turns into images."""
         # without its texture, a layer would cover the one below.
-        layers = [replace(e, textures=e.textures[:3]) for i, e in enumerate(layers) if i == 0 or (e.textures and e.textures[0] is not None)]
+        layers = [replace(e, textures=e.textures[:4 if e.fades else 3]) for i, e in enumerate(layers) if i == 0 or (e.textures and e.textures[0] is not None)]
         key = ('m2', name, *(
-            (tuple(e.textures), e.blend, e.flags & 0x5, e.shader, e.texture_count, json.dumps(e.transforms), e.tint, tuple(e.opacity), e.glow)
+            (tuple(e.textures), e.blend, e.flags & 0x5, e.shader, e.texture_count, json.dumps(e.transforms), e.tint, tuple(e.opacity), e.glow, tuple(e.fades))
             for e in layers))
 
         def create():
@@ -881,6 +881,7 @@ def _gltf_layer(info, sources, tracks):
         tint=tracks[info['tint']] if 'tint' in info else None,
         opacity=[tracks[index] for index in info.get('opacity', ())],
         glow=tracks[info['glow']] if 'glow' in info else None,
+        fades=[None if index is None else tracks[index] for index in info.get('fades', ())],
     )
 
 
@@ -907,11 +908,15 @@ def _gltf_tracks(gltf, skeleton):
     return tracks
 
 
+# the weights of these texture units are only for their textures, and do not fade the surface itself.
+_UNIT_FLAG_KEEP_OPACITY = 0x40
+
+
 def _meta_tracks(meta, unit):
-    """Tint, opacity and strength of glows from the metadata of an OBJ, which look like the Stand animation."""
+    """Tint, opacity and strength of textures from the metadata of an OBJ, which look like the Stand animation."""
     stand = meta.get('standAnimation', 0)
 
-    def read(track, convert):
+    def read(track, convert, get_still_value=max):
         # those which loop on their own, or never change, only have one timeline.
         index = stand if track and stand < len(track['timestamps']) else 0
         if not track or not track['timestamps'] or not track['timestamps'][index]:
@@ -920,7 +925,7 @@ def _meta_tracks(meta, unit):
         times, values = track['timestamps'][index], [convert(value) for value in track['values'][index]]
         if track['globalSeq'] == 0xFFFF or all(value == values[0] for value in values):
             # some surfaces fade in at first, so without animations these are as visible as they get.
-            times, values = (), [max(values) if convert is opacity else values[0]]
+            times, values = (), [get_still_value(values)]
             if values[0] in (1.0, [1.0, 1.0, 1.0]):
                 return None
 
@@ -932,18 +937,26 @@ def _meta_tracks(meta, unit):
     def opacity(value):
         return min(max(value / 0x7FFF, 0.0), 1.0)
 
+    def first(values):
+        return values[0]
+
+    def weight(texture):
+        index = find(meta.get('transparencyLookup', ()), unit.get('textureWeightComboIndex', 0xFFFF) + texture)
+        return find(meta.get('textureWeights', ()), 0xFFFF if index is None else index)
+
     color = find(meta.get('colors', ()), unit.get('colorIndex', 0xFFFF)) or {}
-    weight = find(meta.get('transparencyLookup', ()), unit.get('textureWeightComboIndex', 0xFFFF))
-    weight = find(meta.get('textureWeights', ()), 0xFFFF if weight is None else weight)
+    faded = [read(color.get('alpha'), opacity)]
+    if not unit.get('flags', 0) & _UNIT_FLAG_KEEP_OPACITY:
+        faded.append(read(weight(0), opacity))
 
-    glow = None
     texture = materials.weighted_texture(unit['shaderID'], unit['textureCount'])
-    if texture is not None:
-        glow = find(meta.get('transparencyLookup', ()), unit.get('textureWeightComboIndex', 0xFFFF) + texture)
-        glow = read(find(meta.get('textureWeights', ()), 0xFFFF if glow is None else glow), opacity)
+    glow = None if texture is None else read(weight(texture), opacity)
 
-    faded = [read(color.get('alpha'), opacity), read(weight, opacity)]
-    return read(color.get('color'), list), [track for track in faded if track], glow
+    fades = []
+    if materials.is_crossfade(unit['shaderID'], unit['textureCount']):
+        fades = [read(weight(index), opacity, first) for index in (1, 2)]
+
+    return read(color.get('color'), list, first), [track for track in faded if track], glow, fades
 
 
 def _image_name(root, index):
