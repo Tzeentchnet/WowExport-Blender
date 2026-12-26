@@ -1,4 +1,7 @@
 #version 300 es
+// Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+// Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+// Changes copyright (c) 2026 Tzeentchnet
 precision highp float;
 precision highp sampler2DArray;
 
@@ -61,13 +64,13 @@ void main() {
 	vec2 tc0 = chunk_uv * (8.0 / u_layer_scale[0]);
 	vec3 terrain_color = sample_slot(u_diffuse_slot[0], tc0).rgb;
 
+	// note: with break or continue in this loop, Windows would not use the mipmaps of textures
 	for (int i = 1; i < 8; i++) {
-		if (i >= u_layer_count)
-			break;
-
-		vec2 tc = chunk_uv * (8.0 / u_layer_scale[i]);
-		vec3 layer_color = sample_slot(u_diffuse_slot[i], tc).rgb;
-		terrain_color = mix(terrain_color, layer_color, alphas[i]);
+		if (i < u_layer_count) {
+			vec2 tc = chunk_uv * (8.0 / u_layer_scale[i]);
+			vec3 layer_color = sample_slot(u_diffuse_slot[i], tc).rgb;
+			terrain_color = mix(terrain_color, layer_color, alphas[i]);
+		}
 	}
 
 	terrain_color *= v_color.rgb * 2.0;

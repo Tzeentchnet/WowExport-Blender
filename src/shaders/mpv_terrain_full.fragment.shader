@@ -1,4 +1,7 @@
 #version 300 es
+// Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+// Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+// Changes copyright (c) 2026 Tzeentchnet
 precision highp float;
 precision highp sampler2DArray;
 
@@ -68,16 +71,16 @@ void main() {
 		layer_weights[i] = alphas[i];
 
 	// height-weighted blending
+	// note: with break or continue in these loops, Windows would not use the mipmaps of textures
 	float layer_pcts[8];
 	for (int i = 0; i < 8; i++) {
-		if (i >= u_layer_count) {
+		if (i < u_layer_count) {
+			vec2 tc = chunk_uv * (8.0 / u_layer_scale[i]);
+			float height_val = sample_slot(u_height_slot[i], tc).a;
+			layer_pcts[i] = layer_weights[i] * (height_val * u_height_scale[i] + u_height_offset[i]);
+		} else {
 			layer_pcts[i] = 0.0;
-			continue;
 		}
-
-		vec2 tc = chunk_uv * (8.0 / u_layer_scale[i]);
-		float height_val = sample_slot(u_height_slot[i], tc).a;
-		layer_pcts[i] = layer_weights[i] * (height_val * u_height_scale[i] + u_height_offset[i]);
 	}
 
 	float max_pct = 0.0;
@@ -98,11 +101,10 @@ void main() {
 
 	vec3 terrain_color = vec3(0.0);
 	for (int i = 0; i < 8; i++) {
-		if (i >= u_layer_count)
-			break;
-
-		vec2 tc = chunk_uv * (8.0 / u_layer_scale[i]);
-		terrain_color += sample_slot(u_diffuse_slot[i], tc).rgb * layer_pcts[i];
+		if (i < u_layer_count) {
+			vec2 tc = chunk_uv * (8.0 / u_layer_scale[i]);
+			terrain_color += sample_slot(u_diffuse_slot[i], tc).rgb * layer_pcts[i];
+		}
 	}
 
 	terrain_color *= v_color.rgb * 2.0;
