@@ -1,3 +1,9 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const core = require('../core');
 const constants = require('../constants');
 const ADTLoader = require('../3D/loaders/ADTLoader');
@@ -8,6 +14,8 @@ const GLTexture = require('../3D/gl/GLTexture');
 const BLPFile = require('../casc/blp');
 const TEXLoader = require('../3D/loaders/TEXLoader');
 const listfile = require('../casc/listfile');
+const { get_frustum_planes, is_box_visible } = require('./culling');
+const { set_fog_uniforms } = require('./scene-uniforms');
 
 const MAP_SIZE = constants.GAME.MAP_SIZE;
 const TILE_SIZE = constants.GAME.TILE_SIZE;
@@ -78,7 +86,6 @@ class TerrainRenderer {
 
 		this._vao_pool = [];
 		this._frustum_planes = new Float32Array(24);
-		this._vp_matrix = new Float32Array(16);
 
 		this._grid_vao = null;
 		this._grid_vertex_count = 0;
@@ -498,8 +505,7 @@ class TerrainRenderer {
 			chunk_count: geo.chunk_count,
 			x: geo.x,
 			y: geo.y,
-			bounds_min: geo.bounds_min,
-			bounds_max: geo.bounds_max,
+			box: geo.box,
 			height_data: geo.height_data
 		};
 	}
@@ -775,8 +781,7 @@ class TerrainRenderer {
 			chunk_count: chunk_idx,
 			x: tx,
 			y: ty,
-			bounds_min: tile_min,
-			bounds_max: tile_max,
+			box: [...tile_min, ...tile_max],
 			height_data: {
 				grid: height_grid,
 				cols: h_cols,
@@ -1237,34 +1242,12 @@ class TerrainRenderer {
 	}
 
 	_set_fog_uniforms(shader) {
-		shader.set_uniform_3fv('u_camera_pos', this.camera_pos);
-
-		const fog = this.fog_uniforms;
-		if (this.fog_enabled && fog) {
-			shader.set_uniform_1f('u_fog_enabled', fog.enabled);
-			shader.set_uniform_4fv('u_fog_density_params', fog.density_params);
-			shader.set_uniform_4fv('u_fog_height_plane', fog.height_plane);
-			shader.set_uniform_4fv('u_fog_color_height_rate', fog.color_height_rate);
-			shader.set_uniform_4fv('u_fog_hdensity_end_color', fog.hdensity_end_color);
-			shader.set_uniform_4fv('u_fog_sun_angle_color', fog.sun_angle_color);
-			shader.set_uniform_4fv('u_fog_hcolor_end_dist', fog.hcolor_end_dist);
-			shader.set_uniform_4fv('u_fog_sun_pct_str', fog.sun_pct_str);
-			shader.set_uniform_4fv('u_fog_sun_dir_z_scalar', fog.sun_dir_z_scalar);
-			shader.set_uniform_4fv('u_fog_height_coeff', fog.height_coeff);
-			shader.set_uniform_4fv('u_fog_main_coeff', fog.main_coeff);
-			shader.set_uniform_4fv('u_fog_hdensity_coeff', fog.hdensity_coeff);
-			shader.set_uniform_4fv('u_fog_distances', fog.distances);
-			shader.set_uniform_4fv('u_fog_hend_color_offset', fog.hend_color_offset);
-		} else {
-			shader.set_uniform_1f('u_fog_enabled', 0.0);
-		}
+		set_fog_uniforms(shader, this.camera_pos, this.fog_enabled ? this.fog_uniforms : null);
 	}
 
 	render_full(view_matrix, projection_matrix) {
-		this._compute_frustum(view_matrix, projection_matrix);
-
 		const gl = this.gl;
-		const planes = this._frustum_planes;
+		const planes = get_frustum_planes(this._frustum_planes, view_matrix, projection_matrix);
 		let visible = 0;
 		const cam_cx = this._last_cx;
 		const cam_cy = this._last_cy;
@@ -1281,7 +1264,7 @@ class TerrainRenderer {
 			this._set_fog_uniforms(this.minimap_shader);
 
 			for (const tile of this._tiles.values()) {
-				if (!tile.adt_tex || !this._is_tile_visible(tile, planes))
+				if (!tile.adt_tex || !is_box_visible(planes, tile.box))
 					continue;
 
 				if (!tile.full) {
@@ -1310,7 +1293,7 @@ class TerrainRenderer {
 					const chunk_cy = tile.y * 16 + tile.chunk_grid_pos[i * 2 + 1];
 					const in_lod = Math.abs(chunk_cx - cam_cx) <= lod && Math.abs(chunk_cy - cam_cy) <= lod;
 
-					if (!in_lod && this._is_aabb_visible(tile.chunk_bounds, bo, planes)) {
+					if (!in_lod && is_box_visible(planes, tile.chunk_bounds, bo)) {
 						const offset = full_draw[dw];
 						const idx_count = full_draw[dw + 1];
 
@@ -1352,7 +1335,7 @@ class TerrainRenderer {
 		shader.set_uniform_1i('u_alpha_maps', 8);
 
 		for (const tile of this._tiles.values()) {
-			if (!tile.full || !this._is_tile_visible(tile, planes))
+			if (!tile.full || !is_box_visible(planes, tile.box))
 				continue;
 
 			if (tile.full.alpha_tex)
@@ -1373,7 +1356,7 @@ class TerrainRenderer {
 					continue;
 
 				const bo = i * 6;
-				if (!this._is_aabb_visible(tile.chunk_bounds, bo, planes))
+				if (!is_box_visible(planes, tile.chunk_bounds, bo))
 					continue;
 
 				for (let s = 0; s < meta.slot_ids.length; s++) {
@@ -1414,14 +1397,12 @@ class TerrainRenderer {
 		this._set_light_uniforms(this.shader);
 		this._set_fog_uniforms(this.shader);
 
-		this._compute_frustum(view_matrix, projection_matrix);
-
 		const gl = this.gl;
-		const planes = this._frustum_planes;
+		const planes = get_frustum_planes(this._frustum_planes, view_matrix, projection_matrix);
 		let visible = 0;
 
 		for (const tile of this._tiles.values()) {
-			if (!this._is_tile_visible(tile, planes))
+			if (!is_box_visible(planes, tile.box))
 				continue;
 
 			tile.vao.bind();
@@ -1436,10 +1417,8 @@ class TerrainRenderer {
 		if (!this.wire_shader.is_valid() || this._tiles.size === 0)
 			return 0;
 
-		this._compute_frustum(view_matrix, projection_matrix);
-
 		const gl = this.gl;
-		const planes = this._frustum_planes;
+		const planes = get_frustum_planes(this._frustum_planes, view_matrix, projection_matrix);
 		let visible = 0;
 
 		this.wire_shader.use();
@@ -1455,7 +1434,7 @@ class TerrainRenderer {
 			gl.polygonOffset(1, 1);
 
 			for (const tile of this._tiles.values()) {
-				if (!this._is_tile_visible(tile, planes))
+				if (!is_box_visible(planes, tile.box))
 					continue;
 
 				tile.vao.bind();
@@ -1470,7 +1449,7 @@ class TerrainRenderer {
 		this.wire_shader.set_uniform_3fv('u_terrain_color', wire_color);
 
 		for (const tile of this._tiles.values()) {
-			if (!this._is_tile_visible(tile, planes))
+			if (!is_box_visible(planes, tile.box))
 				continue;
 
 			tile.vao.bind();
@@ -1492,14 +1471,12 @@ class TerrainRenderer {
 		this._set_light_uniforms(this.minimap_shader);
 		this._set_fog_uniforms(this.minimap_shader);
 
-		this._compute_frustum(view_matrix, projection_matrix);
-
 		const gl = this.gl;
-		const planes = this._frustum_planes;
+		const planes = get_frustum_planes(this._frustum_planes, view_matrix, projection_matrix);
 		let visible = 0;
 
 		for (const tile of this._tiles.values()) {
-			if (!tile.minimap_tex || !this._is_tile_visible(tile, planes))
+			if (!tile.minimap_tex || !is_box_visible(planes, tile.box))
 				continue;
 
 			tile.minimap_tex.bind(0);
@@ -1522,14 +1499,12 @@ class TerrainRenderer {
 		this._set_light_uniforms(this.minimap_shader);
 		this._set_fog_uniforms(this.minimap_shader);
 
-		this._compute_frustum(view_matrix, projection_matrix);
-
 		const gl = this.gl;
-		const planes = this._frustum_planes;
+		const planes = get_frustum_planes(this._frustum_planes, view_matrix, projection_matrix);
 		let visible = 0;
 
 		for (const tile of this._tiles.values()) {
-			if (!tile.adt_tex || !this._is_tile_visible(tile, planes))
+			if (!tile.adt_tex || !is_box_visible(planes, tile.box))
 				continue;
 
 			tile.adt_tex.bind(0);
@@ -1555,7 +1530,7 @@ class TerrainRenderer {
 			const bo = i * 6;
 			const dw = i * 2;
 
-			if (this._is_aabb_visible(bounds, bo, planes)) {
+			if (is_box_visible(planes, bounds, bo)) {
 				visible++;
 				const offset = draw[dw] * scale;
 				const idx_count = draw[dw + 1] * scale;
@@ -1580,73 +1555,6 @@ class TerrainRenderer {
 			gl.drawElements(mode, batch_count, gl.UNSIGNED_SHORT, batch_start * 2);
 
 		return visible;
-	}
-
-	_is_tile_visible(tile, planes) {
-		const min = tile.bounds_min;
-		const max = tile.bounds_max;
-
-		for (let i = 0; i < 6; i++) {
-			const o = i * 4;
-			const a = planes[o], b = planes[o + 1], c = planes[o + 2], d = planes[o + 3];
-			const px = a >= 0 ? max[0] : min[0];
-			const py = b >= 0 ? max[1] : min[1];
-			const pz = c >= 0 ? max[2] : min[2];
-
-			if (a * px + b * py + c * pz + d < 0)
-				return false;
-		}
-
-		return true;
-	}
-
-	_compute_frustum(view, proj) {
-		const vp = this._vp_matrix;
-		for (let i = 0; i < 4; i++) {
-			for (let j = 0; j < 4; j++) {
-				vp[j * 4 + i] =
-					proj[i] * view[j * 4] +
-					proj[4 + i] * view[j * 4 + 1] +
-					proj[8 + i] * view[j * 4 + 2] +
-					proj[12 + i] * view[j * 4 + 3];
-			}
-		}
-
-		const p = this._frustum_planes;
-
-		p[0] = vp[3] + vp[0]; p[1] = vp[7] + vp[4]; p[2] = vp[11] + vp[8]; p[3] = vp[15] + vp[12];
-		p[4] = vp[3] - vp[0]; p[5] = vp[7] - vp[4]; p[6] = vp[11] - vp[8]; p[7] = vp[15] - vp[12];
-		p[8] = vp[3] + vp[1]; p[9] = vp[7] + vp[5]; p[10] = vp[11] + vp[9]; p[11] = vp[15] + vp[13];
-		p[12] = vp[3] - vp[1]; p[13] = vp[7] - vp[5]; p[14] = vp[11] - vp[9]; p[15] = vp[15] - vp[13];
-		p[16] = vp[3] + vp[2]; p[17] = vp[7] + vp[6]; p[18] = vp[11] + vp[10]; p[19] = vp[15] + vp[14];
-		p[20] = vp[3] - vp[2]; p[21] = vp[7] - vp[6]; p[22] = vp[11] - vp[10]; p[23] = vp[15] - vp[14];
-
-		for (let i = 0; i < 6; i++) {
-			const o = i * 4;
-			const len = Math.sqrt(p[o] * p[o] + p[o + 1] * p[o + 1] + p[o + 2] * p[o + 2]);
-			if (len > 0) {
-				p[o] /= len;
-				p[o + 1] /= len;
-				p[o + 2] /= len;
-				p[o + 3] /= len;
-			}
-		}
-	}
-
-	_is_aabb_visible(bounds, bo, planes) {
-		for (let i = 0; i < 6; i++) {
-			const o = i * 4;
-			const a = planes[o], b = planes[o + 1], c = planes[o + 2], d = planes[o + 3];
-
-			const px = a >= 0 ? bounds[bo + 3] : bounds[bo];
-			const py = b >= 0 ? bounds[bo + 4] : bounds[bo + 1];
-			const pz = c >= 0 ? bounds[bo + 5] : bounds[bo + 2];
-
-			if (a * px + b * py + c * pz + d < 0)
-				return false;
-		}
-
-		return true;
 	}
 
 	get_height_at(world_x, world_z) {

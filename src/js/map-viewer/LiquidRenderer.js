@@ -17,6 +17,8 @@ const WDCReader = require('../db/WDCReader');
 const listfile = require('../casc/listfile');
 const { LIQUID_CATEGORIES } = require('../wow/LiquidTypes');
 const log = require('../log');
+const { get_frustum_planes, is_box_visible } = require('./culling');
+const { set_light_uniforms, set_fog_uniforms } = require('./scene-uniforms');
 
 const TILE_SIZE = constants.GAME.TILE_SIZE;
 const UNIT_SIZE = (TILE_SIZE / 16) / 8;
@@ -32,29 +34,9 @@ const LIQUID_COLORS = {
 
 const MATERIAL_MAGMA = [2, 4];
 
-const DEFAULT_CAMERA_POS = new Float32Array(3);
-const DEFAULT_AMBIENT = new Float32Array([0.5, 0.5, 0.5]);
-const DEFAULT_GROUND = new Float32Array([0.35, 0.3, 0.25]);
-const DEFAULT_DIRECT = new Float32Array([0.5, 0.475, 0.425]);
-const DEFAULT_LIGHT_DIR = new Float32Array([-0.4394, 0.8192, 0.3687]);
 
-function set_scene_uniforms(shader, params) {
-	shader.set_uniform_1i('u_lighting_enabled', params?.lighting_enabled !== false ? 1 : 0);
-
-	const lu = params?.light_uniforms;
-	if (lu) {
-		shader.set_uniform_3fv('u_light_dir', lu.light_dir);
-		shader.set_uniform_3fv('u_ambient_color', lu.ambient_color);
-		shader.set_uniform_3fv('u_horizon_ambient_color', lu.horizon_ambient_color);
-		shader.set_uniform_3fv('u_ground_ambient_color', lu.ground_ambient_color);
-		shader.set_uniform_3fv('u_direct_color', lu.direct_color);
-	} else {
-		shader.set_uniform_3fv('u_light_dir', DEFAULT_LIGHT_DIR);
-		shader.set_uniform_3fv('u_ambient_color', DEFAULT_AMBIENT);
-		shader.set_uniform_3fv('u_horizon_ambient_color', DEFAULT_AMBIENT);
-		shader.set_uniform_3fv('u_ground_ambient_color', DEFAULT_GROUND);
-		shader.set_uniform_3fv('u_direct_color', DEFAULT_DIRECT);
-	}
+function set_liquid_uniforms(shader, params) {
+	set_light_uniforms(shader, params);
 
 	const lc = params?.liquid_colors;
 	if (lc) {
@@ -66,26 +48,7 @@ function set_scene_uniforms(shader, params) {
 		shader.set_uniform_1f('u_ocean_deep_alpha', lc.ocean_deep_alpha);
 	}
 
-	const fog = params?.fog_uniforms;
-	shader.set_uniform_3fv('u_camera_pos', params?.camera_pos ?? DEFAULT_CAMERA_POS);
-	if (fog) {
-		shader.set_uniform_1f('u_fog_enabled', fog.enabled);
-		shader.set_uniform_4fv('u_fog_density_params', fog.density_params);
-		shader.set_uniform_4fv('u_fog_height_plane', fog.height_plane);
-		shader.set_uniform_4fv('u_fog_color_height_rate', fog.color_height_rate);
-		shader.set_uniform_4fv('u_fog_hdensity_end_color', fog.hdensity_end_color);
-		shader.set_uniform_4fv('u_fog_sun_angle_color', fog.sun_angle_color);
-		shader.set_uniform_4fv('u_fog_hcolor_end_dist', fog.hcolor_end_dist);
-		shader.set_uniform_4fv('u_fog_sun_pct_str', fog.sun_pct_str);
-		shader.set_uniform_4fv('u_fog_sun_dir_z_scalar', fog.sun_dir_z_scalar);
-		shader.set_uniform_4fv('u_fog_height_coeff', fog.height_coeff);
-		shader.set_uniform_4fv('u_fog_main_coeff', fog.main_coeff);
-		shader.set_uniform_4fv('u_fog_hdensity_coeff', fog.hdensity_coeff);
-		shader.set_uniform_4fv('u_fog_distances', fog.distances);
-		shader.set_uniform_4fv('u_fog_hend_color_offset', fog.hend_color_offset);
-	} else {
-		shader.set_uniform_1f('u_fog_enabled', 0.0);
-	}
+	set_fog_uniforms(shader, params?.camera_pos, params?.fog_uniforms);
 }
 
 class LiquidRenderer {
@@ -109,7 +72,6 @@ class LiquidRenderer {
 		this._default_texture = this._create_default_texture();
 
 		this._frustum_planes = new Float32Array(24);
-		this._vp_matrix = new Float32Array(16);
 
 		this.enabled = true;
 		this._disposed = false;
@@ -383,7 +345,7 @@ class LiquidRenderer {
 			delete inst.bounds_max;
 		}
 
-		this._tile_data.set(key, { instances, bounds, bounds_min: tile_min, bounds_max: tile_max });
+		this._tile_data.set(key, { instances, bounds, box: [...tile_min, ...tile_max] });
 	}
 
 	on_tile_unloaded(key) {
@@ -594,7 +556,7 @@ class LiquidRenderer {
 		const time = performance.now() - this._start_time;
 		shader.set_uniform_1f('u_time', time);
 
-		set_scene_uniforms(shader, scene_params);
+		set_liquid_uniforms(shader, scene_params);
 
 		// alpha blending
 		ctx.set_blend(true);
@@ -606,19 +568,18 @@ class LiquidRenderer {
 		ctx.set_depth_write(true);
 		ctx.set_cull_face(false);
 
-		this._compute_frustum(view, proj);
-		const planes = this._frustum_planes;
+		const planes = get_frustum_planes(this._frustum_planes, view, proj);
 
 		let drawn = 0;
 		let last_info = null;
 
 		for (const tile of this._tile_data.values()) {
-			if (!this._is_tile_visible(tile, planes))
+			if (!is_box_visible(planes, tile.box))
 				continue;
 
 			const bounds = tile.bounds;
 			for (let i = 0; i < tile.instances.length; i++) {
-				if (!this._is_aabb_visible(bounds, i * 6, planes))
+				if (!is_box_visible(planes, bounds, i * 6))
 					continue;
 
 				const inst = tile.instances[i];
@@ -654,72 +615,6 @@ class LiquidRenderer {
 
 	set_enabled(val) {
 		this.enabled = val;
-	}
-
-	_compute_frustum(view, proj) {
-		const vp = this._vp_matrix;
-		for (let i = 0; i < 4; i++) {
-			for (let j = 0; j < 4; j++) {
-				vp[j * 4 + i] =
-					proj[i] * view[j * 4] +
-					proj[4 + i] * view[j * 4 + 1] +
-					proj[8 + i] * view[j * 4 + 2] +
-					proj[12 + i] * view[j * 4 + 3];
-			}
-		}
-
-		const p = this._frustum_planes;
-
-		p[0] = vp[3] + vp[0]; p[1] = vp[7] + vp[4]; p[2] = vp[11] + vp[8]; p[3] = vp[15] + vp[12];
-		p[4] = vp[3] - vp[0]; p[5] = vp[7] - vp[4]; p[6] = vp[11] - vp[8]; p[7] = vp[15] - vp[12];
-		p[8] = vp[3] + vp[1]; p[9] = vp[7] + vp[5]; p[10] = vp[11] + vp[9]; p[11] = vp[15] + vp[13];
-		p[12] = vp[3] - vp[1]; p[13] = vp[7] - vp[5]; p[14] = vp[11] - vp[9]; p[15] = vp[15] - vp[13];
-		p[16] = vp[3] + vp[2]; p[17] = vp[7] + vp[6]; p[18] = vp[11] + vp[10]; p[19] = vp[15] + vp[14];
-		p[20] = vp[3] - vp[2]; p[21] = vp[7] - vp[6]; p[22] = vp[11] - vp[10]; p[23] = vp[15] - vp[14];
-
-		for (let i = 0; i < 6; i++) {
-			const o = i * 4;
-			const len = Math.sqrt(p[o] * p[o] + p[o + 1] * p[o + 1] + p[o + 2] * p[o + 2]);
-			if (len > 0) {
-				p[o] /= len;
-				p[o + 1] /= len;
-				p[o + 2] /= len;
-				p[o + 3] /= len;
-			}
-		}
-	}
-
-	_is_tile_visible(tile, planes) {
-		const min = tile.bounds_min;
-		const max = tile.bounds_max;
-
-		for (let i = 0; i < 6; i++) {
-			const o = i * 4;
-			const a = planes[o], b = planes[o + 1], c = planes[o + 2], d = planes[o + 3];
-			const px = a >= 0 ? max[0] : min[0];
-			const py = b >= 0 ? max[1] : min[1];
-			const pz = c >= 0 ? max[2] : min[2];
-
-			if (a * px + b * py + c * pz + d < 0)
-				return false;
-		}
-
-		return true;
-	}
-
-	_is_aabb_visible(bounds, bo, planes) {
-		for (let i = 0; i < 6; i++) {
-			const o = i * 4;
-			const a = planes[o], b = planes[o + 1], c = planes[o + 2], d = planes[o + 3];
-			const px = a >= 0 ? bounds[bo + 3] : bounds[bo];
-			const py = b >= 0 ? bounds[bo + 4] : bounds[bo + 1];
-			const pz = c >= 0 ? bounds[bo + 5] : bounds[bo + 2];
-
-			if (a * px + b * py + c * pz + d < 0)
-				return false;
-		}
-
-		return true;
 	}
 
 	dispose() {

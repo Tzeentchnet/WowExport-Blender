@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const util = require('util');
@@ -12,18 +15,12 @@ const BLPFile = require('../../casc/blp');
 const WMOLegacyLoader = require('../loaders/WMOLegacyLoader');
 const M2LegacyRendererGL = require('./M2LegacyRendererGL');
 const Shaders = require('../Shaders');
+const { IDENTITY_MAT4, mat4_from_euler_trs } = require('../Transforms');
 
 const VertexArray = require('../gl/VertexArray');
 const GLTexture = require('../gl/GLTexture');
 
 const textureRibbon = require('../../ui/texture-ribbon');
-
-const IDENTITY_MAT4 = new Float32Array([
-	1, 0, 0, 0,
-	0, 1, 0, 0,
-	0, 0, 1, 0,
-	0, 0, 0, 1
-]);
 
 // legacy wmo shaders are simpler
 const WMO_LEGACY_SHADERS = {
@@ -378,34 +375,7 @@ class WMOLegacyRendererGL {
 	}
 
 	_update_model_matrix() {
-		const m = this.model_matrix;
-		const [px, py, pz] = this.position;
-		const [rx, ry, rz] = this.rotation;
-		const [sx, sy, sz] = this.scale;
-
-		const cx = Math.cos(rx), sinx = Math.sin(rx);
-		const cy = Math.cos(ry), siny = Math.sin(ry);
-		const cz = Math.cos(rz), sinz = Math.sin(rz);
-
-		m[0] = cy * cz * sx;
-		m[1] = cy * sinz * sx;
-		m[2] = -siny * sx;
-		m[3] = 0;
-
-		m[4] = (sinx * siny * cz - cx * sinz) * sy;
-		m[5] = (sinx * siny * sinz + cx * cz) * sy;
-		m[6] = sinx * cy * sy;
-		m[7] = 0;
-
-		m[8] = (cx * siny * cz + sinx * sinz) * sz;
-		m[9] = (cx * siny * sinz - sinx * cz) * sz;
-		m[10] = cx * cy * sz;
-		m[11] = 0;
-
-		m[12] = px;
-		m[13] = py;
-		m[14] = pz;
-		m[15] = 1;
+		mat4_from_euler_trs(this.model_matrix, this.position, this.rotation, this.scale);
 	}
 
 	render(view_matrix, projection_matrix) {

@@ -2,25 +2,22 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const core = require('../../core');
 
 const M3Loader = require('../loaders/M3Loader');
 const Shaders = require('../Shaders');
+const { IDENTITY_MAT4 } = require('../Transforms');
 
 const GLContext = require('../gl/GLContext');
 const VertexArray = require('../gl/VertexArray');
 const GLTexture = require('../gl/GLTexture');
 
 const { create_bones_ubo } = require('./renderer_utils');
-
-const IDENTITY_MAT4 = new Float32Array([
-	1, 0, 0, 0,
-	0, 1, 0, 0,
-	0, 0, 1, 0,
-	0, 0, 0, 1
-]);
 
 class M3RendererGL {
 	/**

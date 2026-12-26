@@ -20,19 +20,13 @@ const listfile = require('../../casc/listfile');
 const WMOShaderMapper = require('../WMOShaderMapper');
 const { get_light_colors, get_blend_colors } = require('../WMOVertexColors');
 const Shaders = require('../Shaders');
+const { IDENTITY_MAT4, mat4_from_euler_trs } = require('../Transforms');
 
 const GLContext = require('../gl/GLContext');
 const VertexArray = require('../gl/VertexArray');
 const GLTexture = require('../gl/GLTexture');
 
 const textureRibbon = require('../../ui/texture-ribbon');
-
-const IDENTITY_MAT4 = new Float32Array([
-	1, 0, 0, 0,
-	0, 1, 0, 0,
-	0, 0, 1, 0,
-	0, 0, 0, 1
-]);
 
 class WMORendererGL {
 	/**
@@ -477,40 +471,7 @@ class WMORendererGL {
 	}
 
 	_update_model_matrix() {
-		// build model matrix from position/rotation/scale (TRS order)
-		const m = this.model_matrix;
-		const [px, py, pz] = this.position;
-		const [rx, ry, rz] = this.rotation;
-		const [sx, sy, sz] = this.scale;
-
-		// rotation (ZYX euler order, column-major)
-		const cx = Math.cos(rx), sinx = Math.sin(rx);
-		const cy = Math.cos(ry), siny = Math.sin(ry);
-		const cz = Math.cos(rz), sinz = Math.sin(rz);
-
-		// column 0 (scaled by sx)
-		m[0] = cy * cz * sx;
-		m[1] = cy * sinz * sx;
-		m[2] = -siny * sx;
-		m[3] = 0;
-
-		// column 1 (scaled by sy)
-		m[4] = (sinx * siny * cz - cx * sinz) * sy;
-		m[5] = (sinx * siny * sinz + cx * cz) * sy;
-		m[6] = sinx * cy * sy;
-		m[7] = 0;
-
-		// column 2 (scaled by sz)
-		m[8] = (cx * siny * cz + sinx * sinz) * sz;
-		m[9] = (cx * siny * sinz - sinx * cz) * sz;
-		m[10] = cx * cy * sz;
-		m[11] = 0;
-
-		// column 3 (translation)
-		m[12] = px;
-		m[13] = py;
-		m[14] = pz;
-		m[15] = 1;
+		mat4_from_euler_trs(this.model_matrix, this.position, this.rotation, this.scale);
 	}
 
 	/**

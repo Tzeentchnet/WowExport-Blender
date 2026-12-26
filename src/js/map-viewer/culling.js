@@ -59,14 +59,15 @@ const get_local_planes = (out, planes, matrix) => {
 
 /**
  * @param {Float32Array} planes
- * @param {number[]} box
+ * @param {number[]|Float32Array} boxes
+ * @param {number} [ofs] of the box to check
  * @returns {boolean} false if the box is entirely outside.
  */
-const is_box_visible = (planes, box) => {
+const is_box_visible = (planes, boxes, ofs = 0) => {
 	for (let i = 0; i < 24; i += 4) {
 		const x = planes[i], y = planes[i + 1], z = planes[i + 2];
 
-		if (x * box[x >= 0 ? 3 : 0] + y * box[y >= 0 ? 4 : 1] + z * box[z >= 0 ? 5 : 2] + planes[i + 3] < 0)
+		if (x * boxes[ofs + (x >= 0 ? 3 : 0)] + y * boxes[ofs + (y >= 0 ? 4 : 1)] + z * boxes[ofs + (z >= 0 ? 5 : 2)] + planes[i + 3] < 0)
 			return false;
 	}
 

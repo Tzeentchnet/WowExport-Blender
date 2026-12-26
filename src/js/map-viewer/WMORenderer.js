@@ -7,9 +7,7 @@
 	Changes copyright (c) 2026 Tzeentchnet
 */
 
-const core = require('../core');
 const constants = require('../constants');
-const Shaders = require('../3D/Shaders');
 const VertexArray = require('../3D/gl/VertexArray');
 const GLTexture = require('../3D/gl/GLTexture');
 const BLPFile = require('../casc/blp');
@@ -19,11 +17,12 @@ const { get_light_colors, get_blend_colors } = require('../3D/WMOVertexColors');
 const ADTLoader = require('../3D/loaders/ADTLoader');
 const listfile = require('../casc/listfile');
 const log = require('../log');
+const { mat4_multiply } = require('../3D/Transforms');
+const MapObjectRenderer = require('./MapObjectRenderer');
+const { set_scene_uniforms } = require('./scene-uniforms');
 const { get_frustum_planes, get_local_planes, is_box_visible, get_vertex_box } = require('./culling');
 
-const DEG_TO_RAD = Math.PI / 180;
 const MAP_COORD_BASE = constants.GAME.MAP_COORD_BASE;
-const MAX_OBJ0_CONCURRENT = 2;
 const MAX_WMO_CONCURRENT = 1;
 const UPLOAD_BUDGET_GROUPS = 2;
 const CAMERA_DIRTY_THRESHOLD_SQ = 33.33 * 33.33;
@@ -35,91 +34,6 @@ const PORTAL_SIDE_EPSILON = 1.5;
 const WMO_VERTEX_STRIDE = 68;
 
 const BBOX_COLOR = new Float32Array([1, 0.8, 0]);
-const DEFAULT_CAMERA_POS = new Float32Array(3);
-const DEFAULT_AMBIENT = new Float32Array([0.5, 0.5, 0.5]);
-const DEFAULT_GROUND = new Float32Array([0.35, 0.3, 0.25]);
-const DEFAULT_DIRECT = new Float32Array([0.5, 0.475, 0.425]);
-const DEFAULT_LIGHT_DIR = new Float32Array([-0.4394, 0.8192, 0.3687]);
-
-function set_scene_uniforms(shader, params) {
-	shader.set_uniform_1i('u_lighting_enabled', params?.lighting_enabled !== false ? 1 : 0);
-
-	const lu = params?.light_uniforms;
-	if (lu) {
-		shader.set_uniform_3fv('u_light_dir', lu.light_dir);
-		shader.set_uniform_3fv('u_ambient_color', lu.ambient_color);
-		shader.set_uniform_3fv('u_horizon_ambient_color', lu.horizon_ambient_color);
-		shader.set_uniform_3fv('u_ground_ambient_color', lu.ground_ambient_color);
-		shader.set_uniform_3fv('u_direct_color', lu.direct_color);
-	} else {
-		shader.set_uniform_3fv('u_light_dir', DEFAULT_LIGHT_DIR);
-		shader.set_uniform_3fv('u_ambient_color', DEFAULT_AMBIENT);
-		shader.set_uniform_3fv('u_horizon_ambient_color', DEFAULT_AMBIENT);
-		shader.set_uniform_3fv('u_ground_ambient_color', DEFAULT_GROUND);
-		shader.set_uniform_3fv('u_direct_color', DEFAULT_DIRECT);
-	}
-
-	const fog = params?.fog_uniforms;
-	shader.set_uniform_3fv('u_camera_pos', params?.camera_pos ?? DEFAULT_CAMERA_POS);
-	if (fog) {
-		shader.set_uniform_1f('u_fog_enabled', fog.enabled);
-		shader.set_uniform_4fv('u_fog_density_params', fog.density_params);
-		shader.set_uniform_4fv('u_fog_height_plane', fog.height_plane);
-		shader.set_uniform_4fv('u_fog_color_height_rate', fog.color_height_rate);
-		shader.set_uniform_4fv('u_fog_hdensity_end_color', fog.hdensity_end_color);
-		shader.set_uniform_4fv('u_fog_sun_angle_color', fog.sun_angle_color);
-		shader.set_uniform_4fv('u_fog_hcolor_end_dist', fog.hcolor_end_dist);
-		shader.set_uniform_4fv('u_fog_sun_pct_str', fog.sun_pct_str);
-		shader.set_uniform_4fv('u_fog_sun_dir_z_scalar', fog.sun_dir_z_scalar);
-		shader.set_uniform_4fv('u_fog_height_coeff', fog.height_coeff);
-		shader.set_uniform_4fv('u_fog_main_coeff', fog.main_coeff);
-		shader.set_uniform_4fv('u_fog_hdensity_coeff', fog.hdensity_coeff);
-		shader.set_uniform_4fv('u_fog_distances', fog.distances);
-		shader.set_uniform_4fv('u_fog_hend_color_offset', fog.hend_color_offset);
-	} else {
-		shader.set_uniform_1f('u_fog_enabled', 0.0);
-	}
-}
-
-/**
- * compute model matrix for MODF placement with pre-swizzled WMO vertices.
- * WMOLoader swizzles [x,y,z] → [x, z, -y] during parsing.
- * matrix is diag(-s, s, -s) * R (same as M2 doodads).
- */
-function compute_wmo_model_matrix(position, rotation, scale) {
-	const s = scale / 1024;
-	const ax = rotation[0] * DEG_TO_RAD;
-	const ay = (rotation[1] - 90) * DEG_TO_RAD;
-	const az = rotation[2] * DEG_TO_RAD;
-
-	const ca = Math.cos(ax), sa = Math.sin(ax);
-	const cb = Math.cos(ay), sb = Math.sin(ay);
-	const cc = Math.cos(az), sc = Math.sin(az);
-
-	// R = Ry * Rx * Rz
-	const r00 = cb * cc + sa * sb * sc;
-	const r01 = -cb * sc + sa * sb * cc;
-	const r02 = ca * sb;
-	const r10 = ca * sc;
-	const r11 = ca * cc;
-	const r12 = -sa;
-	const r20 = -sb * cc + sa * cb * sc;
-	const r21 = sb * sc + sa * cb * cc;
-	const r22 = ca * cb;
-
-	const px = position[0];
-	const py = position[1];
-	const pz = position[2];
-
-	// column-major: rows 0/2 negated for axis inversion
-	const mat = new Float32Array(16);
-	mat[0]  = -s * r00;  mat[4]  = -s * r01;  mat[8]  = -s * r02;  mat[12] = MAP_COORD_BASE - px;
-	mat[1]  =  s * r10;  mat[5]  =  s * r11;  mat[9]  =  s * r12;  mat[13] = py;
-	mat[2]  = -s * r20;  mat[6]  = -s * r21;  mat[10] = -s * r22;  mat[14] = MAP_COORD_BASE - pz;
-	mat[3]  = 0;          mat[7]  = 0;          mat[11] = 0;          mat[15] = 1;
-
-	return mat;
-}
 
 const MOGP_EXTERIOR = 0x8;
 const MOGP_EXTERIOR_LIT = 0x40;
@@ -428,16 +342,6 @@ function compute_doodad_local_matrix(position, rotation, scale) {
 	return mat;
 }
 
-function mat4_multiply(out, a, b) {
-	for (let i = 0; i < 4; i++) {
-		const a0 = a[i], a4 = a[i + 4], a8 = a[i + 8], a12 = a[i + 12];
-		out[i]      = a0 * b[0]  + a4 * b[1]  + a8 * b[2]  + a12 * b[3];
-		out[i + 4]  = a0 * b[4]  + a4 * b[5]  + a8 * b[6]  + a12 * b[7];
-		out[i + 8]  = a0 * b[8]  + a4 * b[9]  + a8 * b[10] + a12 * b[11];
-		out[i + 12] = a0 * b[12] + a4 * b[13] + a8 * b[14] + a12 * b[15];
-	}
-}
-
 /**
  * generate M2 doodad placements for the given active set indices.
  * returns array of { file_data_id, matrix, world_pos }.
@@ -666,26 +570,17 @@ function traverse_portals(group_idx, cam, portal_data, visible, visited, depth) 
 	}
 }
 
-class WMORenderer {
+class WMORenderer extends MapObjectRenderer {
 	constructor(gl_context) {
-		this.ctx = gl_context;
-		this.gl = gl_context.gl;
-		this.shader = Shaders.create_program(gl_context, 'mpv_wmo');
-		this.bbox_shader = Shaders.create_program(gl_context, 'mpv_terrain_wire');
-		this._casc = core.view.casc;
+		super(gl_context, {
+			shader: 'mpv_wmo',
+			render_distance: 5000,
+			max_obj0_loads: 2,
+			selection_color: BBOX_COLOR
+		});
 
-		this._model_cache = new Map();
-		this._tile_data = new Map();
-		this._texture_cache = new Map();
-
-		this._obj0_load_queue = [];
-		this._obj0_loading = new Set();
 		this._wmo_load_queue = [];
 		this._wmo_loading = new Set();
-		this._upload_queue = [];
-
-		this.enabled = true;
-		this.render_distance = 5000;
 
 		this._global_file_data_id = 0;
 		this._global_enabled = false;
@@ -693,24 +588,8 @@ class WMORenderer {
 		this._m2_renderer = null;
 		this._doodads_enabled = false;
 
-		this._last_cam = new Float32Array(3);
 		this._culled_dirty = false;
-		this._disposed = false;
-
-		this._frustum_planes = new Float32Array(24);
 		this._local_planes = new Float32Array(24);
-
-		this._selected_id = 0;
-		this._selected_instance = null;
-		this._bbox_vao = null;
-
-		this._default_texture = this._create_default_texture();
-	}
-
-	_create_default_texture() {
-		const tex = new GLTexture(this.ctx);
-		tex.set_rgba(new Uint8Array([255, 255, 255, 255]), 1, 1, { has_alpha: false });
-		return tex;
 	}
 
 	get model_count() {
@@ -733,20 +612,6 @@ class WMORenderer {
 		return this._obj0_load_queue.length + this._obj0_loading.size
 			+ this._wmo_load_queue.length + this._wmo_loading.size
 			+ this._upload_queue.length;
-	}
-
-	on_tile_loaded(key, info) {
-		if (!info.obj0_id || info.obj0_id <= 0)
-			return;
-
-		this._tile_data.set(key, {
-			obj0_id: info.obj0_id,
-			loaded: false,
-			placements: null
-		});
-
-		if (this.enabled)
-			this._obj0_load_queue.push(key);
 	}
 
 	on_tile_unloaded(key) {
@@ -790,7 +655,7 @@ class WMORenderer {
 			return;
 
 		const scale = placement.scale || 1024;
-		const matrix = compute_wmo_model_matrix(placement.position, placement.rotation, scale);
+		const matrix = this._get_placement_matrix(placement.position, placement.rotation, scale);
 		const world_pos = new Float32Array([
 			MAP_COORD_BASE - placement.position[0],
 			placement.position[1],
@@ -1040,16 +905,6 @@ class WMORenderer {
 		}
 	}
 
-	_pump_obj0_queue() {
-		while (this._obj0_loading.size < MAX_OBJ0_CONCURRENT && this._obj0_load_queue.length > 0) {
-			const key = this._obj0_load_queue.shift();
-			if (!this._tile_data.has(key) || this._obj0_loading.has(key))
-				continue;
-
-			this._start_obj0_load(key);
-		}
-	}
-
 	async _start_obj0_load(key) {
 		this._obj0_loading.add(key);
 		const tile = this._tile_data.get(key);
@@ -1090,7 +945,7 @@ class WMORenderer {
 				if (!file_data_id || file_data_id <= 0)
 					continue;
 
-				const matrix = compute_wmo_model_matrix(modf.position, modf.rotation, modf.scale);
+				const matrix = this._get_placement_matrix(modf.position, modf.rotation, modf.scale);
 
 				const world_pos = new Float32Array([
 					MAP_COORD_BASE - modf.position[0],
@@ -1503,30 +1358,9 @@ class WMORenderer {
 				group.vao.dispose();
 		}
 
-		// release ref-counted textures
-		if (entry.texture_ids) {
-			for (const fid of entry.texture_ids) {
-				const cached = this._texture_cache.get(fid);
-				if (!cached)
-					continue;
-
-				cached.ref_count--;
-				if (cached.ref_count <= 0) {
-					cached.texture.dispose();
-					this._texture_cache.delete(fid);
-				}
-			}
-		}
+		this._release_textures(entry.texture_ids);
 
 		this._model_cache.delete(file_data_id);
-	}
-
-	get selected_id() {
-		return this._selected_id;
-	}
-
-	get selected_instance() {
-		return this._selected_instance;
 	}
 
 	pick(ray_origin, ray_dir) {
@@ -1578,213 +1412,13 @@ class WMORenderer {
 		return null;
 	}
 
-	select(file_data_id, instance) {
-		this._selected_id = file_data_id;
-		this._selected_instance = instance;
-		this._update_bbox_vao();
-	}
-
-	deselect() {
-		this._selected_id = 0;
-		this._selected_instance = null;
-	}
-
-	// ray-AABB intersection in model space via inverse transform
-	_ray_aabb_test(ray_origin, ray_dir, bb, matrix) {
-		const m = matrix;
-		const m00 = m[0], m01 = m[4], m02 = m[8],  tx = m[12];
-		const m10 = m[1], m11 = m[5], m12 = m[9],  ty = m[13];
-		const m20 = m[2], m21 = m[6], m22 = m[10], tz = m[14];
-
-		const c00 = m11 * m22 - m12 * m21;
-		const c01 = m12 * m20 - m10 * m22;
-		const c02 = m10 * m21 - m11 * m20;
-		const c10 = m02 * m21 - m01 * m22;
-		const c11 = m00 * m22 - m02 * m20;
-		const c12 = m01 * m20 - m00 * m21;
-		const c20 = m01 * m12 - m02 * m11;
-		const c21 = m02 * m10 - m00 * m12;
-		const c22 = m00 * m11 - m01 * m10;
-
-		const det = m00 * c00 + m01 * c01 + m02 * c02;
-		if (Math.abs(det) < 1e-12)
-			return -1;
-
-		const inv_det = 1.0 / det;
-
-		const ox = ray_origin[0] - tx;
-		const oy = ray_origin[1] - ty;
-		const oz = ray_origin[2] - tz;
-
-		const lo_x = (c00 * ox + c10 * oy + c20 * oz) * inv_det;
-		const lo_y = (c01 * ox + c11 * oy + c21 * oz) * inv_det;
-		const lo_z = (c02 * ox + c12 * oy + c22 * oz) * inv_det;
-
-		const ld_x = (c00 * ray_dir[0] + c10 * ray_dir[1] + c20 * ray_dir[2]) * inv_det;
-		const ld_y = (c01 * ray_dir[0] + c11 * ray_dir[1] + c21 * ray_dir[2]) * inv_det;
-		const ld_z = (c02 * ray_dir[0] + c12 * ray_dir[1] + c22 * ray_dir[2]) * inv_det;
-
-		const min = bb.min, max = bb.max;
-		let tmin = -Infinity, tmax = Infinity;
-
-		if (Math.abs(ld_x) > 1e-12) {
-			const t1 = (min[0] - lo_x) / ld_x;
-			const t2 = (max[0] - lo_x) / ld_x;
-			tmin = Math.max(tmin, Math.min(t1, t2));
-			tmax = Math.min(tmax, Math.max(t1, t2));
-		} else if (lo_x < min[0] || lo_x > max[0]) {
-			return -1;
-		}
-
-		if (Math.abs(ld_y) > 1e-12) {
-			const t1 = (min[1] - lo_y) / ld_y;
-			const t2 = (max[1] - lo_y) / ld_y;
-			tmin = Math.max(tmin, Math.min(t1, t2));
-			tmax = Math.min(tmax, Math.max(t1, t2));
-		} else if (lo_y < min[1] || lo_y > max[1]) {
-			return -1;
-		}
-
-		if (Math.abs(ld_z) > 1e-12) {
-			const t1 = (min[2] - lo_z) / ld_z;
-			const t2 = (max[2] - lo_z) / ld_z;
-			tmin = Math.max(tmin, Math.min(t1, t2));
-			tmax = Math.min(tmax, Math.max(t1, t2));
-		} else if (lo_z < min[2] || lo_z > max[2]) {
-			return -1;
-		}
-
-		if (tmax < 0 || tmin > tmax)
-			return -1;
-
-		return tmin >= 0 ? tmin : tmax;
-	}
-
-	_update_bbox_vao() {
-		const entry = this._model_cache.get(this._selected_id);
-		if (!entry?.bounding_box || !this._selected_instance)
-			return;
-
-		const bb = entry.bounding_box;
-		const m = this._selected_instance.matrix;
-		const min = bb.min, max = bb.max;
-
-		const corners = [
-			[min[0], min[1], min[2]],
-			[max[0], min[1], min[2]],
-			[max[0], max[1], min[2]],
-			[min[0], max[1], min[2]],
-			[min[0], min[1], max[2]],
-			[max[0], min[1], max[2]],
-			[max[0], max[1], max[2]],
-			[min[0], max[1], max[2]]
-		];
-
-		const world = corners.map(c => {
-			const x = m[0] * c[0] + m[4] * c[1] + m[8]  * c[2] + m[12];
-			const y = m[1] * c[0] + m[5] * c[1] + m[9]  * c[2] + m[13];
-			const z = m[2] * c[0] + m[6] * c[1] + m[10] * c[2] + m[14];
-			return [x, y, z];
-		});
-
-		const edges = [
-			0, 1, 1, 2, 2, 3, 3, 0,
-			4, 5, 5, 6, 6, 7, 7, 4,
-			0, 4, 1, 5, 2, 6, 3, 7
-		];
-
-		const positions = new Float32Array(edges.length * 3);
-		for (let i = 0; i < edges.length; i++) {
-			const c = world[edges[i]];
-			positions[i * 3] = c[0];
-			positions[i * 3 + 1] = c[1];
-			positions[i * 3 + 2] = c[2];
-		}
-
-		const gl = this.gl;
-
-		if (!this._bbox_vao) {
-			this._bbox_vao = new VertexArray(this.ctx);
-			this._bbox_vao.bind();
-			this._bbox_vao.vbo = gl.createBuffer();
-			gl.bindBuffer(gl.ARRAY_BUFFER, this._bbox_vao.vbo);
-			gl.enableVertexAttribArray(0);
-			gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
-		} else {
-			this._bbox_vao.bind();
-			gl.bindBuffer(gl.ARRAY_BUFFER, this._bbox_vao.vbo);
-		}
-
-		gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
-	}
-
-	render_selection(view_matrix, projection_matrix) {
-		if (!this._selected_id || !this._selected_instance || !this._bbox_vao)
-			return;
-
-		if (!this.bbox_shader.is_valid())
-			return;
-
-		const gl = this.gl;
-
-		this.bbox_shader.use();
-		this.bbox_shader.set_uniform_mat4('u_view', false, view_matrix);
-		this.bbox_shader.set_uniform_mat4('u_projection', false, projection_matrix);
-		this.bbox_shader.set_uniform_3fv('u_terrain_color', BBOX_COLOR);
-
-		this.ctx.set_depth_test(true);
-		this.ctx.set_depth_write(false);
-
-		this._bbox_vao.bind();
-		gl.drawArrays(gl.LINES, 0, 24);
-
-		this.ctx.set_depth_write(true);
-	}
-
 	dispose() {
-		this._disposed = true;
-
 		this._remove_all_doodad_instances();
 
-		this._obj0_load_queue.length = 0;
-		this._obj0_loading.clear();
 		this._wmo_load_queue.length = 0;
 		this._wmo_loading.clear();
-		this._upload_queue.length = 0;
 
-		for (const id of [...this._model_cache.keys()])
-			this._dispose_model(id);
-
-		this._model_cache.clear();
-		this._tile_data.clear();
-
-		// dispose remaining cached textures
-		for (const cached of this._texture_cache.values())
-			cached.texture.dispose();
-
-		this._texture_cache.clear();
-
-		if (this._default_texture) {
-			this._default_texture.dispose();
-			this._default_texture = null;
-		}
-
-		if (this._bbox_vao) {
-			this._bbox_vao.dispose();
-			this._bbox_vao = null;
-		}
-
-		if (this.shader) {
-			Shaders.unregister(this.shader);
-			this.shader.dispose();
-			this.shader = null;
-		}
-
-		if (this.bbox_shader) {
-			Shaders.unregister(this.bbox_shader);
-			this.bbox_shader.dispose();
-			this.bbox_shader = null;
-		}
+		super.dispose();
 	}
 }
 

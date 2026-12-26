@@ -1,11 +1,11 @@
-const UniformBuffer = require('../gl/UniformBuffer');
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
 
-const IDENTITY_MAT4 = new Float32Array([
-	1, 0, 0, 0,
-	0, 1, 0, 0,
-	0, 0, 1, 0,
-	0, 0, 0, 1
-]);
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
+const UniformBuffer = require('../gl/UniformBuffer');
+const { IDENTITY_MAT4 } = require('../Transforms');
 
 function create_bones_ubo(shader, gl, ctx, ubos, bone_count = 0) {
 	shader.bind_uniform_block('VsBoneUbo', 0);
