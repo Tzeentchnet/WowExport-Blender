@@ -10,8 +10,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ROOT, require_source, start } = require('./headless');
 
+const M2Loader = require_source('3D/loaders/M2Loader');
 const M2RendererGL = require_source('3D/renderers/M2RendererGL');
+const WMORendererGL = require_source('3D/renderers/WMORendererGL');
 const { PIXEL_SHADER_IDS, SHINE_TEXTURES } = require_source('3D/M2Shaders');
+const ModelViewer = require_source('components/model-viewer-gl');
 const { generateUVLayerDataURL } = require_source('ui/uv-drawer');
 
 const read_shader = name => fs.readFileSync(path.join(ROOT, 'src', 'shaders', name), 'utf8').replaceAll('\r', '');
@@ -117,4 +120,94 @@ test('the shaders of previews and maps add the shine of the textures which are k
 
 	for (const name of ['m2.fragment.shader', 'mpv_m2.fragment.shader'])
 		assert.match(read_shader(name), /^\t[^/\n]*\+ material\.specular;$/m, name);
+});
+
+test('models which are part of another show their tint and glow, but keep their pose', async t => {
+	const get_track = (timestamps, values, globalSeq = 0xFFFF) => ({ interpolation: 1, globalSeq, timestamps, values });
+	const model = {
+		vertices: [],
+		textureTransforms: [],
+		globalLoops: [400],
+
+		// the glow has its own loop, everything else is part of the second animation, which is the idle one.
+		animations: [{ id: 4, duration: 100, flags: 0x20 }, { id: 0, duration: 1000, flags: 0x20 }],
+		colors: [{ color: get_track([[0], [0]], [[[1, 0, 0]], [[0, 1, 0]]]), alpha: get_track([[0], [0, 1000]], [[32767], [0, 32768]]) }],
+		textureWeights: [get_track([[0, 200]], [[0, 32768]], 0)]
+	};
+
+	t.mock.method(M2RendererGL, 'load_shaders', () => {});
+	t.mock.method(M2RendererGL.prototype, '_create_default_textures', () => {});
+	t.mock.method(M2RendererGL.prototype, '_load_textures', async () => {});
+
+	const load = async properties => {
+		t.mock.method(M2Loader.prototype, 'load', async function() { Object.assign(this, model, properties); });
+		const renderer = new M2RendererGL({}, { gl: {} });
+		await renderer.load();
+		return renderer;
+	};
+
+	const renderer = await load();
+	const pose = t.mock.method(renderer, '_update_bone_matrices', () => {});
+	const get_state = () => [...renderer.submesh_colors, ...renderer.tex_weights];
+	assert.deepEqual(get_state(), [0, 1, 0, 0, 0]);
+
+	renderer.updateEffects(0.5);
+	assert.deepEqual(get_state(), [0, 1, 0, 0.5, 0.5]);
+
+	renderer.updateEffects(0.75);
+	assert.deepEqual(get_state(), [0, 1, 0, 0.25, 0.25]);
+
+	// exports use the original pose of models that do not play an animation.
+	assert.equal(renderer.current_animation, null);
+	assert.equal(pose.mock.callCount(), 0);
+
+	assert.deepEqual([...(await load({ animations: [] })).submesh_colors], [1, 1, 1, 1]);
+});
+
+test('effects of worn items move along with the character, and those of buildings once for each model', t => {
+	const core = start('');
+	Object.assign(core.view.config, { modelViewerShowGrid: false, chrShowBackground: false });
+	core.view.modelViewerRotationSpeed = 0;
+
+	const steps = [];
+	const get_worn = name => ({ render: () => steps.push(name), updateEffects: delta => steps.push(Math.round(delta * 1000)), setTransformMatrix() {} });
+	const character = { current_animation: 0, animation_paused: false, model_matrix: [], render() {} };
+	const view = {
+		isRendering: true,
+		camera: {},
+		controls: { update() {} },
+		gl_context: { set_clear_color() {}, clear() {} },
+		context: {
+			useCharacterControls: true,
+			getActiveRenderer: () => character,
+			getEquipmentRenderers: () => new Map([[1, { renderers: [{ renderer: get_worn('helmet') }] }]]),
+			getCollectionRenderers: () => new Map([[5, { renderers: [get_worn('robe')] }]]),
+			getSkinnedRenderers: () => new Map([[7, { renderer: get_worn('horns') }]])
+		}
+	};
+
+	let time = 0;
+	t.mock.method(performance, 'now', () => time);
+	globalThis.requestAnimationFrame = () => {};
+	t.after(() => delete globalThis.requestAnimationFrame);
+
+	const get_steps = properties => {
+		Object.assign(character, properties);
+		steps.length = 0;
+		time += 20;
+		ModelViewer.methods.render.call(view);
+		return [...steps];
+	};
+
+	get_steps();
+	assert.deepEqual(get_steps(), [20, 'helmet', 20, 'robe', 20, 'horns']);
+	assert.deepEqual(get_steps({ animation_paused: true }), [0, 'helmet', 0, 'robe', 0, 'horns']);
+	assert.deepEqual(get_steps({ animation_paused: false, current_animation: null }), [0, 'helmet', 0, 'robe', 0, 'horns']);
+
+	// several lamps with the same model
+	const lamp = get_worn('lamp');
+	const set = { visible: true, renderers: [{ renderer: lamp }, { renderer: lamp }] };
+	steps.length = 0;
+	WMORendererGL.prototype.updateAnimation.call({ doodadSets: [set], m2_renderers: new Map([[1, lamp]]) }, 0.02);
+	assert.deepEqual(steps, [20]);
 });

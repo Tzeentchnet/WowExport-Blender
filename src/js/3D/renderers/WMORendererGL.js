@@ -569,14 +569,9 @@ class WMORendererGL {
 	}
 
 	updateAnimation(delta_time) {
-		// update doodad animations
-		for (const set of this.doodadSets) {
-			if (!set || !set.visible)
-				continue;
-
-			for (const doodad of set.renderers)
-				doodad.renderer.updateAnimation?.(delta_time);
-		}
+		// doodads with the same model share its renderer, so only move each of them once
+		for (const renderer of this.m2_renderers.values())
+			renderer.updateEffects(delta_time);
 	}
 
 	/**

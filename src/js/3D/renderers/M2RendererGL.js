@@ -15,6 +15,7 @@ const M2Loader = require('../loaders/M2Loader');
 const SKELLoader = require('../loaders/SKELLoader');
 const GeosetMapper = require('../GeosetMapper');
 const ShaderMapper = require('../ShaderMapper');
+const { resolve_animation_alias } = require('../loaders/M2Generics');
 const Shaders = require('../Shaders');
 const { MAX_BONES, ALPHA_TEST_VALUE, VERTEX_SHADER_IDS, PIXEL_SHADER_IDS, SHINE_TEXTURES, M2BLEND_TO_EGX } = require('../M2Shaders');
 const { IDENTITY_MAT4, mat4_multiply, mat4_from_translation, mat4_from_quat, mat4_from_scale, mat4_copy, mat4_from_quat_trs, mat4_from_euler_trs, lerp, quat_slerp, find_keyframe } = require('../Transforms');
@@ -28,6 +29,8 @@ const { create_bones_ubo } = require('./renderer_utils');
 
 // opaque, alpha key and alpha, the modes after these are for effects
 const LAST_SOLID_BLEND_MODE = 2;
+
+const ANIM_STAND = 0;
 
 // names of textures which are composed from the customization of a character
 const COMPOSED_TEXTURE_NAMES = {
@@ -138,6 +141,7 @@ class M2RendererGL {
 		await this._load_textures();
 		this.global_seq_times = new Float32Array(this.m2.globalLoops.length);
 		this.submesh_colors = new Float32Array(this.m2.colors.length * 4);
+		this.submesh_colors.fill(1);
 		this.tex_weights = new Float32Array(this.m2.textureWeights.length);
 		this.tex_weights.fill(1);
 
@@ -151,6 +155,8 @@ class M2RendererGL {
 				this.bonesWatcher = core.view.$watch('config.modelViewerShowBones', () => {}, { deep: true });
 			}
 		}
+
+		this.updateEffects(0);
 
 		// drop reference to raw data
 		this.data = undefined;
@@ -518,9 +524,7 @@ class M2RendererGL {
 			this.current_anim_index = 0;
 			this.current_anim_source = this.skelLoader || this.m2;
 			this._update_bone_matrices();
-			this._update_tex_matrices();
-			this._update_submesh_colors();
-			this._update_tex_weights();
+			this._update_effects();
 
 			this.current_animation = null;
 			this.current_anim_index = null;
@@ -541,15 +545,36 @@ class M2RendererGL {
 		if (!anim)
 			return;
 
-		if (!this.animation_paused) {
-			this.animation_time += delta_time;
+		this._advance_time(anim, anim_source.globalLoops, this.animation_paused ? 0 : delta_time);
+		this._update_bone_matrices();
+		this._update_effects();
+	}
 
-			for (let i = 0; i < this.global_seq_times.length; ++i) {
-				this.global_seq_times[i] += (delta_time * 1000);
-				let ts = anim_source.globalLoops[i];
-				if (ts > 0) {
-					this.global_seq_times[i] %= ts;
-				}
+	/**
+	 * Move the tints, glows and textures of the idle animation along, but not the pose. This
+	 * is for models which are part of another, such as worn items and objects in buildings.
+	 * @param {number} delta_time - time in seconds
+	 */
+	updateEffects(delta_time) {
+		const animations = (this.skelLoader || this.m2).animations ?? [];
+		this.current_anim_index ??= resolve_animation_alias(animations, Math.max(animations.findIndex(e => e.id === ANIM_STAND), 0));
+
+		const anim = animations[this.current_anim_index];
+		if (!anim)
+			return;
+
+		this._advance_time(anim, this.m2.globalLoops, delta_time);
+		this._update_effects();
+	}
+
+	_advance_time(anim, global_loops, delta_time) {
+		this.animation_time += delta_time;
+
+		for (let i = 0; i < this.global_seq_times.length; ++i) {
+			this.global_seq_times[i] += (delta_time * 1000);
+			let ts = global_loops[i];
+			if (ts > 0) {
+				this.global_seq_times[i] %= ts;
 			}
 		}
 
@@ -557,9 +582,9 @@ class M2RendererGL {
 		const duration_sec = anim.duration / 1000;
 		if (duration_sec > 0)
 			this.animation_time = this.animation_time % duration_sec;
+	}
 
-		// update bone matrices
-		this._update_bone_matrices();
+	_update_effects() {
 		this._update_tex_matrices();
 		this._update_submesh_colors();
 		this._update_tex_weights();
@@ -597,9 +622,7 @@ class M2RendererGL {
 		const duration = this.get_animation_duration();
 		this.animation_time = (frame / frame_count) * duration;
 		this._update_bone_matrices();
-		this._update_tex_matrices();
-		this._update_submesh_colors();
-		this._update_tex_weights();
+		this._update_effects();
 	}
 
 	set_animation_paused(paused) {

@@ -11,6 +11,8 @@
 - Fixed UV layers being upside down when showing them on a texture in previews.
 - Fixed previews of models not showing their shine and glow, such as the glowing eyes of blood elves, lanterns and wet skin.
 - Fixed reflections on models being upside down in previews and the map viewer.
+- Fixed missing parts of worn items and of objects in buildings in previews, such as some helmets, crystals and beams of light. Their glow was also too strong in some cases.
+- Fixed glows and moving textures of worn items and of objects in buildings standing still in previews.
 - Fixed parts of some mounts and NPCs being bright pink in previews and exports, such as the lights of Delver's Dirigible.
 - Fixed names of preview images from the Creatures tab being cut off at the last dot, such as for creatures named "Dr.".
 - Fixed ground in the map viewer staying blurry with the `Full` texture mode if it finishes loading after you stopped moving.

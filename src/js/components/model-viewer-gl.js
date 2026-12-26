@@ -315,6 +315,10 @@ module.exports = {
 			if (core.view.config.modelViewerShowGrid && this.grid_renderer && !this.context.useCharacterControls)
 				this.grid_renderer.render(this.camera.view_matrix, this.camera.projection_matrix);
 
+			// what a character wears only moves while the character does
+			const is_still = activeRenderer?.current_animation === null || activeRenderer?.animation_paused;
+			const worn_delta = is_still ? 0 : deltaTime;
+
 			// render equipment models at attachment points (character mode only)
 			const equipment_renderers = this.context.getEquipmentRenderers?.();
 
@@ -376,6 +380,7 @@ module.exports = {
 								renderer.setTransformMatrix(attach_transform);
 						}
 
+						renderer.updateEffects?.(worn_delta);
 						renderer.render(this.camera.view_matrix, this.camera.projection_matrix);
 					}
 				}
@@ -403,6 +408,7 @@ module.exports = {
 						if (char_model_matrix)
 							renderer.setTransformMatrix(char_model_matrix);
 
+						renderer.updateEffects?.(worn_delta);
 						renderer.render(this.camera.view_matrix, this.camera.projection_matrix);
 					}
 				}
@@ -426,6 +432,7 @@ module.exports = {
 					if (char_model_matrix)
 						renderer.setTransformMatrix(char_model_matrix);
 
+					renderer.updateEffects?.(worn_delta);
 					renderer.render(this.camera.view_matrix, this.camera.projection_matrix);
 				}
 			}
