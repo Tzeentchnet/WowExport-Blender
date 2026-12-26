@@ -32,10 +32,10 @@ const { get_blend_colors, get_baked_light } = require('../WMOVertexColors');
 
 const doodadCache = new Set();
 
-// Same as in wmo.fragment.shader.
+// Same as in wmo_material.inc.glsl.
 const WMO_ALPHA_CUTOFF = 0.904;
 
-// Pixel shaders which are opaque regardless of the blend mode, also in wmo.fragment.shader.
+// Pixel shaders which are opaque regardless of the blend mode, also in wmo_material.inc.glsl.
 const WMO_OPAQUE_SHADERS = new Set([
 	WMOShaderMapper.WMOPixelShader.MapObjEnv,
 	WMOShaderMapper.WMOPixelShader.MapObjOpaque,

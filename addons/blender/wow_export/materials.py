@@ -4,8 +4,8 @@
 # Contains code based on wow.export by Kruithne and Marlamin (MIT License), see NOTICE.txt.
 """Shader node materials for M2, WMO, terrain and liquid surfaces.
 
-The combiners mirror src/shaders/m2.fragment.shader and wmo.fragment.shader so
-that materials match what the wow.export model viewer shows.
+The combiners mirror m2_material.inc.glsl and wmo_material.inc.glsl in
+src/shaders so that materials match what the wow.export model viewer shows.
 """
 
 from math import atan2, tau
@@ -298,7 +298,7 @@ def _sample(b, image, vector=None, extension='REPEAT', interpolation='Linear'):
 
 
 def _environment_uv(b):
-    """Sphere map coordinates, equivalent to calc_env_coord() in m2.vertex.shader."""
+    """Sphere map coordinates, equivalent to calc_env_coord() in m2_texcoords.inc.glsl."""
     normal = b.new('ShaderNodeNewGeometry').outputs['Normal']
     transform = b.new('ShaderNodeVectorTransform', vector_type='NORMAL', convert_from='WORLD', convert_to='CAMERA')
     b.set(transform.inputs['Vector'], normal)  # not the first input since 5.3
@@ -666,7 +666,7 @@ def create_textured_material(name, image, settings, blend=Blend.OPAQUE, extensio
 WMO_FLAG_UNLIT = 0x1
 WMO_FLAG_NIGHT_GLOW = 0x10
 
-# pixel shaders of WMOs which are opaque regardless of the blend mode, see wmo.fragment.shader.
+# pixel shaders of WMOs which are opaque regardless of the blend mode, see wmo_material.inc.glsl.
 _WMO_OPAQUE_SHADERS = {3, 4, 5, 12, 14}
 
 NIGHT_GLOW = 'WoW Night Glow'
