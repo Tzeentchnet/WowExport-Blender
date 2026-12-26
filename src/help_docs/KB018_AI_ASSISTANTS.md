@@ -1,4 +1,4 @@
-! ai assistant claude mcp server cursor agent automation script llm chat
+! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets
 # KB018: AI Assistants
 AI assistants such as Claude can use WowExport-Blender for you. Describe what you want, for example:
 
@@ -10,7 +10,7 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Export the icons of all swords as PNG files."
 - "Export the names of all maps to a CSV file."
 
-They can search and export models, creatures, NPCs, mounts, pets, textures, maps and data tables. Characters and items are not available to them yet.
+They can search and export models, creatures, NPCs, mounts, pets, textures, maps and data tables. If you have the ID of a file, ask for its name, or the other way around. Characters and items are not available to them yet.
 
 ## Setting It Up
 Your assistant needs to support MCP servers on your own computer, which most of them do. Each assistant has to be set up once.
@@ -40,6 +40,14 @@ While your assistant is using WowExport-Blender, a message shows what it is doin
 - Other computers and websites can't connect to it.
 
 To turn this off, disable `Allow AI Assistants` in the settings.
+
+## Exporting Mounts and Pets
+Your assistant can search for them by name, or by where they come from, such as a boss, vendor or zone. If a mount or pet has several looks, ask for the one you want, or for all of them.
+
+This is the same list as in the `Mounts & Pets` tab, see [KB014](::KB014).
+
+## Exporting Textures
+Textures such as icons are found by their name, and exported as PNG, WebP or BLP files. BLP is the format of the game, which most other programs can't open.
 
 ## Exporting Maps
 Your assistant finds zones, towns and dungeons by name, and exports the map tiles they are on. Each tile is a separate file, which usually takes up to half a minute, or longer in recent maps, and can be more than 100 MB, so ask for a town rather than an entire zone at first.

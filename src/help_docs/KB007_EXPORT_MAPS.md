@@ -12,6 +12,8 @@ At the top of the viewer, you can see the controls for navigating and selecting 
 - Press `B` to select tiles by drawing a box.
 - Press `Ctrl + A` to select all tiles, or `D` to clear the selection.
 
+To look at the map before exporting it, click `Open in Map Viewer (3D)`. See [KB019](::KB019).
+
 ![export](res/KB007_export.webp)
 
 On the right-hand side, you'll see numerous options to fine-tune your export.

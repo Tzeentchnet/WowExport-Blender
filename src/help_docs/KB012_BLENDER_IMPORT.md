@@ -1,4 +1,4 @@
-! blender extension import animations events glow emission windows night light dark rooms interior vertex colors billboards flares cameras particles foliage geosets collision materials
+! blender extension import animations events sky skies time day night glow emission windows night light dark rooms interior vertex colors billboards flares cameras particles foliage geosets collision materials
 # KB012: Importing into Blender
 This article is about our extension for Blender 5.0 and newer. If you do not have it yet, see [KB011](::KB011).
 
@@ -62,8 +62,15 @@ The values are custom properties of the armature, named `wow_opacity_` and `wow_
 
 This only works in Blender, as other software ignores these values in glTF files.
 
+## Skies
+The skies of the game are models in `environments/stars`, which you can find in the `Models` tab. Many of them are a whole day in a single animation, which starts at midnight. Clouds, stars and colors change from night to dawn, day and dusk.
+
+Enable `Export animations` when you export the sky, and choose the time of day by going to another frame. Noon is in the middle of the animation.
+
+If you exported a sky with version 0.3.2 or older, export it again, as it only had the clouds of one time of day.
+
 ## Glows
-Glowing surfaces emit light in Blender, like magic crystals and lava. glTF files have no equivalent for most of them, so the extension uses additional data in the exported files. If you exported a building or model with an older version, export it again to get its glows.
+Glowing surfaces emit light in Blender, like magic crystals and lava. glTF files have no equivalent for most of them, so the extension uses additional data in the exported files. If you exported a building, model or character with an older version, export it again to get its glows.
 
 Some buildings have windows which are only lit at night, and these are lit by default. To turn them off, open the `Shader Editor`, select the `WoW Night Glow` group in the material of a window and press `Tab`. Setting its value to 0 affects every window in the file.
 

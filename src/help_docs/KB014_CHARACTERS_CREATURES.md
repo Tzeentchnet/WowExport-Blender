@@ -1,4 +1,4 @@
-! characters creatures npc mounts pets looks models animations size scale cameras portrait particles geosets equipment armor weapons gltf obj stl attachments pose
+! characters creatures npc mounts pets looks models animations size scale cameras portrait particles geosets equipment armor weapons empty expert gltf obj stl attachments pose
 # KB014: Exporting Characters and Creatures
 Characters are created in the `Characters` tab, and NPCs and monsters are in the `Creatures` tab. What players can collect is in the `Mounts & Pets` tab. The `Models` tab has all models in the game, which includes both, but without their equipment.
 
@@ -29,6 +29,8 @@ The preview shows where a mount or pet comes from. If it has several looks, choo
 In the `Characters` tab, these options are in `Settings` at the bottom-right. In the other tabs, they are in the sidebar.
 
 For glTF, GLB and Blend, enable `Export animations`. All animations of the model are exported, so this can take a while and results in large files. Those in which nothing moves are left out of glTF and GLB files, unless you enable `Expert Mode` and `Export Empty Animations` in the settings.
+
+Most armor and weapons do not move on their own, so they have no animations if you export them from the `Items` or `Models` tab. To have them move, export the character or creature which wears them. They then follow all of its animations.
 
 For OBJ and STL, choose an animation in the preview and pause it at the frame you want. Then enable `Apply pose` and export. If it is disabled, the model is exported in its default pose, usually with its arms spread.
 
