@@ -7,6 +7,7 @@
 - Fixed AI assistants being able to choose the size of a creature when exporting its model, which did nothing. This is only possible when exporting the creature itself.
 - Fixed AI assistants being referred to data tables which do not exist.
 - Fixed exports of several textures stopping if one of them fails.
+- Fixed the second texture layer of models being upside down in previews. About a quarter of creatures and items use one.
 - Fixed parts of some mounts and NPCs being bright pink in previews and exports, such as the lights of Delver's Dirigible.
 - Fixed names of preview images from the Creatures tab being cut off at the last dot, such as for creatures named "Dr.".
 - Fixed ground in the map viewer staying blurry with the `Full` texture mode if it finishes loading after you stopped moving.

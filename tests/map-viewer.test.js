@@ -13,11 +13,15 @@ const GLTexture = require_source('3D/gl/GLTexture');
 const M2Loader = require_source('3D/loaders/M2Loader');
 const SKELLoader = require_source('3D/loaders/SKELLoader');
 const { resolve_animation_alias } = require_source('3D/loaders/M2Generics');
+const M2LegacyRendererGL = require_source('3D/renderers/M2LegacyRendererGL');
+const M2RendererGL = require_source('3D/renderers/M2RendererGL');
+const M3RendererGL = require_source('3D/renderers/M3RendererGL');
 const FogDataProvider = require_source('map-viewer/FogDataProvider');
 const LiquidRenderer = require_source('map-viewer/LiquidRenderer');
 const M2Renderer = require_source('map-viewer/M2Renderer');
 const PerspectiveCamera = require_source('map-viewer/PerspectiveCamera');
 const TerrainRenderer = require_source('map-viewer/TerrainRenderer');
+const { build_model_geometry } = require_source('map-viewer/m2-model');
 const { get_frustum_planes, get_local_planes, is_box_visible, is_sphere_visible, get_box_sphere, get_vertex_box, set_world_sphere } = require_source('map-viewer/culling');
 
 const get_camera = (position, target) => {
@@ -184,6 +188,48 @@ test('textures with too little data for a small level are complete', () => {
 	assert.deepEqual(upload(GLTexture.DXT1_RGB, [4, 8, ...a, ...b], [2, 8, ...a], [1, 4, ...b]), [[...a, ...b], [...a, ...a], b]);
 	assert.deepEqual(upload(GLTexture.DXT5, [2, 8, ...a, ...b], [1, 1, ...a, ...b, ...a]), [[...a, ...b, ...a, ...b], [...a, ...b]]);
 	assert.deepEqual(upload(GLTexture.DXT3, [4, 4]), [new Array(16).fill(0)]);
+});
+
+test('both texture layers of models are the same way up, in previews and maps', async () => {
+	const skin = { triangles: [0, 0, 0], indices: [0], subMeshes: [], textureUnits: [] };
+	const model = {
+		vertices: [1, 2, 3],
+		normals: [0, 1, 0],
+		uv: [0.25, 0.125],
+		uv2: [0.5, 0.0625],
+		boneIndices: [0, 0, 0, 0],
+		boneWeights: [255, 0, 0, 0],
+		getSkin: () => skin,
+		geosets: []
+	};
+
+	const get_layers = data => [...new Float32Array(data, 32, 4)];
+	const get_preview_layers = async (Renderer, load) => {
+		const uploads = [];
+		const accept_all = known => new Proxy(known, { get: (target, key) => target[key] ?? (() => {}) });
+		const gl = accept_all({ bufferData: (target, data) => uploads.push(data) });
+		const renderer = Object.assign(Object.create(Renderer.prototype), {
+			gl,
+			ctx: accept_all({ gl }),
+			m2: model,
+			m3: model,
+			vaos: [],
+			buffers: [],
+			ubos: [],
+			draw_calls: [],
+			_create_skeleton() {},
+			_create_bones_ubo() {}
+		});
+
+		await load(renderer);
+		return get_layers(uploads[0]);
+	};
+
+	const expected = [...model.uv, ...model.uv2];
+	assert.deepEqual(get_layers(build_model_geometry(model, skin).vertex_data), expected);
+	assert.deepEqual(await get_preview_layers(M2RendererGL, renderer => renderer.loadSkin(0)), expected);
+	assert.deepEqual(await get_preview_layers(M2LegacyRendererGL, renderer => renderer.loadSkin(0)), expected);
+	assert.deepEqual(await get_preview_layers(M3RendererGL, renderer => renderer.loadLOD(0)), expected);
 });
 
 test('aliases of animations which lead nowhere are not followed', async () => {
