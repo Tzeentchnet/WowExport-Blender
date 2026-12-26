@@ -1,9 +1,10 @@
-## Unreleased
+## 0.3.3 (26-12-2026)
 - Added a `Mounts & Pets` tab with everything players can collect. It can be filtered by where they come from, by type of mount and by family of pet, shows this next to the preview, and has a list of looks for those with more than one.
 - Added maps to what AI assistants can export. They find zones, towns and dungeons by name, and export their tiles as .blend, OBJ or raw files.
 - Added mounts and pets to what AI assistants can find and export. They search for them by name or by where they come from, such as a boss, vendor or zone, and can export each look of those which have several.
 - Added textures to what AI assistants can export, such as icons, as PNG, WebP or BLP files. They can also look up which file belongs to an ID, and the other way around.
 - Added an expert mode to the settings, which shows options that most people do not need. The first one is to export empty animations.
+- Added a help article about the map viewer, and more about skies, armor and AI assistants to existing ones.
 - Fixed AI assistants being told that options were used which make no difference for the chosen format, such as metadata for GLB files.
 - Fixed AI assistants being able to choose the size of a creature when exporting its model, which did nothing. This is only possible when exporting the creature itself.
 - Fixed AI assistants being referred to data tables which do not exist.
