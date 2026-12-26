@@ -1,6 +1,6 @@
 # Building Blender scenes without glTF: findings
 
-December 26, 2026, after version 0.3.2. This is a prototype, nothing in the app uses it.
+December 26, 2026, after version 0.3.2. The app has worked like this since then, see `src/js/3D/writers/SceneWriter.js`, and `scene.py` in the extension. These are the findings which led to it. The prototype itself is no longer here, but in the history of this folder.
 
 **Question:** should `.blend` exports of models stop using glTF on the way to Blender, as it has no place for surfaces which glow and fade?
 
@@ -24,9 +24,9 @@ Checked with 55,443 random models. Shares are of the models in each folder.
 
 ## The prototype
 
-`scene-writer.js` takes what the exporter has collected for the glTF writer. It sends bones, keyframes and vertices as plain arrays, along with a small amount of JSON. `scene_builder.py` creates the model from it, with the materials, meshes and surface animations of the extension.
+It takes what the exporter has collected for the glTF writer, and sends bones, keyframes and vertices as plain arrays, along with a small amount of JSON. Blender creates the model from this, with the materials, meshes and surface animations of the extension.
 
-404 models were exported both ways and compared with `compare.py`: a random selection, some with each of the problems above, and the four below. **All of them are identical**, including 4,575 actions with 2.2 million curves, materials with their drivers, weights and normals.
+404 models were exported both ways and compared: a random selection, some with each of the problems above, and the four below. **All of them are identical**, including 4,575 actions with 2.2 million curves, materials with their drivers, weights and normals.
 
 Median of three exports in seconds, on a Ryzen 7 9800X3D with Blender 5.3, without starting Blender:
 
@@ -42,21 +42,12 @@ Median of three exports in seconds, on a Ryzen 7 9800X3D with Blender 5.3, witho
 - The earlier investigation found that glTF is about 6% of an export. This is only true for small models, where starting Blender takes longest. For characters it is a quarter to a third of the time above: every track of every bone and animation needs four entries in the JSON, and tracks which loop on their own are repeated for each animation.
 - Actions are faster because all keyframes are converted at once. This part would also be possible with glTF.
 
-**What is missing:** equipment, so characters and NPCs with armor, skins of `Batch Blends`, attachment points, particles, cameras, and the pose of models without animations. Buildings and maps do not use glTF, so nothing changes for them.
+It did not have equipment, skins of `Batch Blends`, attachment points, particles, cameras, and the pose of models without animations. Buildings and maps never used glTF, so nothing changes for them.
 
 ## Recommendation
 
-1. **Send scenes directly for `.blend` files of models.** To have everything only once, the extension should turn glTF files into the same description, and build both with the same code. Files exported by earlier versions still have to import.
+1. **Send scenes directly for `.blend` files of models.** To have everything only once, the extension should turn glTF files into the same description, and build both with the same code. Files exported by earlier versions still have to import. *This is done.*
 2. **Fix the other two problems on their own**, in the extension and the exporters. This also helps glTF files, buildings and maps.
 3. **Make the remaining glTF files valid.** Once `.blend` files do not depend on them, animations in which only surfaces change can move out of the list of animations. There are two ways, neither of which is tested:
    - Into `extras`, for the extension only. Simple, but older versions of it would not find them.
    - As animated materials with the extension `KHR_animation_pointer`. Blender's own importer supports it, so the fades would also show without our extension. Not all programs know it.
-
-## Trying it
-
-```
-TEST_GAME_PATH=<game> node run.js <output directory> <rounds> creature/murloc2/murloc2.m2
-blender --background --factory-startup --python-exit-code 1 --python compare.py -- <output directory>
-```
-
-With more than one round, `run.js` also lists the times of both.

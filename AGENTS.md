@@ -10,7 +10,7 @@ WowExport-Blender exports models, maps, textures and data of World of Warcraft, 
 - **Only commit, push or tag when asked.** This includes starting the release workflow. Pushing a tag should start it, but has not done so in this fork. If there is no run for the tag, use `gh workflow run deploy.yml --repo Tzeentchnet/WowExport-Blender --ref <tag>`.
 - **Leave the data of the installed app alone.** Its settings and cache are in a folder named `WowExport-Blender` (see the top of `src/default_config.jsonc`). Debug and release builds use the same folder, see [Testing in the app](#testing-in-the-app).
 - **Building deletes `bin/<build>` first.** Ask before replacing a build that you did not create. In debug builds, `bin/win-x64-debug/src` is a link to `src`, so remove this link before deleting the folder in any other way.
-- **Keep the licenses apart.** `addons/blender`, `prototypes/direct-blend/model-to-blend.js`, and `scene_builder.py` and `worker.py` in `prototypes/direct-scene` are GPL-2.0-or-later, everything else is MIT. Do not copy code out of them.
+- **Keep the licenses apart.** `addons/blender` and `prototypes/direct-blend/model-to-blend.js` are GPL-2.0-or-later, everything else is MIT. Do not copy code out of them.
 - **Keep the headers of files**, and add the one for changed or new files as described in CONTRIBUTING.md.
 - **Ask before adding dependencies** or changing the build process.
 
@@ -62,7 +62,7 @@ Set `TEST_GAME_PATH` to a retail installation of the game to include the tests w
 
 **Exports.** They use `ExportHelper` for progress, cancelling, paths and results, and lock the interface with `using _lock = core.create_busy_lock()`. Always use `ExportHelper.getExportPath()` for paths, and check `helper.isCancelled()` between items. Report files and problems with `export-recorder.js`, which is where the API has them from.
 
-**`.blend` files.** `BlendExporter` exports a glTF or OBJ file, but sends it to `worker.py` in a background Blender. Nothing is written to disk on the way: `file-writer.js` and others pass files to `staging.js`. Code which writes files with `fs` directly would skip this.
+**`.blend` files.** `BlendExporter` sends what is exported to `worker.py` in a background Blender. Buildings and map tiles are OBJ files. Other models are a description of what to create, which `SceneWriter` makes from the same data as glTF files. The extension reads both this and glTF files into the classes of `scene.py`, so everything after that exists only once. Nothing is written to disk on the way: `file-writer.js` and others pass files to `staging.js`. Code which writes files with `fs` directly would skip this.
 
 **AI assistants.** `mcp` implements the protocol and has the list of tools built in. It starts the app when a tool is used, and connects to `src/js/api/server.js` with a named pipe or socket.
 
@@ -73,7 +73,7 @@ Set `TEST_GAME_PATH` to a retail installation of the game to include the tests w
 - **Component:** add it to both `COMPONENTS` and `COMPONENT_PATH_MAP` in `modules.js`.
 - **Shader:** add it to `SHADER_MANIFEST` in `src/js/3D/Shaders.js`.
 - **API operation:** add it in `src/js/api` with a description for people who do not know the app, run `npm run update-mcp` and add a test.
-- **Export option for Blender:** the exporter writes the data (glTF `extras` or the `.json` file next to it), and the extension reads it. Files of earlier versions still have to import.
+- **Export option for Blender:** the exporter writes the data, and the extension reads it. For models this has to be in `SceneWriter` and in the `extras` of glTF files, for OBJ files it is in the `.json` file next to them. Files of earlier versions still have to import.
 - **Blender extension:** increase the version in `blender_manifest.toml` if it is the same as in the latest release, or users are not offered the update. The older add-on has its version in `__init__.py`.
 - **Help article:** the first line is `!` and its search terms, the second `# KB019: Title`. Link to others with `[KB015](::KB015)`.
 - **JavaScript file that is not loaded with `require`**, such as a worker: it is not part of the bundle, so add it to `include` of each release build in `build.json`.
@@ -100,7 +100,7 @@ Add changes that users notice to `Unreleased` in `CHANGELOG.md`, in plain langua
 5. Use `mcp.exe` of this build to export, or add code to `src/app.js` of the copy to use the interface.
 6. Close the app, and delete its data folder and the copy. Remove a linked `node_modules` first.
 
-When changing how something works without changing the result, export the same files before and after. They should be identical, byte for byte.
+When changing how something works without changing the result, export the same files before and after. They should be identical, byte for byte. Files of Blender never are, so compare what is in them with `tests/compare_blend.py`.
 
 To test the extension without installing it, run a script with `blender --background --factory-startup --python-exit-code 1 --python <script>`, which adds `addons/blender` to `sys.path`. `_convert()` in `worker.py` shows how to import a file.
 

@@ -1,8 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Tzeentchnet
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Armatures and Actions from the skins/animations of a wow.export glTF."""
+"""Armatures and Actions from the bones and animations of a model."""
 
-import re
 from dataclasses import dataclass, field
 from itertools import islice
 
@@ -12,14 +11,16 @@ from mathutils import Matrix, Vector
 
 from .geometry import to_z_up
 from .materials import linear_color
+from .scene import ROTATION, SCALE, TRACK_WIDTHS, TRANSLATION
 
-_ANIM_NAME = re.compile(r'^(.*) \(ID (\d+) variation (\d+)\)$')
+# properties of bones for each kind of track, and their value at rest.
+_PROPERTIES = ('location', 'rotation_quaternion', 'scale')
+_REST = (
+    np.zeros(3, dtype=np.float32),
+    np.array((1, 0, 0, 0), dtype=np.float32),
+    np.ones(3, dtype=np.float32),
+)
 
-_REST = {
-    'location': np.zeros(3, dtype=np.float32),
-    'rotation_quaternion': np.array((1, 0, 0, 0), dtype=np.float32),
-    'scale': np.ones(3, dtype=np.float32),
-}
 # units per second, and seconds
 _ACTION_PROPERTIES = {'moveSpeed': 'wow_move_speed', 'blendIn': 'wow_blend_in', 'blendOut': 'wow_blend_out'}
 
@@ -45,8 +46,6 @@ _EMITTER_DESCRIPTIONS = {
     'wow_texture_columns': 'Columns of images in the texture',
 }
 
-_PATHS = {'translation': 'location', 'rotation': 'rotation_quaternion', 'scale': 'scale'}
-
 # billboards which only turn around one of their axes: (axis to turn around, axis which faces the camera)
 _TURNING_BILLBOARDS = {'x': ('LOCK_X', 'TRACK_NEGATIVE_Z'), 'y': ('LOCK_Y', 'TRACK_NEGATIVE_Z'), 'z': ('LOCK_Z', 'TRACK_X')}
 
@@ -55,32 +54,7 @@ _TURNING_BILLBOARDS = {'x': ('LOCK_X', 'TRACK_NEGATIVE_Z'), 'y': ('LOCK_Y', 'TRA
 class Rig:
     object: bpy.types.Object
     bone_names: list
-    joints: dict  # glTF node index -> bone index
-    offsets: list  # translation of each joint node itself
-    attachments: dict  # glTF node index of a rigidly attached mesh -> (bone index, rest position)
-    points: list  # (name, attachment ID, bone index, rest position) of each attachment point
-    emitters: list  # (name, settings, bone index, rest position) of each particle emitter
-    billboards: list = field(default_factory=list)  # (bone index, "spherical" or the axis it turns around)
     surfaces: list = field(default_factory=list)  # (property, neutral value, keyframes of each animation, whether these are steps)
-
-
-def _parent_nodes(nodes):
-    return {child: index for index, node in enumerate(nodes) for child in node.get('children', ())}
-
-
-def _joint_parents(nodes, joints):
-    parent_of = _parent_nodes(nodes)
-    parents = []
-
-    for node in joints:
-        # step over the "_p" prefix nodes, which are not joints themselves.
-        node = parent_of.get(node)
-        while node is not None and node not in joints:
-            node = parent_of.get(node)
-
-        parents.append(-1 if node is None else joints[node])
-
-    return parents
 
 
 def _bone_lengths(heads, parents):
@@ -103,14 +77,9 @@ def _bone_lengths(heads, parents):
     return lengths
 
 
-def create_rig(gltf, name, collection):
-    skin = gltf.json['skins'][0]
-    nodes = gltf.json['nodes']
-    joints = {node: index for index, node in enumerate(skin['joints'])}
-    parents = _joint_parents(nodes, joints)
-
-    # WoW bones have no rest rotation, so an inverse bind matrix is just -pivot.
-    heads = to_z_up(-gltf.accessor(skin['inverseBindMatrices'])[:, 12:15])
+def create_rig(bones, name, collection):
+    parents = [bone.parent for bone in bones]
+    heads = to_z_up(np.array([bone.pivot for bone in bones], dtype=np.float32))
     lengths = _bone_lengths(heads, parents)
 
     armature = bpy.data.armatures.new(name)
@@ -127,118 +96,72 @@ def create_rig(gltf, name, collection):
     bpy.ops.object.mode_set(mode='EDIT')
 
     edit_bones = []
-    for index, node in enumerate(skin['joints']):
-        bone = armature.edit_bones.new(nodes[node].get('name') or f'bone_{index}')
-        bone.head = heads[index]
+    for bone, head, length in zip(bones, heads, lengths):
+        edit_bone = armature.edit_bones.new(bone.name)
+        edit_bone.head = head
         # every bone points along +Y with no roll, which makes its rest matrix the
         # identity: pose channels can then be written without a per-bone basis change.
-        bone.tail = bone.head + type(bone.head)((0.0, float(lengths[index]), 0.0))
-        edit_bones.append(bone)
+        edit_bone.tail = edit_bone.head + Vector((0.0, float(length), 0.0))
+        edit_bones.append(edit_bone)
 
-    for bone, parent in zip(edit_bones, parents):
+    for edit_bone, parent in zip(edit_bones, parents):
         if parent >= 0:
-            bone.parent = edit_bones[parent]
+            edit_bone.parent = edit_bones[parent]
 
-    bone_names = [bone.name for bone in edit_bones]
+    bone_names = [edit_bone.name for edit_bone in edit_bones]
     bpy.ops.object.mode_set(mode='OBJECT')
 
-    offsets = [np.array(nodes[node].get('translation', (0, 0, 0)), dtype=np.float32) for node in skin['joints']]
+    for bone, bone_name in zip(bones, bone_names):
+        for kind, key in ((TRANSLATION, 'translation'), (ROTATION, 'rotation'), (SCALE, 'scale')):
+            if key in bone.pose:
+                values = _convert(kind, np.array([bone.pose[key]], dtype=np.float32))
+                setattr(obj.pose.bones[bone_name], _PROPERTIES[kind], values[0].tolist())
 
-    attachments = {}
-    points = []
-    emitters = []
-    billboards = []
-    for index, node in enumerate(skin['joints']):
-        billboard = nodes[node].get('extras', {}).get('wow_export', {}).get('billboard')
-        if billboard:
-            billboards.append((index, billboard))
-
-        for child in nodes[node].get('children', ()):
-            info = nodes[child].get('extras', {}).get('wow_export', {})
-            attachment_id = info.get('attachment')
-            if 'mesh' not in nodes[child] and attachment_id is None and 'particles' not in info:
-                continue
-
-            position = to_z_up(np.array([nodes[child].get('translation', (0, 0, 0))], dtype=np.float32))[0]
-            position = tuple((heads[index] + position).tolist())
-            if 'particles' in info:
-                emitters.append((nodes[child]['name'], info['particles'], index, position))
-            elif attachment_id is None:
-                attachments[child] = (index, position)
-            else:
-                points.append((nodes[child]['name'], attachment_id, index, position))
-
-    _pose_joints(obj, nodes, joints, parents, heads, bone_names)
-    return Rig(obj, bone_names, joints, offsets, attachments, points, emitters, billboards)
+    return Rig(obj, bone_names)
 
 
-def _pose_joints(obj, nodes, joints, parents, heads, bone_names):
-    """Apply the pose of the joints themselves.
-
-    Exports without animations have one for bones which only place equipment and attachment points.
-    """
-    parent_of = _parent_nodes(nodes)
-    for node, index in joints.items():
-        joint = nodes[node]
-        translation = np.zeros(3, dtype=np.float32)
-        while True:
-            translation += nodes[node].get('translation', (0, 0, 0))
-            node = parent_of.get(node)
-            if node is None or node in joints:
-                break
-
-        rest = heads[index] - (heads[parents[index]] if parents[index] >= 0 else 0)
-        location = to_z_up(translation[None])[0] - rest
-
-        bone = obj.pose.bones[bone_names[index]]
-        if np.abs(location).max() > 1e-4:
-            bone.location = location.tolist()
-
-        for path in ('rotation', 'scale'):
-            if path in joint:
-                values = np.array([joint[path]], dtype=np.float32)
-                setattr(bone, _PATHS[path], _convert(path, values)[0].tolist())
+def _position(values):
+    return to_z_up(np.array([values], dtype=np.float32))[0].tolist()
 
 
 def _create_empties(rig, collection, display_type, points):
-    """Create empties which follow the bones, from the name, bone index and rest position of each."""
+    """Create empties which follow the bones."""
     bones = rig.object.data.bones
     heads = np.empty(len(bones) * 3, dtype=np.float32)
     bones.foreach_get('head_local', heads)
     size = max(float(np.ptp(heads.reshape(-1, 3), axis=0).max()) * 0.03, 0.01)
 
     empties = []
-    for name, index, position in points:
-        empty = bpy.data.objects.new(name, None)
+    for point in points:
+        empty = bpy.data.objects.new(point.name, None)
         empty.empty_display_type = display_type
         empty.empty_display_size = size
 
-        bone = bones[rig.bone_names[index]]
+        bone = bones[rig.bone_names[point.bone]]
         empty.parent = rig.object
         empty.parent_type = 'BONE'
         empty.parent_bone = bone.name
         # children of bones are relative to the tail. Bones are not rotated, see create_rig().
-        empty.location = Vector(position) - bone.tail_local
+        empty.location = Vector(_position(point.position)) - bone.tail_local
         collection.objects.link(empty)
         empties.append(empty)
 
     return empties
 
 
-def create_attachment_points(rig, collection):
+def create_attachment_points(rig, points, collection):
     """Create empties for the user to attach their own objects to."""
-    empties = _create_empties(rig, collection, 'ARROWS', [(name, index, position) for name, _, index, position in rig.points])
-    for empty, (_, attachment_id, _, _) in zip(empties, rig.points):
-        empty['wow_attachment_id'] = attachment_id
+    for empty, point in zip(_create_empties(rig, collection, 'ARROWS', points), points):
+        empty['wow_attachment_id'] = point.info
 
 
-def create_particle_emitters(rig, collection, load_image):
+def create_particle_emitters(rig, points, collection, load_image):
     """Create empties with the settings of particle effects, which the user can recreate them from.
 
     They emit along their Z axis, unless it is in all directions.
     """
-    empties = _create_empties(rig, collection, 'SINGLE_ARROW', [(name, index, position) for name, _, index, position in rig.emitters])
-    for empty, (_, info, _, _) in zip(empties, rig.emitters):
+    for empty, point in zip(_create_empties(rig, collection, 'SINGLE_ARROW', points), points):
+        info = point.info
         for key, name in _EMITTER_PROPERTIES.items():
             if info.get(key) is not None:
                 empty[name] = info[key]
@@ -279,7 +202,7 @@ def _follow_camera(obj, path, axis, expression, fallbacks):
     driver.expression = expression
 
 
-def create_billboards(rig, name, collection):
+def create_billboards(rig, bones, name, collection):
     """Have bones face the active camera, which the game uses for flares, beams and similar.
 
     They follow an empty, as constraints can only have a certain camera as their target. It is where
@@ -298,11 +221,14 @@ def create_billboards(rig, name, collection):
     for axis, fallback in enumerate((1000.0, 0.0, 0.0)):
         _follow_camera(view, 'location', axis, 'a', {(3, axis): fallback})
 
-    for index, kind in rig.billboards:
-        constraints = rig.object.pose.bones[rig.bone_names[index]].constraints
-        if kind in _TURNING_BILLBOARDS:
+    for bone, bone_name in zip(bones, rig.bone_names):
+        if not bone.billboard:
+            continue
+
+        constraints = rig.object.pose.bones[bone_name].constraints
+        if bone.billboard in _TURNING_BILLBOARDS:
             constraint = constraints.new('LOCKED_TRACK')
-            constraint.lock_axis, constraint.track_axis = _TURNING_BILLBOARDS[kind]
+            constraint.lock_axis, constraint.track_axis = _TURNING_BILLBOARDS[bone.billboard]
         else:
             constraint = constraints.new('COPY_ROTATION')
 
@@ -312,7 +238,7 @@ def create_billboards(rig, name, collection):
 
 def attach_object(obj, rig, bone, position):
     """Have obj follow a single bone, for example a weapon."""
-    obj.data.transform(Matrix.Translation(position))
+    obj.data.transform(Matrix.Translation(_position(position)))
     group = obj.vertex_groups.new(name=rig.bone_names[bone])
     group.add(range(len(obj.data.vertices)), 1.0, 'REPLACE')
 
@@ -346,26 +272,80 @@ def skin_object(obj, rig, joints, weights):
     modifier.object = rig.object
 
 
-def _convert(path, values):
-    """glTF channel values -> Blender pose channel values."""
-    values = values.astype(np.float32)
-
-    if path == 'translation':
+def _convert(kind, values, starts=(0,)):
+    """Convert the values of tracks to those of bones. starts are the rows where another track begins."""
+    if kind == TRANSLATION:
         return to_z_up(values)
 
-    if path == 'scale':
+    if kind == SCALE:
         return values[:, (0, 2, 1)]
 
     quats = np.empty_like(values)
     quats[:, 0] = values[:, 3]
     quats[:, 1:] = to_z_up(values[:, :3])
+    if len(quats) < 2:
+        return quats
 
     # f-curves interpolate per component, so keep neighbours in one hemisphere.
-    if len(quats) > 1:
-        flips = np.where(np.einsum('ij,ij->i', quats[1:], quats[:-1]) < 0, -1.0, 1.0)
-        quats[1:] *= np.cumprod(flips)[:, None].astype(np.float32)
+    starts = np.asarray(starts, dtype=np.int64)
+    is_flipped = np.zeros(len(quats), dtype=bool)
+    is_flipped[1:] = np.einsum('ij,ij->i', quats[1:], quats[:-1]) < 0
+    is_flipped[starts] = False
 
+    # only those since the start of the same track matter.
+    start_of = np.zeros(len(quats), dtype=np.int64)
+    start_of[starts] = starts
+    flips = np.cumsum(is_flipped)
+    flips -= flips[np.maximum.accumulate(start_of)]
+    quats[flips % 2 == 1] *= -1
     return quats
+
+
+def _write_curves(curves, frames, values, is_step):
+    interpolation = np.full(len(frames), 0 if is_step else 1, dtype=np.int32)
+    for curve, axis in zip(curves, values.T):
+        _write_curve(curve, _keyframes(frames, axis), interpolation)
+
+
+def _keyframes(frames, values):
+    co = np.empty(len(frames) * 2, dtype=np.float32)
+    co[0::2] = frames
+    co[1::2] = values
+    return co
+
+
+def _write_curve(curve, co, interpolation):
+    points = curve.keyframe_points
+    points.add(len(interpolation) - len(points))
+    points.foreach_set('co', co)
+    points.foreach_set('interpolation', interpolation)
+    curve.update()
+
+
+class _Tracks:
+    """The tracks of all bones and animations of the same kind.
+
+    There can be a hundred thousand of them with a few keyframes each, so it is far quicker to convert all
+    at once. A track is its first keyframe, the number of keyframes, and whether these are steps.
+    """
+
+    def __init__(self, kind, keyframes, tracks, fps):
+        self.frames = keyframes.times[:, 0] * fps
+        values = _convert(kind, keyframes.values, [first for first, _, _ in tracks])
+        self._axes = [_keyframes(self.frames, axis) for axis in values.T]
+
+        longest = max((count for _, count, _ in tracks), default=0)
+        self._linear = np.ones(longest, dtype=np.int32)
+        self._steps = np.zeros(longest, dtype=np.int32)
+
+    def write(self, curves, track):
+        """Write a track to the curves of a bone, and return its last frame."""
+        first, count, is_step = track
+        interpolation = (self._steps if is_step else self._linear)[:count]
+        for curve, co in zip(curves, self._axes):
+            _write_curve(curve, co[first * 2:(first + count) * 2], interpolation)
+
+        return float(self.frames[first + count - 1])
 
 
 def add_surface_property(rig, index, track):
@@ -387,13 +367,7 @@ def add_surface_property(rig, index, track):
     return name
 
 
-def _read_loops(gltf, rig):
-    """Channels which loop on their own, no matter which animation is playing."""
-    loops = gltf.json['skins'][0].get('extras', {}).get('wow_export', {}).get('loops', ())
-    return {(rig.joints[loop['node']], loop['path']): loop for loop in loops}
-
-
-def _create_rest_action(gltf, rig, model_name, channels, loops, fps):
+def _create_rest_action(rig, model_name, animated, tracks, loops):
     """An Action holding the rest pose, with a single key for each of the channels.
 
     Loops are the same in every Action, so these are already part of it. Their duration differs
@@ -404,54 +378,28 @@ def _create_rest_action(gltf, rig, model_name, channels, loops, fps):
     slot = action.slots.new(id_type='OBJECT', name=model_name)
     strip = action.layers.new('Layer').strips.new(type='KEYFRAME')
     channelbag = strip.channelbag(slot, ensure=True)
+    start = np.zeros(1, dtype=np.float32)
 
-    for bone, path in channels:
+    for bone, kind in animated:
         name = rig.bone_names[bone]
-        data_path = f'pose.bones["{bpy.utils.escape_identifier(name)}"].{_PATHS[path]}'
-        rest = _REST[_PATHS[path]]
+        data_path = f'pose.bones["{bpy.utils.escape_identifier(name)}"].{_PROPERTIES[kind]}'
+        rest = _REST[kind]
         curves = [channelbag.fcurves.new(data_path, index=axis, group_name=name) for axis in range(len(rest))]
-        loop = loops.get((bone, path))
+        loop = loops.get((bone, kind))
         if loop is None:
-            _write_curves(curves, np.zeros(1, dtype=np.float32), rest[None, :], False)
+            _write_curves(curves, start, rest[None, :], True)
             continue
 
-        frames = _write_sampler(gltf, rig, curves, bone, path, loop, fps)
-        if len(frames) > 1:
+        tracks[kind].write(curves, loop)
+        if loop[1] > 1:
             for curve in curves:
                 curve.modifiers.new('CYCLES')
 
     for name, neutral, _, _ in rig.surfaces:
         curves = [channelbag.fcurves.new(f'["{name}"]', index=axis, group_name='Surfaces') for axis in range(len(neutral))]
-        _write_curves(curves, np.zeros(1, dtype=np.float32), np.array([neutral], dtype=np.float32), False)
+        _write_curves(curves, start, np.array([neutral], dtype=np.float32), True)
 
     return action
-
-
-def _write_curves(curves, frames, values, linear):
-    count = len(frames)
-    co = np.empty(count * 2, dtype=np.float32)
-    co[0::2] = frames
-    interpolation = np.full(count, 1 if linear else 0, dtype=np.int32)
-
-    for axis, curve in enumerate(curves):
-        co[1::2] = values[:, axis]
-        curve.keyframe_points.add(count - len(curve.keyframe_points))
-        curve.keyframe_points.foreach_set('co', co)
-        curve.keyframe_points.foreach_set('interpolation', interpolation)
-        curve.update()
-
-
-def _write_sampler(gltf, rig, curves, bone, path, sampler, fps):
-    """Write the keyframes of a glTF sampler and return their frames."""
-    frames = gltf.accessor(sampler['input'])[:, 0] * fps
-    values = gltf.accessor(sampler['output'])
-    if path == 'translation':
-        # exports without bone prefixes include the rest offset.
-        values = values - rig.offsets[bone]
-
-    linear = sampler.get('interpolation', 'LINEAR') != 'STEP'
-    _write_curves(curves, frames, _convert(path, values), linear)
-    return frames
 
 
 def assign_action(obj, action):
@@ -490,54 +438,44 @@ def _add_events(action, events, rig, fps):
         action['wow_events'] = entries
 
 
-def create_actions(gltf, rig, model_name, fps, events=True):
+def create_actions(scene, rig, model_name, fps, events=True):
     """Create one Action per animation and return them."""
-    animations = gltf.json.get('animations', ())
-    channels_of = []
-    animated = {}
+    loops = {(bone, kind): track for bone, kind, *track in scene.loops}
+    channels_of = [{} for _ in scene.animations]
+    for animation, bone, kind, *track in scene.channels.tolist():
+        channels_of[animation][bone, kind] = track
 
-    for animation in animations:
-        channels = {}
-        for channel in animation['channels']:
-            target = channel['target']
-            bone = rig.joints.get(target['node'])
-            if bone is not None and target['path'] in _PATHS:
-                channels[(bone, target['path'])] = animation['samplers'][channel['sampler']]
-
-        channels_of.append(channels)
-        animated.update(dict.fromkeys(channels))
-
+    # Blender keeps the curves of a bone together, so have the channels in that order as well.
+    animated = sorted(set(loops).union(*channels_of))
     if not animated and not rig.surfaces:
         return []
 
-    # Blender keeps the curves of a bone together, so have the channels in that order as well.
-    bone_order = {bone: index for index, bone in enumerate(dict.fromkeys(bone for bone, _ in animated))}
-    animated = sorted(animated, key=lambda key: bone_order[key[0]])
+    tracks_of = [[] for _ in scene.keyframes]
+    for channels in (loops, *channels_of):
+        for (_, kind), track in channels.items():
+            tracks_of[kind].append(track)
+
+    tracks = [_Tracks(kind, keyframes, tracks_of[kind], fps) for kind, keyframes in enumerate(scene.keyframes)]
 
     # models have hundreds of animations with over a thousand curves each. Copying an Action is
     # far quicker than creating its curves, and most of them remain in the rest pose. They have
     # to be there, otherwise these channels would keep whatever value the previously active
     # Action left behind.
-    loops = _read_loops(gltf, rig)
-    rest_action = _create_rest_action(gltf, rig, model_name, animated, loops, fps)
+    rest_action = _create_rest_action(rig, model_name, animated, tracks, loops)
 
     actions = []
-    for index, (animation, channels) in enumerate(zip(animations, channels_of)):
-        if not channels and not any(keyframes[index] for _, _, keyframes, _ in rig.surfaces):
+    for index, (animation, channels) in enumerate(zip(scene.animations, channels_of)):
+        if not animation.moves_bones and not any(keyframes[index] for _, _, keyframes, _ in rig.surfaces):
             continue
 
-        match = _ANIM_NAME.match(animation['name'])
-        label, anim_id, variation = match.groups() if match else (animation['name'], None, '0')
-        suffix = f'_{variation}' if variation != '0' else ''
-
         action = rest_action.copy()
-        action.name = f'{model_name}_{label}{suffix}'
+        action.name = f'{model_name}_{animation.name}' + (f'_{animation.variation}' if animation.variation else '')
         action.use_fake_user = True
-        if anim_id is not None:
-            action['wow_animation_id'] = int(anim_id)
-            action['wow_variation'] = int(variation)
+        if animation.id is not None:
+            action['wow_animation_id'] = animation.id
+            action['wow_variation'] = animation.variation
 
-        info = animation.get('extras', {}).get('wow_export', {})
+        info = animation.info
         for key, name in _ACTION_PROPERTIES.items():
             if key in info:
                 action[name] = float(info[key])
@@ -547,24 +485,18 @@ def create_actions(gltf, rig, model_name, fps, events=True):
 
         curves = iter(action.layers[0].strips[0].channelbag(action.slots[0]).fcurves)
 
-        last_frame = info.get('duration', 0.0) * fps
+        last_frame = info['duration'] * fps
         for key in animated:
-            bone, path = key
-            channel_curves = list(islice(curves, len(_REST[_PATHS[path]])))
-            sampler = channels.get(key)
-            if sampler is None:
-                continue
+            _, kind = key
+            channel_curves = list(islice(curves, TRACK_WIDTHS[kind]))
+            if key in channels:
+                last_frame = max(last_frame, tracks[kind].write(channel_curves, channels[key]))
 
-            last_frame = max(last_frame, gltf.json['accessors'][sampler['input']].get('max', [0])[0] * fps)
-            if key not in loops:
-                frames = _write_sampler(gltf, rig, channel_curves, bone, path, sampler, fps)
-                last_frame = max(last_frame, float(frames[-1]))
-
-        for _, neutral, keyframes, step in rig.surfaces:
+        for _, neutral, keyframes, is_step in rig.surfaces:
             surface_curves = list(islice(curves, len(neutral)))
             if keyframes[index]:
                 times, values = keyframes[index]
-                _write_curves(surface_curves, np.array(times, dtype=np.float32) * fps, np.array(values, dtype=np.float32), not step)
+                _write_curves(surface_curves, np.array(times, dtype=np.float32) * fps, np.array(values, dtype=np.float32), is_step)
 
         action.use_frame_range = True
         action.frame_start = 0

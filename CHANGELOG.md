@@ -18,6 +18,7 @@
 - Fixed skies in Blender showing the wrong clouds, or none, for the time of day. They now change from night to dawn, day and dusk during their animation.
 - Fixed some crystals, banners and similar surfaces being too faint in glTF exports and Blender.
 - Fixed some helmets, shoulders and belts failing to export with animations.
+- Fixed glow and shine of some worn armor and weapons being a single color, or missing, in glTF exports and .blend files.
 - Fixed glTF and GLB files listing animations in which nothing moves, which the format does not allow. Most items had some of them. Armor still moves with whoever wears it.
 - Fixed names of preview images from the Creatures tab being cut off at the last dot, such as for creatures named "Dr.".
 - Fixed objects under water being invisible in the map viewer, such as ruins, corals and fish.
@@ -29,6 +30,7 @@
 - Fixed distant ground in the map viewer being grainy and flickering with the `Full` texture mode.
 - Fixed wrong terrain textures when exporting several maps after each other, if some of them are older than others.
 - Fixed terrain textures and metadata of map tiles being replaced even if "Always Overwrite Existing Files" is disabled.
+- Improved speed of exporting models, creatures and characters to .blend files. Characters take about half as long as before.
 - Improved speed of exporting buildings and map tiles to .blend files.
 - Improved speed of exporting to .blend files again, as Blender is only searched for the first time.
 

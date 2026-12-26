@@ -592,7 +592,7 @@ const export_model = async (options) => {
 
 			// WMOs are staged as OBJ, which includes doodads and the original material data.
 			const is_wmo = model_type === MODEL_TYPE_WMO;
-			await blend.export(final_export_path, is_wmo ? '.obj' : '.glb', helper, async staged_path => {
+			await blend.export(final_export_path, is_wmo ? '.obj' : '.scene', helper, async staged_path => {
 				if (is_wmo) {
 					const exporter = new WMOExporter(data, file_name);
 
@@ -616,7 +616,7 @@ const export_model = async (options) => {
 					if (model_type === MODEL_TYPE_M2)
 						exporter.setScale(scale);
 
-					await exporter.exportAsGLTF(staged_path, helper, 'glb');
+					await exporter.exportAsGLTF(staged_path, helper, 'scene');
 				}
 			});
 

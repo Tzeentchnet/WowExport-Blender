@@ -2135,7 +2135,7 @@ const export_char_model = async (core) => {
 			}
 
 			if (format === 'BLEND')
-				await blend.export(export_path, '.glb', helper, staged_path => exporter.exportAsGLTF(staged_path, helper, 'glb'));
+				await blend.export(export_path, '.scene', helper, staged_path => exporter.exportAsGLTF(staged_path, helper, 'scene'));
 			else
 				await exporter.exportAsGLTF(export_path, helper, format.toLowerCase());
 

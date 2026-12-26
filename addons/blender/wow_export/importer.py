@@ -18,13 +18,13 @@ from . import foliage, materials, rig, skins
 from .files import DiskFiles
 from .geometry import add_vertex_groups, build_mesh, to_z_up
 from .gltf_reader import Gltf
+from .gltf_scene import read_gltf_scene
 from .obj_reader import EmptyObjError, ObjError, read_mtl, read_obj
+from .scene import read_scene
 
 MAP_HALF = 51200 / 3
 LIQUID_UNIT = 33.33333 / 8
 TERRAIN_UNIT = 1600 / 3 / 256  # half of the distance between vertices
-
-_GLTF_BLEND = {'MASK': materials.Blend.ALPHA_KEY, 'BLEND': materials.Blend.ALPHA}
 
 _WORLD_YAW = Matrix.Rotation(radians(-90), 4, 'Z')
 
@@ -110,6 +110,9 @@ class Importer:
         extension = os.path.splitext(path)[1].lower()
         if extension in {'.gltf', '.glb'}:
             return self._import_gltf(path)
+
+        if extension == '.scene':
+            return self._create_scene(read_scene(self.files.read(path)), path)
 
         if extension != '.obj':
             raise ValueError(f'unsupported file type: {extension}')
@@ -665,7 +668,7 @@ class Importer:
         mesh.shade_smooth()
         return mesh, used
 
-    # -- glTF ----------------------------------------------------------------
+    # -- models with a skeleton -----------------------------------------------
 
     def _import_gltf(self, path):
         gltf = Gltf(path, self.files.read(path))
@@ -673,208 +676,180 @@ class Importer:
             bpy.ops.import_scene.gltf(filepath=path)
             return bpy.context.view_layer.objects.active
 
+        return self._create_scene(read_gltf_scene(gltf), path)
+
+    def _create_scene(self, scene, path):
+        settings = self.settings
         name = os.path.splitext(os.path.basename(path))[0]
         collection = self._child_collection(self.collection, name)
-        skeleton = rig.create_rig(gltf, name, collection) if gltf.json.get('skins') else None
-        with_animations = skeleton is not None and self.settings.import_animations
-        tracks = _gltf_tracks(gltf, skeleton if with_animations else None)
+        skeleton = rig.create_rig(scene.bones, name, collection) if scene.bones else None
+        with_animations = skeleton is not None and settings.import_animations
+        tracks = _surface_tracks(scene.tracks, skeleton if with_animations else None)
 
         images = {}
 
         def load(index):
             if index not in images:
-                file_path, data = gltf.image(index)
-                images[index] = self._image(file_path) if data is None else materials.embedded_image(
-                    _image_name(gltf.json, index), data)
+                image = scene.images[index]
+                images[index] = self._image(image.path) if image.data is None else materials.embedded_image(
+                    _display_name(image.name), bytes(image.data))
 
             return images[index]
 
-        info = gltf.json.get('extras', {}).get('wow_export', {})
-        skin_names = info.get('skins')
-
-        # geosets of one model share their vertex data, so that identifies which
-        # primitives can be joined; equipment brings its own.
+        # geosets which share their vertices can be joined; equipment brings its own.
         batches = {}
-        for index, node in enumerate(gltf.json['nodes']):
-            if 'mesh' not in node:
-                continue
-
-            mesh = gltf.json['meshes'][node['mesh']]
-            primitive = mesh['primitives'][0]
-            attributes = primitive['attributes']
-            key = node['name'] if self.settings.separate_geosets and not skin_names else attributes['POSITION']
-            joint = skeleton.attachments.get(index) if skeleton else None
-            batch = batches.setdefault((key, joint), (attributes, 'skin' in node, []))
-            triangles = gltf.accessor(primitive['indices']).reshape(-1, 3).astype(np.int32)
-            if skin_names:
-                batch[2].append(skins.Geoset(node['name'], triangles, self._skin_materials(gltf, path, mesh, primitive, load, tracks)))
-            else:
-                batch[2].append((node['name'], triangles, self._gltf_material(gltf, path, mesh, primitive, load, tracks)))
+        for mesh in scene.meshes:
+            name_key = mesh.name if settings.separate_geosets and not scene.skins else None
+            batches.setdefault((name_key, mesh.vertices), []).append(mesh)
 
         root = skeleton.object if skeleton else None
-        for (_, joint), (attributes, skinned, parts) in batches.items():
-            if skin_names:
-                obj, used = self._gltf_skins_object(gltf, name, attributes, parts, collection, skin_names, info['selected'])
+        for (_, index), meshes in batches.items():
+            vertices = scene.vertices[index]
+            if scene.skins:
+                obj, used = self._skins_object(scene, path, name, vertices, meshes, collection, load, tracks)
             else:
-                obj, used = self._gltf_object(gltf, name, attributes, parts, collection)
+                obj, used = self._model_object(scene, path, name, vertices, meshes, collection, load, tracks)
 
             obj.parent = root
             root = root or obj
 
-            if skeleton and skinned:
-                rig.skin_object(obj, skeleton, gltf.accessor(attributes['JOINTS_0'])[used], gltf.accessor(attributes['WEIGHTS_0'])[used])
-            elif joint:
-                rig.attach_object(obj, skeleton, *joint)
+            if skeleton and vertices.joints is not None:
+                rig.skin_object(obj, skeleton, vertices.joints[used], vertices.weights[used])
+            elif skeleton and vertices.bone is not None:
+                rig.attach_object(obj, skeleton, vertices.bone, vertices.position)
 
-        if skeleton and skeleton.points and self.settings.import_attachments:
-            rig.create_attachment_points(skeleton, self._child_collection(collection, 'Attachment Points'))
+        if skeleton and scene.attachments and settings.import_attachments:
+            rig.create_attachment_points(skeleton, scene.attachments, self._child_collection(collection, 'Attachment Points'))
 
-        if skeleton and skeleton.billboards and self.settings.import_billboards:
-            rig.create_billboards(skeleton, name, collection)
+        if settings.import_billboards and any(bone.billboard for bone in scene.bones):
+            rig.create_billboards(skeleton, scene.bones, name, collection)
 
-        if skeleton and skeleton.emitters and self.settings.import_particles:
+        if skeleton and scene.emitters and settings.import_particles:
             rig.create_particle_emitters(
-                skeleton, self._child_collection(collection, 'Particle Emitters'),
-                load if self.settings.import_textures else lambda index: None)
+                skeleton, scene.emitters, self._child_collection(collection, 'Particle Emitters'),
+                load if settings.import_textures else lambda index: None)
 
-        if gltf.json.get('cameras') and self.settings.import_cameras:
-            self._import_cameras(gltf, root, self._child_collection(collection, 'Cameras'))
+        if scene.cameras and settings.import_cameras:
+            self._create_cameras(scene.cameras, root, self._child_collection(collection, 'Cameras'))
 
         if with_animations:
-            actions = rig.create_actions(gltf, skeleton, name, self.fps, self.settings.import_events)
+            actions = rig.create_actions(scene, skeleton, name, self.fps, settings.import_events)
             active = rig.default_action(actions)
             if active is not None:
                 rig.assign_action(skeleton.object, active)
 
         if root is not None:
             # the size of creatures, which is not part of the model.
-            root.scale = gltf.json['nodes'][0].get('scale', (1.0, 1.0, 1.0))
+            root.scale = (scene.scale,) * 3
             self.objects.append(root)
             self._import_collision(path, name, root, collection)
 
         return root
 
-    def _import_cameras(self, gltf, root, collection):
-        for node in gltf.json['nodes']:
-            if 'camera' not in node:
-                continue
-
-            lens = gltf.json['cameras'][node['camera']]['perspective']
-            camera = bpy.data.cameras.new(node['name'])
+    def _create_cameras(self, cameras, root, collection):
+        for info in cameras:
+            camera = bpy.data.cameras.new(info.name)
             # the height is what matters, as the scene does not have to be square.
             camera.sensor_fit = 'VERTICAL'
-            camera.angle_y = lens['yfov']
+            camera.angle_y = info.fov
             # what is far away is not hidden, as that is likely the background of the user.
-            camera.clip_start = min(lens['znear'], camera.clip_start)
-            camera.clip_end = max(lens['zfar'], camera.clip_end)
+            camera.clip_start = min(info.near, camera.clip_start)
+            camera.clip_end = max(info.far, camera.clip_end)
 
-            obj = bpy.data.objects.new(node['name'], camera)
-            obj.location = to_z_up(np.array([node['translation']], dtype=np.float32))[0].tolist()
-            # cameras look along the same axis in glTF, only the world is different.
-            x, y, z, w = node['rotation']
+            obj = bpy.data.objects.new(info.name, camera)
+            obj.location = to_z_up(np.array([info.position], dtype=np.float32))[0].tolist()
+            # cameras look along the same axis in Blender, only the world is different.
+            x, y, z, w = info.rotation
             obj.rotation_mode = 'QUATERNION'
             obj.rotation_quaternion = Quaternion((1.0, 0.0, 0.0), radians(90)) @ Quaternion((w, x, y, z))
             obj.parent = root
             collection.objects.link(obj)
 
-    def _gltf_uvs(self, gltf, attributes):
-        uvs = []
-        while f'TEXCOORD_{len(uvs)}' in attributes:
-            uv = gltf.accessor(attributes[f'TEXCOORD_{len(uvs)}']).copy()
-            uv[:, 1] = 1.0 - uv[:, 1]
-            uvs.append(uv)
-
-        return uvs
-
-    def _gltf_skins_object(self, gltf, name, attributes, geosets, collection, names, selected):
+    def _skins_object(self, scene, path, name, vertices, meshes, collection, load, tracks):
+        """An object with a menu to choose between skins, which can each have other materials and geosets."""
+        geosets = [
+            skins.Geoset(mesh.name, mesh.triangles, {
+                skin: self._model_material(scene, path, mesh, load, tracks, skin)
+                for skin, images in enumerate(mesh.skins) if images is not None
+            })
+            for mesh in meshes
+        ]
+        names, selected = scene.skins['skins'], scene.skins['selected']
         mesh, used = skins.build_skinned_mesh(
-            name,
-            to_z_up(gltf.accessor(attributes['POSITION'])),
-            to_z_up(gltf.accessor(attributes['NORMAL'])),
-            self._gltf_uvs(gltf, attributes),
-            geosets, len(names), selected,
-        )
+            name, to_z_up(vertices.positions), to_z_up(vertices.normals), _flip_uvs(vertices.uvs), geosets, len(names), selected)
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
         skins.add_modifier(obj, names, selected)
         return obj, used
 
-    def _gltf_object(self, gltf, name, attributes, parts, collection):
-        if len(parts) == 1:
-            name = parts[0][0]
+    def _model_object(self, scene, path, name, vertices, meshes, collection, load, tracks):
+        if len(meshes) == 1:
+            name = meshes[0].name
 
-        further = {}
-        if '_WOW_GLOW' in attributes:
-            further[materials.GLOW_ATTRIBUTE] = gltf.accessor(attributes['_WOW_GLOW'])[:, 0]
+        attributes = {}
+        if vertices.glow is not None:
+            attributes[materials.GLOW_ATTRIBUTE] = vertices.glow
 
-        if '_WOW_LIGHT' in attributes and self.settings.vertex_colors:
-            further[materials.LIGHT_ATTRIBUTE] = materials.linear_colors(gltf.accessor(attributes['_WOW_LIGHT']))
+        if vertices.light is not None and self.settings.vertex_colors:
+            attributes[materials.LIGHT_ATTRIBUTE] = materials.linear_colors(vertices.light)
 
+        parts = [(mesh.triangles, self._model_material(scene, path, mesh, load, tracks)) for mesh in meshes]
         mesh, used = build_mesh(
-            name,
-            to_z_up(gltf.accessor(attributes['POSITION'])),
-            to_z_up(gltf.accessor(attributes['NORMAL'])),
-            self._gltf_uvs(gltf, attributes),
-            [(triangles, material) for _, triangles, material in parts],
-            further,
-        )
+            name, to_z_up(vertices.positions), to_z_up(vertices.normals), _flip_uvs(vertices.uvs), parts, attributes)
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
 
         if self.settings.geoset_groups:
-            add_vertex_groups(obj, used, [(part_name, triangles) for part_name, triangles, _ in parts])
+            add_vertex_groups(obj, used, [(mesh.name, mesh.triangles) for mesh in meshes])
 
         return obj, used
 
-    def _skin_materials(self, gltf, path, mesh, primitive, load, tracks):
-        """The material of a geoset for each of the skins that have it."""
-        return {
-            skin: self._gltf_material(gltf, path, mesh, primitive, load, tracks, skin)
-            for skin, images in enumerate(mesh['extras']['wow_export_skins']) if images is not None
-        }
-
-    def _gltf_material(self, gltf, path, mesh, primitive, load, tracks, skin=None):
+    def _model_material(self, scene, path, mesh, load, tracks, skin=None):
         """skin is the index of one, if there are several."""
-        if not self.settings.import_textures or not gltf.json.get('materials'):
+        if not self.settings.import_textures or not scene.materials:
             return None
 
-        base = gltf.json['materials'][primitive.get('material', 0)]
-        info = mesh.get('extras', {}).get('wow_export')
-        if info:
-            images = info['images'] if skin is None else mesh['extras']['wow_export_skins'][skin]
-            sources = [i if i >= 0 else None for i in images]
-            # glTF meshes without a texture still have to reference some material.
+        base = scene.materials[mesh.material]
+        state = mesh.state
+        if state:
+            sources = _sources(state['images'] if skin is None else mesh.skins[skin])
+            # meshes without a texture still refer to some material.
             name = 'Untextured'
             if sources and sources[0] is not None:
                 # the first materials are those of the images, in the same order.
-                name = base['name'] if skin is None else gltf.json['materials'][sources[0]]['name']
+                name = base.name if skin is None else scene.materials[sources[0]].name
 
-            layers = [_gltf_layer(info, sources, tracks)]
-            for layer in info.get('layers', ()):
-                found = layer['images'] if skin is None else layer['skinImages'][skin]
-                layers.append(_gltf_layer(layer, [i if i >= 0 else None for i in found], tracks))
+            layers = [_model_layer(state, sources, tracks)]
+            for layer in state.get('layers', ()):
+                layers.append(_model_layer(layer, _sources(layer['images'] if skin is None else layer['skinImages'][skin]), tracks))
 
             return self._m2_material(name, load, layers)
 
-        info = mesh.get('extras', {}).get('wow_export_wmo')
-        if info and info['images'][0] >= 0 and info['shader'] != 20:
-            sources = [i if i >= 0 else None for i in info['images']]
-            attributes = primitive['attributes']
+        state = mesh.building_state
+        if state and state['images'][0] >= 0 and state['shader'] != 20:
+            sources = _sources(state['images'])
+            vertices = scene.vertices[mesh.vertices]
             surface = materials.WMOSurface(
-                info['shader'], info['blend'], info['flags'], info['nightColor'],
-                'TEXCOORD_1' in attributes, '_WOW_GLOW' in attributes, '_WOW_LIGHT' in attributes and self.settings.vertex_colors)
-            return self._cached(('wmo', base['name'], tuple(sources), surface), lambda: materials.create_wmo_material(
-                base['name'], [None if i is None else load(i) for i in sources], surface, self.settings))
+                state['shader'], state['blend'], state['flags'], state['nightColor'],
+                len(vertices.uvs) > 1, vertices.glow is not None, vertices.light is not None and self.settings.vertex_colors)
+            return self._cached(('wmo', base.name, tuple(sources), surface), lambda: materials.create_wmo_material(
+                base.name, [None if i is None else load(i) for i in sources], surface, self.settings))
 
-        # exported by a version of wow.export which did not write render state.
-        texture = base.get('pbrMetallicRoughness', {}).get('baseColorTexture')
-        image = None if texture is None else gltf.json['textures'][texture['index']]['source']
-        return self._cached(('gltf', path, primitive.get('material', 0)), lambda: materials.create_textured_material(
-            base['name'], None if image is None else load(image), self.settings,
-            _GLTF_BLEND.get(base.get('alphaMode'), 0), key_threshold=base.get('alphaCutoff', 0.5)))
+        # exported by a version of wow.export which did not write how the game renders it.
+        return self._cached(('model', path, mesh.material), lambda: materials.create_textured_material(
+            base.name, None if base.image is None else load(base.image), self.settings, base.blend, key_threshold=base.threshold))
 
 
-def _gltf_layer(info, sources, tracks):
+def _sources(images):
+    return [index if index >= 0 else None for index in images]
+
+
+def _flip_uvs(uvs):
+    """The origin of textures is at the top in the game, and at the bottom in Blender."""
+    return [np.column_stack((uv[:, 0], 1.0 - uv[:, 1])) for uv in uvs]
+
+
+def _model_layer(info, sources, tracks):
     return materials.M2Surface(
         textures=sources, blend=info['blend'], flags=info['flags'], shader=info['shader'],
         texture_count=info['textureCount'], transforms=info.get('transforms', []),
@@ -893,10 +868,10 @@ def _create_track(value, times=(), values=(), step=False, source=()):
     return materials.Track(value, tuple(times), tuple(values), step, source)
 
 
-def _gltf_tracks(gltf, skeleton):
+def _surface_tracks(entries, skeleton):
     """Opacity and tint of surfaces. Those which are part of animations become properties of the rig."""
     tracks = []
-    for index, track in enumerate(gltf.json.get('extras', {}).get('wow_export', {}).get('tracks', ())):
+    for index, track in enumerate(entries):
         loop = track.get('loop') or {'times': (), 'values': ()}
         source = ()
         if skeleton and 'animations' in track:
@@ -957,15 +932,6 @@ def _meta_tracks(meta, unit):
         fades = [read(weight(index), opacity, first) for index in (1, 2)]
 
     return read(color.get('color'), list, first), [track for track in faded if track], glow, fades
-
-
-def _image_name(root, index):
-    for material in root.get('materials', ()):
-        texture = material.get('pbrMetallicRoughness', {}).get('baseColorTexture')
-        if texture and root['textures'][texture['index']]['source'] == index:
-            return _display_name(material['name'])
-
-    return f'image_{index}'
 
 
 def _join(base_dir, path):

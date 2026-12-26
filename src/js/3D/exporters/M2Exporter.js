@@ -23,6 +23,7 @@ const MTLWriter = require('../writers/MTLWriter');
 const STLWriter = require('../writers/STLWriter');
 const JSONWriter = require('../writers/JSONWriter');
 const GLTFWriter = require('../writers/GLTFWriter');
+const SceneWriter = require('../writers/SceneWriter');
 const GeosetMapper = require('../GeosetMapper');
 const SurfaceTracks = require('../SurfaceTracks');
 const ShaderMapper = require('../ShaderMapper');
@@ -531,8 +532,14 @@ class M2Exporter {
 		return validTextures;
 	}
 
+	/**
+	 * Export the M2 model with its skeleton and animations.
+	 * @param {string} out
+	 * @param {ExportHelper} helper
+	 * @param {string} [format] - "gltf", "glb", or "scene" for .blend exports, see SceneWriter.
+	 */
 	async exportAsGLTF(out, helper, format = 'gltf') {
-		const ext = format === 'glb' ? '.glb' : '.gltf';
+		const ext = '.' + format;
 		const outGLTF = ExportHelper.replaceExtension(out, ext);
 		const outDir = path.dirname(out);
 
@@ -544,7 +551,7 @@ class M2Exporter {
 		const skin = await this.m2.getSkin(0);
 
 		const model_name = path.basename(outGLTF, ext);
-		const gltf = new GLTFWriter(out, model_name);
+		const gltf = format === 'scene' ? new SceneWriter(out, model_name) : new GLTFWriter(out, model_name);
 		log.write('Exporting M2 model %s as %s: %s', model_name, format.toUpperCase(), outGLTF);
 
 		let attachment_skel;
@@ -635,8 +642,9 @@ class M2Exporter {
 		gltf.addUVArray(this.m2.uv);
 		gltf.addUVArray(this.m2.uv2);
 
+		// textures are files of their own only next to .gltf files.
 		let textureMap;
-		if (format === 'glb') {
+		if (format !== 'gltf') {
 			const result = await this.exportTextures(outDir, false, null, helper, true, true, model_name);
 			textureMap = result.validTextures;
 			gltf.setTextureBuffers(result.texture_buffers);
@@ -847,8 +855,7 @@ class M2Exporter {
 						texFile = path.relative(outDir, texPath);
 					}
 
-					// for glb mode, we need to get the texture buffer
-					if (format === 'glb') {
+					if (format !== 'gltf') {
 						const data = await core.view.casc.getFile(texFileDataID);
 						const blp = new BLPFile(data);
 						const png_buffer = blp.toModelTexture(config.modelsExportAlpha ? 0b1111 : 0b0111);

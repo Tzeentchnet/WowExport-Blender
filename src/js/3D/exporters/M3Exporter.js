@@ -20,6 +20,7 @@ const MTLWriter = require('../writers/MTLWriter');
 const STLWriter = require('../writers/STLWriter');
 const JSONWriter = require('../writers/JSONWriter');
 const GLTFWriter = require('../writers/GLTFWriter');
+const SceneWriter = require('../writers/SceneWriter');
 const GeosetMapper = require('../GeosetMapper');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
@@ -67,8 +68,14 @@ class M3Exporter {
 		return validTextures;
 	}
 
+	/**
+	 * Export the M3 model, which does not have a skeleton yet.
+	 * @param {string} out
+	 * @param {ExportHelper} helper
+	 * @param {string} [format] - "gltf", "glb", or "scene" for .blend exports, see SceneWriter.
+	 */
 	async exportAsGLTF(out, helper, format = 'gltf') {
-		const ext = format === 'glb' ? '.glb' : '.gltf';
+		const ext = '.' + format;
 		const outGLTF = ExportHelper.replaceExtension(out, ext);
 		const outDir = path.dirname(out);
 
@@ -79,7 +86,7 @@ class M3Exporter {
 		await this.m3.load();
 
 		const model_name = path.basename(outGLTF, ext);
-		const gltf = new GLTFWriter(out, model_name);
+		const gltf = format === 'scene' ? new SceneWriter(out, model_name) : new GLTFWriter(out, model_name);
 		log.write('Exporting M3 model %s as %s: %s', model_name, format.toUpperCase(), outGLTF);
 
 		gltf.setVerticesArray(this.m3.vertices);

@@ -1,0 +1,517 @@
+/*!
+	wow.export (https://github.com/Kruithne/wow.export)
+	Authors: Kruithne <kruithne@gmail.com>, Marlamin <marlamin@marlamin.com>
+	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
+const path = require('path');
+const EventMapper = require('../EventMapper');
+const { NO_GLOBAL_SEQUENCE } = require('../loaders/M2Generics');
+
+const TRACKS = ['translation', 'rotation', 'scale'];
+
+// Tracks of bones above linear interpolation are not supported.
+const MAX_INTERPOLATION = 1;
+
+// Flags of bones which face the camera, either completely or by only turning around one of their axes.
+const BONE_BILLBOARDS = [[0x8, 'spherical'], [0x10, 'x'], [0x20, 'y'], [0x40, 'z']];
+
+/**
+ * Get how a bone faces the camera.
+ * @param {number} flags
+ * @returns {string|undefined} "spherical" or the axis it turns around, undefined for most bones.
+ */
+const get_billboard = flags => BONE_BILLBOARDS.find(([flag]) => (flags & flag) !== 0)?.[1];
+
+/**
+ * Check if a track loops on its own, no matter which animation is playing.
+ * @param {object} track
+ * @returns {boolean}
+ */
+function is_looping(track) {
+	return track.globalSeq !== NO_GLOBAL_SEQUENCE && track.timestamps[0]?.length > 0;
+}
+
+/**
+ * Get the keyframes of a looping track. Many of them never change, these only need the first.
+ * @param {object} track
+ * @returns {{ timestamps: number[], values: Array<number[]> }}
+ */
+function get_loop_keyframes(track) {
+	const timestamps = track.timestamps[0];
+	const values = track.values[0];
+	if (values.every(value => is_equal(value, values[0])))
+		return { timestamps: [0], values: [values[0]] };
+
+	return { timestamps, values };
+}
+
+/**
+ * @param {number[]} a
+ * @param {number[]} b
+ * @returns {boolean}
+ */
+function is_equal(a, b) {
+	return a.every((v, i) => v === b[i]);
+}
+
+/**
+ * Interpolate between two values, vectors with four components are rotations.
+ * @param {number[]} a
+ * @param {number[]} b
+ * @param {number} t
+ * @returns {number[]}
+ */
+function interpolate(a, b, t) {
+	const is_rotation = a.length === 4;
+	const sign = is_rotation && a.reduce((sum, v, i) => sum + v * b[i], 0) < 0 ? -1 : 1;
+	const result = Array.from(a, (v, i) => v * (1 - t) + b[i] * sign * t);
+	if (!is_rotation)
+		return result;
+
+	const length = Math.hypot(...result) || 1;
+	return result.map(v => v / length);
+}
+
+/**
+ * Get the rotation of a camera, which in glTF looks along -Z with +Y as up.
+ * @param {number[]} position
+ * @param {number[]} target
+ * @returns {number[]}
+ */
+function look_at(position, target) {
+	const x = target[0] - position[0];
+	const y = target[1] - position[1];
+	const z = target[2] - position[2];
+
+	// turn around the vertical axis, and then up or down
+	const yaw = Math.atan2(-x, -z) / 2;
+	const pitch = Math.atan2(y, Math.hypot(x, z)) / 2;
+
+	return [
+		Math.cos(yaw) * Math.sin(pitch),
+		Math.sin(yaw) * Math.cos(pitch),
+		-Math.sin(yaw) * Math.sin(pitch),
+		Math.cos(yaw) * Math.cos(pitch)
+	];
+}
+
+/**
+ * Repeat the keyframes of a looping track for as long as an animation takes.
+ * @param {object} track
+ * @param {number} loop - Duration of the loop, in milliseconds.
+ * @param {number} duration - Duration of the animation, in milliseconds.
+ * @returns {{ timestamps: number[], values: Array<number[]> }}
+ */
+function repeat_loop(track, loop, duration) {
+	const { timestamps: loop_timestamps, values: loop_values } = get_loop_keyframes(track);
+	if (loop_timestamps.length === 1 || !(loop > 0) || !(duration > 0))
+		return { timestamps: [0], values: [loop_values[0]] };
+
+	const timestamps = [];
+	const values = [];
+	for (let start = 0; start < duration; start += loop) {
+		for (let i = 0; i < loop_timestamps.length; i++) {
+			const time = start + loop_timestamps[i];
+			const last = timestamps.length - 1;
+
+			if (time > duration) {
+				if (i > 0 && track.interpolation > 0 && timestamps[last] < duration) {
+					timestamps.push(duration);
+					values.push(interpolate(values[last], loop_values[i], (duration - timestamps[last]) / (time - timestamps[last])));
+				}
+
+				return { timestamps, values };
+			}
+
+			if (last >= 0 && time <= timestamps[last]) {
+				if (is_equal(loop_values[i], values[last]))
+					continue;
+
+				// The loop does not end how it starts. Keyframes can not be at the same time.
+				timestamps[last] = Math.max(time - 1, ((timestamps[last - 1] ?? 0) + time) / 2);
+			}
+
+			timestamps.push(time);
+			values.push(loop_values[i]);
+		}
+	}
+
+	return { timestamps, values };
+}
+
+/**
+ * What exporters know about a model with a skeleton, for the writers of files which can have one.
+ */
+class ModelWriter {
+	/**
+	 * Construct a new ModelWriter instance, use one of the classes based on it instead.
+	 * @param {string} out
+	 * @param {string} name
+	 */
+	constructor(out, name) {
+		this.out = out;
+		this.name = name;
+
+		this.vertices = [];
+		this.normals = [];
+		this.uvs = [];
+		this.boneWeights = [];
+		this.boneIndices = [];
+		this.bones = [];
+		this.animations = [];
+		this.animation_events = [];
+		this.glow_strength = null;
+		this.baked_light = null;
+		this.global_loops = [];
+
+		this.textures = new Map();
+		this.texture_buffers = new Map();
+		this.meshes = [];
+
+		// equipment models to append
+		this.equipment_models = [];
+
+		this.attachments = [];
+		this.emitters = [];
+		this.cameras = [];
+
+		this.skins = null;
+		this.scale = 1;
+		this.surface_tracks = [];
+	}
+
+	/**
+	 * Set the size of the whole model.
+	 * @param {number} scale
+	 */
+	setScale(scale) {
+		this.scale = scale;
+	}
+
+	/**
+	 * Set the tracks which the render state of meshes refers to, see SurfaceTracks.
+	 * @param {object[]} tracks
+	 */
+	setSurfaceTracks(tracks) {
+		this.surface_tracks = tracks;
+	}
+
+	/**
+	 * Set the skins which can be chosen between, see the skinImages of meshes. This is only for the
+	 * Blender extension, other software would show the geosets of all skins at once.
+	 * @param {string[]} names
+	 * @param {number} selected
+	 */
+	setSkins(names, selected) {
+		this.skins = { skins: names, selected };
+	}
+
+	/**
+	 * Set the texture map used for this writer.
+	 * @param {Map} textures
+	 */
+	setTextureMap(textures) {
+		this.textures = textures;
+	}
+
+	/**
+	 * Set the texture buffers for embedding in GLB.
+	 * @param {Map} texture_buffers
+	 */
+	setTextureBuffers(texture_buffers) {
+		this.texture_buffers = texture_buffers;
+	}
+
+	/**
+	 * Set the bones array for this writer.
+	 * @param {Array} bones 
+	 */
+	setBonesArray(bones) {
+		this.bones = bones;
+	}
+
+	/**
+	 * Set the vertices array for this writer.
+	 * @param {Array} vertices 
+	 */
+	setVerticesArray(vertices) {
+		this.vertices = vertices;
+	}
+
+	/**
+	 * Set the normals array for this writer.
+	 * @param {Array} normals 
+	 */
+	setNormalArray(normals) {
+		this.normals = normals;
+	}
+
+	/**
+	 * Add a UV array for this writer.
+	 * @param {Array} uvs
+	 */
+	addUVArray(uvs) {
+		this.uvs.push(uvs);
+	}
+
+	/**
+	 * Set the bone weights array for this writer.
+	 * @param {Array} boneWeights 
+	 */
+	setBoneWeightArray(boneWeights) {
+		this.boneWeights = boneWeights;
+	}
+
+	/**
+	 * Set the bone indicies array for this writer.
+	 * @param {Array} boneIndices
+	 */
+	setBoneIndexArray(boneIndices) {
+		this.boneIndices = boneIndices;
+	}
+
+	/**
+	 * Set the animations array for this writer.
+	 * @param {Array} animations
+	 */
+	setAnimations(animations) {
+		this.animations = animations;
+	}
+
+	/**
+	 * Set how long the loops of tracks which are not part of an animation take.
+	 * @param {number[]} loops - Durations in milliseconds.
+	 */
+	setGlobalLoops(loops) {
+		this.global_loops = loops;
+	}
+
+	/**
+	 * Set what happens during each of the animations, such as footsteps.
+	 * @param {Array<Array<{ id: string, data: number, bone: number, time: number }>>} events - Time is in milliseconds.
+	 */
+	setAnimationEvents(events) {
+		this.animation_events = events;
+	}
+
+	/**
+	 * Set the attachment points for this writer, which are exported as nodes without a mesh.
+	 * @param {Array} attachments - Array of {id, bone, position}, in the space of the model.
+	 */
+	setAttachments(attachments) {
+		this.attachments = attachments;
+	}
+
+	/**
+	 * Set the particle emitters, which are exported as nodes with their settings.
+	 * @param {Array<{ bone: number, position: number[], info: object }>} emitters - In the space of the model.
+	 */
+	setParticleEmitters(emitters) {
+		this.emitters = emitters;
+	}
+
+	/**
+	 * Set the cameras for this writer.
+	 * @param {Array<{ type: number, name: string, position: number[], target: number[], near: number, far: number, fov: number, aspect: number }>} cameras
+	 */
+	setCameras(cameras) {
+		this.cameras = cameras;
+	}
+
+	/**
+	 * Get the keyframes of a bone during an animation. Animations which do not scale the bone
+	 * themselves use its scale from the first animation, which is what sizes attached equipment
+	 * correctly.
+	 * @param {object} bone
+	 * @param {string} name - Name of the track.
+	 * @param {number} animation_index
+	 * @returns {{ timestamps: number[], values: Array<number[]> }}
+	 */
+	_get_keyframes(bone, name, animation_index) {
+		const track = bone[name];
+		if (is_looping(track))
+			return repeat_loop(track, this.global_loops[track.globalSeq], this.animations[animation_index]?.duration);
+
+		const timestamps = track.timestamps[animation_index];
+		if (timestamps?.length > 0)
+			return { timestamps, values: track.values[animation_index] };
+
+		const fallback = name === 'scale' ? track.values[0]?.[0] : undefined;
+		if (fallback === undefined || fallback.every(v => v === 1))
+			return { timestamps: [], values: [] };
+
+		return { timestamps: [0], values: [fallback] };
+	}
+
+	/**
+	 * Get the bones to pose when there are no animations. Points such as the hands are not at
+	 * their position until bones are animated, which are otherwise also what gives equipment its
+	 * size. Bones which affect the model itself are not included, so it remains in its rest pose.
+	 * @returns {Set<number>}
+	 */
+	_get_posed_bones() {
+		const deforming = new Set();
+		for (const { boneIndices, boneWeights } of [this, ...this.equipment_models]) {
+			for (let i = 0; i < (boneWeights?.length ?? 0); i++) {
+				if (boneWeights[i] === 0)
+					continue;
+
+				let index = boneIndices[i];
+				while (this.bones[index] && !deforming.has(index)) {
+					deforming.add(index);
+					index = this.bones[index].parentBone;
+				}
+			}
+		}
+
+		const posed = new Set();
+		for (const attachment of [...this.attachments, ...this.equipment_models.map(e => e.attachment)]) {
+			let index = attachment?.bone ?? -1;
+			while (this.bones[index] && !deforming.has(index)) {
+				posed.add(index);
+				index = this.bones[index].parentBone;
+			}
+		}
+
+		return posed;
+	}
+
+	/**
+	 * Get the pose of a bone at the start of Stand, relative to its rest pose.
+	 * @param {object} bone
+	 * @returns {{ translation: number[]|undefined, rotation: number[]|undefined, scale: number[]|undefined }}
+	 */
+	_get_pose(bone) {
+		const index = Math.max(this.animations.findIndex(e => e.id === 0 && e.variationIndex === 0), 0);
+		const [translation, rotation, scale] = TRACKS.map(track => this._get_keyframes(bone, track, index).values[0]);
+		const length = rotation && Math.hypot(...rotation);
+		return { translation, rotation: rotation && Array.from(rotation, v => v / length), scale: scale && Array.from(scale) };
+	}
+
+	/**
+	 * Check which animations move any bones. Those without any keyframes (such as aliases) do not.
+	 * Tracks which loop on their own are part of all others, including those where nothing else moves.
+	 * @returns {boolean[]}
+	 */
+	_get_moving_animations() {
+		const has_loops = this.bones.some(bone => TRACKS.some(track => is_looping(bone[track])));
+		return this.animations.map(({ flags }, i) =>
+			(has_loops && (flags & 0x20) !== 0 && (flags & 0x40) === 0) ||
+			this.bones.some(bone => TRACKS.some(track => !is_looping(bone[track]) && bone[track].timestamps[i]?.length > 0))
+		);
+	}
+
+	/**
+	 * Get what is known about an animation, apart from its keyframes. Times are in seconds.
+	 * @param {number} index
+	 * @returns {object}
+	 */
+	_get_animation_info(index) {
+		const animation = this.animations[index];
+		return {
+			duration: animation.duration / 1000,
+			moveSpeed: animation.movespeed,
+			blendIn: animation.blendTimeIn / 1000,
+			blendOut: animation.blendTimeOut / 1000,
+			events: this.animation_events[index]?.map(({ id, data, bone, time }) => ({
+				id,
+				name: EventMapper.get_event_name(id),
+				time: time / 1000,
+				data,
+				bone: bone < this.bones.length ? bone : undefined
+			}))
+		};
+	}
+
+	/**
+	 * Get the materials of all meshes. The first are those of the textures, in the same order. Meshes
+	 * can use a texture in different ways, each of which needs a material of its own.
+	 * @returns {{ materials: Array<{ name: string, texture: number, surface: object|undefined }>, indices: Map<object, number> }}
+	 * indices has the material of each mesh, which is the first if it has no texture.
+	 */
+	_get_materials() {
+		const names = [...this.textures.values()].map(({ matName }) => matName);
+		const by_name = new Map(names.map((name, i) => [name, i]));
+		const materials = names.map((name, texture) => ({ name: path.basename(name, path.extname(name)), texture, surface: undefined }));
+
+		const known = new Map();
+		const indices = new Map();
+		for (const mesh of [...this.meshes, ...this.equipment_models.flatMap(equip => equip.meshes)]) {
+			const texture = by_name.get(mesh.matName);
+			if (texture === undefined) {
+				indices.set(mesh, 0);
+				continue;
+			}
+
+			const surface = mesh.surface ?? {};
+			const key = texture + JSON.stringify(surface);
+			if (!known.has(key)) {
+				if (materials[texture].surface === undefined) {
+					materials[texture].surface = surface;
+					known.set(key, texture);
+				} else {
+					const suffix = (surface.alphaMode ?? 'OPAQUE').toLowerCase() + (surface.doubleSided ? '_twosided' : '');
+					known.set(key, materials.length);
+					materials.push({ name: materials[texture].name + '_' + suffix, texture, surface });
+				}
+			}
+
+			indices.set(mesh, known.get(key));
+		}
+
+		return { materials, indices };
+	}
+
+	/**
+	 * Add a mesh to this writer.
+	 * @param {string} name
+	 * @param {Array} triangles
+	 * @param {string} matName
+	 * @param {object} [renderState] Game render state, written as glTF extras.
+	 * @param {object} [surface] Transparency and sidedness, see get_surface().
+	 * @param {Array<number[]|null>} [skinImages] Images used by each skin, null for skins without this mesh.
+	 * @param {object} [wmoState] Render state for the shaders of WMOs, which are not those of other models.
+	 */
+	addMesh(name, triangles, matName, renderState, surface, skinImages, wmoState) {
+		this.meshes.push({ name, triangles, matName, renderState, surface, skinImages, wmoState });
+	}
+
+	/**
+	 * Set how bright the glows of a WMO are at each vertex, written as application-specific attribute.
+	 * @param {number[]} values - From 0 to 1.
+	 */
+	setGlowStrength(values) {
+		this.glow_strength = values;
+	}
+
+	/**
+	 * Set the light which is baked into a WMO, written as application-specific attribute.
+	 * @param {Float32Array} values - RGB for each vertex, where 1 is a texture at its own brightness.
+	 */
+	setBakedLight(values) {
+		this.baked_light = values;
+	}
+
+	/**
+	 * Add an equipment model to be exported alongside the main model.
+	 * Equipment shares the main model's skeleton via bone index remapping.
+	 * @param {object} equip - Equipment data
+	 * @param {string} equip.name - Equipment name for mesh naming
+	 * @param {Float32Array} equip.vertices - Vertex positions
+	 * @param {Float32Array} equip.normals - Vertex normals
+	 * @param {Float32Array} equip.uv - UV coordinates
+	 * @param {Float32Array} equip.uv2 - Secondary UV coordinates (optional)
+	 * @param {Uint8Array} equip.boneIndices - Bone indices (remapped to char skeleton)
+	 * @param {Uint8Array} equip.boneWeights - Bone weights
+	 * @param {Array} equip.meshes - Array of {name, triangles, matName, renderState, surface}
+	 * @param {object} [equip.attachment] - Bone index and position of the attachment point (non-skinned equipment)
+	 */
+	addEquipmentModel(equip) {
+		this.equipment_models.push(equip);
+	}
+}
+
+module.exports = { ModelWriter, MAX_INTERPOLATION, is_looping, get_loop_keyframes, get_billboard, look_at };

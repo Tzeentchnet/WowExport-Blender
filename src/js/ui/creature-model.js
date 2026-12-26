@@ -541,7 +541,7 @@ const create_npc_exporter = async ({ gl_context, data, file_data_id, chr_model_i
  */
 const export_npc = async (exporter, out, format, helper, file_manifest, blend) => {
 	if (format === 'BLEND')
-		await blend.export(out, '.glb', helper, staged_path => exporter.exportAsGLTF(staged_path, helper, 'glb'));
+		await blend.export(out, '.scene', helper, staged_path => exporter.exportAsGLTF(staged_path, helper, 'scene'));
 	else if (format === 'OBJ')
 		return await exporter.exportAsOBJ(out, false, helper, file_manifest, core.config.modelsExportSplitGeosets) ?? [out];
 	else if (format === 'STL')
