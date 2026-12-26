@@ -16,6 +16,7 @@
 - Fixed parts of some mounts and NPCs being bright pink in previews and exports, such as the lights of Delver's Dirigible.
 - Fixed skies in Blender showing the wrong clouds, or none, for the time of day. They now change from night to dawn, day and dusk during their animation.
 - Fixed some crystals, banners and similar surfaces being too faint in glTF exports and Blender.
+- Fixed some helmets, shoulders and belts failing to export with animations.
 - Fixed names of preview images from the Creatures tab being cut off at the last dot, such as for creatures named "Dr.".
 - Fixed objects under water being invisible in the map viewer, such as ruins, corals and fish.
 - Fixed waterfalls, portals, magic and lights in the map viewer standing still, being too bright or having no color, and showing parts which should be hidden.

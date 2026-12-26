@@ -404,6 +404,10 @@ class SKELLoader {
 		if (!load_all)
 			return;
 
+		// some items list the animations of whoever wears them, but have no data for them
+		if (!this.animFileIDs)
+			return;
+
 		for (let i = 0; i < this.animations.length; i++) {
 			const animation = this.animations[M2Generics.resolve_animation_alias(this.animations, i)];
 

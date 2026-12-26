@@ -388,6 +388,15 @@ test('aliases of animations which lead nowhere are not followed', async () => {
 	}
 });
 
+test('animations without any files do not stop a model from loading', async () => {
+	for (const Loader of [M2Loader, SKELLoader]) {
+		const loader = Object.assign(Object.create(Loader.prototype), { animations: [{ id: 66, variationIndex: 0, flags: 0x81, aliasNext: 0 }], animFiles: new Map() });
+		await loader.loadAnims();
+		assert.equal(await loader.loadAnimsForIndex(0), false);
+		assert.equal(loader.animFiles.size, 0);
+	}
+});
+
 test('zones have their own light, which replaces the one below', () => {
 	const [blue, green, red, white, grey] = [0x0000FF, 0x00FF00, 0xFF0000, 0xFFFFFF, 0x808080];
 	const get_light = (GameCoords, ContinentID, param, GameFalloffStart = 0, GameFalloffEnd = 0) => ({ GameCoords, ContinentID, GameFalloffStart, GameFalloffEnd, LightParamsID: [param, 0] });
