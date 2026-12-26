@@ -16,7 +16,7 @@ const SKELLoader = require('../loaders/SKELLoader');
 const GeosetMapper = require('../GeosetMapper');
 const ShaderMapper = require('../ShaderMapper');
 const Shaders = require('../Shaders');
-const { MAX_BONES, ALPHA_TEST_VALUE, VERTEX_SHADER_IDS, PIXEL_SHADER_IDS, M2BLEND_TO_EGX } = require('../M2Shaders');
+const { MAX_BONES, ALPHA_TEST_VALUE, VERTEX_SHADER_IDS, PIXEL_SHADER_IDS, SHINE_TEXTURES, M2BLEND_TO_EGX } = require('../M2Shaders');
 const { IDENTITY_MAT4, mat4_multiply, mat4_from_translation, mat4_from_quat, mat4_from_scale, mat4_copy, mat4_from_quat_trs, mat4_from_euler_trs, lerp, quat_slerp, find_keyframe } = require('../Transforms');
 
 const VertexArray = require('../gl/VertexArray');
@@ -61,6 +61,7 @@ class M2RendererGL {
 		this.ubos = [];
 		this.textures = new Map();
 		this.default_texture = null;
+		this.no_shine_texture = null;
 		this.buffers = [];
 		this.draw_calls = [];
 		this.indices_data = null;
@@ -130,8 +131,8 @@ class M2RendererGL {
 
 		this._create_tex_matrices();
 
-		// create default texture
-		this._create_default_texture();
+		// create default textures
+		this._create_default_textures();
 
 		// load textures
 		await this._load_textures();
@@ -155,7 +156,7 @@ class M2RendererGL {
 		this.data = undefined;
 	}
 
-	_create_default_texture() {
+	_create_default_textures() {
 		const gl = this.gl;
 		const pixels = new Uint8Array([
 			87, 175, 226, 255 // 0x57afe2 blue
@@ -163,6 +164,9 @@ class M2RendererGL {
 
 		this.default_texture = new GLTexture(this.ctx);
 		this.default_texture.set_rgba(pixels, 1, 1, { has_alpha: false });
+
+		this.no_shine_texture = new GLTexture(this.ctx);
+		this.no_shine_texture.set_rgba(new Uint8Array(4), 1, 1);
 	}
 
 	async _load_textures() {
@@ -303,7 +307,7 @@ class M2RendererGL {
 			let prio = 0;
 			let layer = 0;
 			let coloridx = -1;
-			let tex_weight_idx = -1;
+			const tex_weight_idxs = [-1, -1, -1];
 
 			if (tex_unit) {
 				texture_count = tex_unit.textureCount;
@@ -347,10 +351,11 @@ class M2RendererGL {
 						tex_mtx_idxs[1] = idx;
 				}
 
-				if (tex_unit.textureWeightComboIndex < m2.transparencyLookup.length) {
-					const idx = m2.transparencyLookup[tex_unit.textureWeightComboIndex];
+				// the first is for the opacity, all of them are for how strong the shine of a texture is
+				for (let j = 0; j < tex_weight_idxs.length; j++) {
+					const idx = m2.transparencyLookup[tex_unit.textureWeightComboIndex + j];
 					if (idx < m2.textureWeights.length)
-						tex_weight_idx = idx;
+						tex_weight_idxs[j] = idx;
 				}
 			}
 
@@ -369,7 +374,8 @@ class M2RendererGL {
 				prio: prio,
 				layer: layer,
 				color_idx: coloridx,
-				tex_weight_idx: tex_weight_idx,
+				tex_weight_idxs: tex_weight_idxs,
+				shine_texture: SHINE_TEXTURES[pixel_shader] ?? -1,
 			};
 
 			this.draw_calls.push(draw_call);
@@ -1206,9 +1212,6 @@ class M2RendererGL {
 		shader.set_uniform_1i('u_texture3', 2);
 		shader.set_uniform_1i('u_texture4', 3);
 
-		// default texture weights
-		shader.set_uniform_3f('u_tex_sample_alpha', 1, 1, 1);
-
 		const sorted_calls = [...this.draw_calls].sort((a, b) => {
 			if (a.prio !== b.prio)
 				return a.prio - b.prio;
@@ -1247,14 +1250,14 @@ class M2RendererGL {
 			if (dc.color_idx !== -1)
 				color = this.submesh_colors.subarray(dc.color_idx * 4, (dc.color_idx * 4) + 4);
 
-			let alpha = color[3];
-			if (dc.tex_weight_idx !== -1)
-				alpha *= this.tex_weights[dc.tex_weight_idx];
+			const weights = dc.tex_weight_idxs.map(idx => idx === -1 ? 1 : this.tex_weights[idx]);
+			const alpha = color[3] * weights[0];
 
 			if (alpha <= 0)
 				continue;
 
 			shader.set_uniform_4f('u_mesh_color', color[0], color[1], color[2], alpha);
+			shader.set_uniform_3f('u_tex_sample_alpha', weights[0], weights[1], weights[2]);
 
 			shader.set_uniform_1i('u_apply_lighting', dc.flags & 0x1 ? 0 : 1);
 
@@ -1283,7 +1286,8 @@ class M2RendererGL {
 			// bind textures (up to 4 for multi-texture shaders)
 			for (let t = 0; t < 4; t++) {
 				const tex_idx = dc.tex_indices[t];
-				const texture = (tex_idx !== null) ? (this.textures.get(tex_idx) || this.default_texture) : this.default_texture;
+				const missing_texture = t === dc.shine_texture ? this.no_shine_texture : this.default_texture;
+				const texture = this.textures.get(tex_idx) ?? missing_texture;
 				texture.bind(t);
 			}
 
@@ -1709,10 +1713,11 @@ class M2RendererGL {
 
 		this.textures.clear();
 
-		if (this.default_texture) {
-			this.default_texture.dispose();
-			this.default_texture = null;
-		}
+		this.default_texture?.dispose();
+		this.default_texture = null;
+
+		this.no_shine_texture?.dispose();
+		this.no_shine_texture = null;
 	}
 }
 

@@ -48,11 +48,7 @@ void main() {
 
 	M2Material material = calc_m2_material(u_tex_sample_alpha, clamp(u_tex_sample_alpha.gb, 0.0, 1.0));
 
-	// apply lighting
-	vec3 lit_color = calc_lighting(material.diffuse, v_normal);
-
-	// add specular (disabled for debugging)
-	// lit_color += material.specular;
+	vec3 lit_color = calc_lighting(material.diffuse, v_normal) + material.specular;
 
 	frag_color = vec4(lit_color, material.opacity);
 }

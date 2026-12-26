@@ -17,7 +17,8 @@ out float v_edge_fade;
 vec2 calc_env_coord(vec3 pos_view, vec3 normal_view) {
 	vec3 r = reflect(normalize(pos_view), normalize(normal_view));
 	float m = 2.0 * sqrt(r.x * r.x + r.y * r.y + (r.z + 1.0) * (r.z + 1.0));
-	return vec2(r.x / m + 0.5, r.y / m + 0.5);
+	// textures start at the top, which is where the sky is
+	return vec2(r.x / m + 0.5, 0.5 - r.y / m);
 }
 
 // edge fade calculation

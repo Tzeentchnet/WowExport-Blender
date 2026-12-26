@@ -78,6 +78,21 @@ const PIXEL_SHADER_IDS = {
 	'Combiners_Mod_Mod_Depth': 36
 };
 
+// index of the texture that pixel shaders only use as shine, which is added after lighting
+const SHINE_TEXTURES = {
+	[PIXEL_SHADER_IDS.Combiners_Mod_Add]: 1,
+	[PIXEL_SHADER_IDS.Combiners_Mod_AddNA]: 1,
+	[PIXEL_SHADER_IDS.Combiners_Opaque_AddAlpha]: 1,
+	[PIXEL_SHADER_IDS.Combiners_Opaque_AddAlpha_Alpha]: 1,
+	[PIXEL_SHADER_IDS.Combiners_Opaque_Mod2xNA_Alpha_Add]: 2,
+	[PIXEL_SHADER_IDS.Combiners_Mod_AddAlpha]: 1,
+	[PIXEL_SHADER_IDS.Combiners_Mod_AddAlpha_Alpha]: 1,
+	[PIXEL_SHADER_IDS.Combiners_Opaque_AddAlpha_Wgt]: 1,
+	[PIXEL_SHADER_IDS.Combiners_Mod_Add_Alpha]: 1,
+	[PIXEL_SHADER_IDS.Combiners_Mod_AddAlpha_Wgt]: 1,
+	[PIXEL_SHADER_IDS.Combiners_Opaque_Mod2xNA_Alpha_UnshAlpha]: 2
+};
+
 // blend modes of materials to those of GLContext
 const M2BLEND_TO_EGX = [
 	GLContext.BlendMode.OPAQUE,
@@ -90,4 +105,4 @@ const M2BLEND_TO_EGX = [
 	GLContext.BlendMode.BLEND_ADD
 ];
 
-module.exports = { MAX_BONES, ALPHA_TEST_VALUE, VERTEX_SHADER_IDS, PIXEL_SHADER_IDS, M2BLEND_TO_EGX };
+module.exports = { MAX_BONES, ALPHA_TEST_VALUE, VERTEX_SHADER_IDS, PIXEL_SHADER_IDS, SHINE_TEXTURES, M2BLEND_TO_EGX };
