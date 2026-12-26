@@ -4,13 +4,14 @@
 	Copyright (c) 2026 Tzeentchnet
 	License: MIT
 
-	Source of behind-the-scenes.webp: capture at 1000x560 with a device scale factor of 2.
+	Source of the behind-the-scenes images: capture at 1000x560 with a device scale factor of 2,
+	and add the version to the name of the image. See "Releasing" in CONTRIBUTING.md.
 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Behind the Scenes in 0.3.2</title>
+<title>Behind the Scenes in 0.3.3</title>
 <link rel="stylesheet" href="../src/app.css">
 <style>
 	#home-changes { width: 1000px; height: 560px; box-sizing: border-box; border: 0; border-radius: 0; }
@@ -19,20 +20,20 @@
 </head>
 <body>
 <div id="home-changes"><div>
-<h1>Behind the Scenes in 0.3.2</h1>
+<h1>Behind the Scenes in 0.3.3</h1>
 <div id="home-changelog">
-	<p>⚡ The map viewer takes 20 to 26 ms per frame above Stormwind, down from 58 to 69 ms.*</p>
-	<p>👀 It skips buildings and doodads outside of the view, instead of drawing them all.</p>
-	<p>🖼️ Fixed 20 of the 2,779 textures around Stormwind, which were black.</p>
-	<p>🦀 The server for AI assistants is written in Rust, and only 0.5 MB.</p>
-	<p>🔒 Websites and other computers can't reach it, as it does not use a network port.</p>
-	<p>🔄 Updates can replace it while an assistant is using it.</p>
-	<p>🧰 It has 13 tools, for models, creatures, NPCs and data tables.</p>
-	<p>🧪 First automated tests of the app: 48 of them, 17 with files of the game.</p>
-	<p>🐲 Previews and exports of creatures share their code, so both have the same skin.</p>
-	<p>📚 New help article about AI assistants, and more about Blender in existing ones.</p>
-	<p>📘 Added a guide for coding agents which work on the source code.</p>
-	<p style="font-size: 14px; opacity: 0.75; margin-top: 6px">* Measured on a Ryzen 7 9800X3D with an RTX 5070.</p>
+	<p>⚡ A human with 424 animations takes 4.1 seconds to export to .blend, down from 7.5.*</p>
+	<p>🧱 Models are now built in Blender directly, without a glTF file in between.</p>
+	<p>🔍 570 exports were compared with those of the old way, and all of them are the same.</p>
+	<p>🗡️ A quarter of worn items need a second UV layer, which exports did not have.</p>
+	<p>🎨 Previews and the map viewer share their code, instead of 1,400 lines existing twice.</p>
+	<p>🌅 Many skies are a whole day in one animation, which now follows the clock.</p>
+	<p>⛰️ Ground flickered as textures always had their full size when read in a loop.</p>
+	<p>🐎 The Mounts &amp; Pets and Creatures tabs are made by the same code.</p>
+	<p>🧰 AI assistants have 21 tools, up from 13.</p>
+	<p>🧪 95 automated tests of the app, up from 48.</p>
+	<p>📚 New help article about the map viewer, and more about Blender in existing ones.</p>
+	<p style="font-size: 14px; opacity: 0.75; margin-top: 6px">* Measured on a Ryzen 7 9800X3D with Blender 5.3, without starting Blender.</p>
 </div>
 </div></div>
 </body>

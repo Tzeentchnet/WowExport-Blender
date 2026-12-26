@@ -78,7 +78,7 @@ Set `TEST_GAME_PATH` to a retail installation of the game to include the tests w
 - **Help article:** the first line is `!` and its search terms, the second `# KB019: Title`. Link to others with `[KB015](::KB015)`.
 - **JavaScript file that is not loaded with `require`**, such as a worker: it is not part of the bundle, so add it to `include` of each release build in `build.json`.
 
-Add changes that users notice to `Unreleased` in `CHANGELOG.md`, in plain language and without names of functions. Bigger features also go into the README. `src/whats-new.html` is only updated for releases.
+Add changes that users notice to `Unreleased` in `CHANGELOG.md`, in plain language and without names of functions. Bigger features also go into the README. `src/whats-new.html` is only updated for releases, which have new images with their version in the name. See "Releasing" in CONTRIBUTING.md.
 
 ## Style
 

@@ -2,9 +2,9 @@
 
 # WowExport-Blender
 
-<img src="src/images/whats-new.webp" alt="What's new in the latest release, as listed in the changelog">
+<img src="docs/whats-new-0.3.3.webp" alt="What's new in 0.3.3, as listed in the changelog">
 
-<img src="docs/behind-the-scenes.webp" alt="Behind the scenes in 0.3.2: a faster map viewer, a small server for AI assistants, and the first automated tests">
+<img src="docs/behind-the-scenes-0.3.3.webp" alt="Behind the scenes in 0.3.3: models are built in Blender directly, previews and the map viewer share their code, and more tools for AI assistants">
 
 WowExport-Blender is an independent fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
 
@@ -34,12 +34,21 @@ Lists every mount and battle pet that players can collect, rather than having to
 ### Export to .blend
 Models, creatures, decor, characters and maps can be exported straight to `.blend` files with their textures packed inside. This needs Blender 5.0 or newer installed, which the app runs in the background.
 
+Models are built in Blender directly, without a glTF file in between. A detailed human with all of its 424 animations takes about 4 seconds, down from 7.5 seconds in version 0.3.2. This was measured in Blender 5.3 on a Ryzen 7 9800X3D.
+
 **Batch Blends** puts every skin of a model in one file. A menu in Blender switches between them, changing geosets and textures like the skin list in the app does.
 
 ### AI assistants
 AI assistants such as Claude can use the app for you, with an [MCP](https://modelcontextprotocol.io) server that is included. Ask for something like "export a murloc with all of its skins as a .blend file", and the app opens in the background and does it.
 
 They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. Everything stays on your computer: files are only created in your export directory, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
+
+### Previews and map viewer
+- Previews of models show their shine, glows and moving textures, such as lanterns and the glowing eyes of blood elves.
+- The map viewer is about three times as fast in cities, and has the light, fog, sky and color of water of each zone.
+- Skies change with the time of day, and waterfalls, portals and magic move like in the game.
+
+See [KB019](src/help_docs/KB019_MAP_VIEWER.md) for how to use the map viewer.
 
 ### Faster map imports
 Nine map tiles around Stormwind (about 16,800 objects) import in under 40 seconds, compared with about 13 minutes using the original add-on. This was measured in Blender 5.2.2 on a Ryzen 7 9800X3D; your times will vary.
@@ -65,6 +74,7 @@ The exported files are identical to those of version 0.3.0, which the times are 
 - Weapons, helmets and shoulders are placed correctly in glTF and posed OBJ character exports, and keep the right size during glTF animations ([#437](https://github.com/Kruithne/wow.export/issues/437)).
 - Nightborne and other allied races use their own animations in glTF exports instead of those of the race they are based on.
 - NPCs export with their helmets, shoulders and weapons, and no longer end up with each other's skin when exported together.
+- Worn armor and weapons keep their glow and shine, and follow the animations of whoever wears them.
 - Cloaks have their textures, and customization choices show the right parts of the model, such as the ears of orcs.
 
 ### Long geoset lists
@@ -91,13 +101,15 @@ The exported files are identical to those of version 0.3.0, which the times are 
 - Large buildings export without decoding the same textures repeatedly ([#591](https://github.com/Kruithne/wow.export/pull/591) by Wobblucy).
 
 ### Updated help articles
-The help screen in the app has seven new articles, and the existing ones were corrected and brought up to date:
+The help screen in the app has nine new articles, and the existing ones were corrected and brought up to date:
 
 - Installing the Blender extension, importing into Blender, and exporting `.blend` files.
 - Exporting characters and creatures, with their animations, geosets and attachment points.
 - Installation and updates, and where your settings and exports are kept.
 - What to do when files are missing, encrypted or do not load.
 - Finding and equipping new items of World of Warcraft: Forever.
+- Setting up AI assistants, and what to ask them for.
+- Using the map viewer.
 
 Open them with the question mark in the top-right corner of the app, or read them in [src/help_docs](src/help_docs).
 

@@ -84,7 +84,10 @@ bun ./build.js <BUILD1> <BUILD2> ...
 **Note**: The build process will automatically download nw.js headers and handle native add-on compilation if any are present in the `node_addons/` directory.
 
 ### Releasing
-`src/images/whats-new.webp` is the header of the README. Replace it with an image of the "What's New" panel on the home tab after changing `src/whats-new.html`. It is not included in builds.
+1. Update `src/whats-new.html`, which is shown on the home tab, and `docs/behind-the-scenes.html` with what changed internally.
+2. Create an image of each, and add the new version to their names, such as `docs/whats-new-0.3.3.webp` and `docs/behind-the-scenes-0.3.3.webp`. Keep the images of earlier versions. They are 1000x560 with a device scale factor of 2, and not included in builds.
+3. Show the new images at the top of the README, and later in the notes of the release.
+4. Set the version in `package.json`, and replace `Unreleased` in `CHANGELOG.md` with it and the date.
 
 ## Testing (Developers Only)
 `npm test` runs the tests in `tests` with Node.js, without starting the application:
