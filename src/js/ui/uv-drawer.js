@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 
 /**
@@ -32,11 +35,11 @@ const generateUVLayerDataURL = (uvCoords, textureWidth, textureHeight, indices) 
 		const idx3 = indices[i + 2] * 2;
 		
 		const u1 = uvCoords[idx1] * textureWidth;
-		const v1 = (1 - uvCoords[idx1 + 1]) * textureHeight; // Flip V coordinate
+		const v1 = uvCoords[idx1 + 1] * textureHeight;
 		const u2 = uvCoords[idx2] * textureWidth;
-		const v2 = (1 - uvCoords[idx2 + 1]) * textureHeight;
+		const v2 = uvCoords[idx2 + 1] * textureHeight;
 		const u3 = uvCoords[idx3] * textureWidth;
-		const v3 = (1 - uvCoords[idx3 + 1]) * textureHeight;
+		const v3 = uvCoords[idx3 + 1] * textureHeight;
 		
 		ctx.moveTo(u1, v1);
 		ctx.lineTo(u2, v2);
