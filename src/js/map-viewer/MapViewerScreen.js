@@ -472,45 +472,28 @@ module.exports = {
 						liquid_colors: this._terrain.liquid_colors
 					};
 
-					// liquids
-					let liquid_drawn = 0;
-					if (this._liquid_renderer) {
-						this._liquid_renderer.update();
-
-						liquid_drawn = this._liquid_renderer.render(
-							this._camera.view_matrix, this._camera.projection_matrix,
-							scene_params
-						);
+					const { view_matrix, projection_matrix } = this._camera;
+					const render = (renderer, transparent) => {
+						const drawn = renderer?.render(view_matrix, projection_matrix, scene_params, transparent) ?? 0;
 						this._gl_ctx.set_depth_test(true);
-					}
+						return drawn;
+					};
 
-					// wmo models (render before M2 so opaque buildings are in depth buffer)
-					let wmo_drawn = 0;
-					if (this._wmo_renderer) {
-						this._wmo_renderer.update(cam);
+					this._liquid_renderer?.update();
+					this._wmo_renderer?.update(cam);
+					this._m2_renderer?.update(cam, dt);
 
-						wmo_drawn = this._wmo_renderer.render(
-							this._camera.view_matrix, this._camera.projection_matrix,
-							scene_params
-						);
-						this._gl_ctx.set_depth_test(true);
+					// liquids are after everything that can be seen through them, and before what is
+					// transparent itself, which would otherwise be behind them. buildings are before
+					// doodads as they hide most of them.
+					const wmo_drawn = render(this._wmo_renderer, false);
+					const m2_drawn = render(this._m2_renderer, false);
+					const liquid_drawn = render(this._liquid_renderer);
+					render(this._wmo_renderer, true);
+					render(this._m2_renderer, true);
 
-						this._wmo_renderer.render_selection(this._camera.view_matrix, this._camera.projection_matrix);
-					}
-
-					// m2 models
-					let m2_drawn = 0;
-					if (this._m2_renderer) {
-						this._m2_renderer.update(cam, dt);
-
-						m2_drawn = this._m2_renderer.render(
-							this._camera.view_matrix, this._camera.projection_matrix,
-							scene_params
-						);
-						this._gl_ctx.set_depth_test(true);
-
-						this._m2_renderer.render_selection(this._camera.view_matrix, this._camera.projection_matrix);
-					}
+					this._wmo_renderer?.render_selection(view_matrix, projection_matrix);
+					this._m2_renderer?.render_selection(view_matrix, projection_matrix);
 
 					const loaded = this._terrain.tile_count;
 					const loading = this._terrain.loading_count;

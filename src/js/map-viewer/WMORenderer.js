@@ -19,6 +19,7 @@ const listfile = require('../casc/listfile');
 const log = require('../log');
 const { mat4_multiply } = require('../3D/Transforms');
 const MapObjectRenderer = require('./MapObjectRenderer');
+const { is_transparent } = require('./m2-model');
 const { set_scene_uniforms } = require('./scene-uniforms');
 const { get_frustum_planes, get_local_planes, is_box_visible, get_vertex_box } = require('./culling');
 
@@ -732,7 +733,11 @@ class WMORenderer extends MapObjectRenderer {
 			this._rebuild_culled_lists(camera_pos);
 	}
 
-	render(view, proj, scene_params) {
+	/**
+	 * draw either the opaque or the transparent parts of all buildings, the opaque ones are first.
+	 * @returns {number} count of buildings of which anything was drawn
+	 */
+	render(view, proj, scene_params, transparent) {
 		if (!this.enabled && !this._global_enabled)
 			return 0;
 
@@ -768,6 +773,10 @@ class WMORenderer extends MapObjectRenderer {
 				let is_visible = false;
 
 				for (const group of entry.groups) {
+					const draw_calls = transparent ? group.transparent_calls : group.opaque_calls;
+					if (draw_calls.length === 0)
+						continue;
+
 					if (inst.visible_groups && !inst.visible_groups.has(group.group_index))
 						continue;
 
@@ -782,7 +791,7 @@ class WMORenderer extends MapObjectRenderer {
 
 					group.vao.bind();
 
-					for (const dc of group.draw_calls) {
+					for (const dc of draw_calls) {
 						shader.set_uniform_1i('u_vertex_shader', dc.vertex_shader);
 						shader.set_uniform_1i('u_pixel_shader', dc.pixel_shader);
 						shader.set_uniform_1i('u_blend_mode', dc.blend_mode);
@@ -1264,7 +1273,13 @@ class WMORenderer extends MapObjectRenderer {
 
 		vao.set_index_buffer(geo.index_data);
 
-		entry.groups.push({ vao, draw_calls: geo.draw_calls, group_index: geo.group_index, box: geo.box });
+		entry.groups.push({
+			vao,
+			opaque_calls: geo.draw_calls.filter(dc => !is_transparent(dc)),
+			transparent_calls: geo.draw_calls.filter(is_transparent),
+			group_index: geo.group_index,
+			box: geo.box
+		});
 	}
 
 	_rebuild_culled_lists(camera_pos) {

@@ -18,6 +18,7 @@ uniform sampler2D u_texture4;
 uniform int u_pixel_shader;
 uniform int u_blend_mode;
 uniform vec4 u_mesh_color;   // vertex color + alpha
+uniform vec3 u_tex_sample_alpha;  // texture weight values
 uniform float u_alpha_test;  // alpha test threshold (0.502 for mode 1)
 
 struct M2Material {
@@ -26,9 +27,12 @@ struct M2Material {
 	float opacity;
 };
 
-// tex_weights is how strong the glow of each texture is, crossfade how much of the second and
-// third texture is visible with the shaders that fade between them
-M2Material calc_m2_material(vec3 tex_weights, vec2 crossfade) {
+M2Material calc_m2_material() {
+	// how strong the glow of each texture is, or how much of the second and third texture is
+	// visible with the shaders that fade between them
+	vec3 tex_weights = u_tex_sample_alpha;
+	vec2 crossfade = clamp(tex_weights.gb, 0.0, 1.0);
+
 	// use correct UV coordinates based on shader mode
 	vec2 uv1 = v_texcoord;
 	vec2 uv2 = v_texcoord2;

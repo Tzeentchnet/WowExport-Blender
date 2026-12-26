@@ -13,10 +13,10 @@ const GLTexture = require('../3D/gl/GLTexture');
 const BLPFile = require('../casc/blp');
 const M2Loader = require('../3D/loaders/M2Loader');
 const log = require('../log');
+const M2Effects = require('../3D/M2Effects');
 const { ALPHA_TEST_VALUE } = require('../3D/M2Shaders');
 const { IDENTITY_MAT4 } = require('../3D/Transforms');
-const { build_model_geometry, compute_bone_matrices, build_draw_calls, load_animation, get_texture_loads, upload_textures, create_model_vao, create_bone_buffer } = require('./m2-model');
-
+const { build_model_geometry, compute_bone_matrices, build_draw_calls, create_effects, load_animation, advance_animation, get_texture_loads, upload_textures, create_model_vao, create_bone_buffer } = require('./m2-model');
 
 class SkyboxM2Renderer {
 	constructor(gl_context) {
@@ -34,18 +34,13 @@ class SkyboxM2Renderer {
 		this._vao = null;
 		this._instance_buffer = null;
 		this._draw_calls = null;
+		this._effects = null;
 		this._texture_ids = null;
 
 		// animation state
-		this._bones = null;
-		this._bone_count = 0;
+		this._animation = null;
 		this._bone_ubo = null;
 		this._bone_matrices = null;
-		this._anim_index = -1;
-		this._anim_duration = 0;
-		this._anim_time = 0;
-		this._global_loops = null;
-		this._global_seq_times = null;
 
 		// loading state
 		this._loading_id = 0;
@@ -128,6 +123,7 @@ class SkyboxM2Renderer {
 				return;
 
 			const draw_calls = build_draw_calls(m2, skin);
+			const effects = create_effects(m2, draw_calls, animation);
 
 			// fetch textures
 			const texture_loads = get_texture_loads(draw_calls, this._texture_cache);
@@ -147,7 +143,7 @@ class SkyboxM2Renderer {
 			if (this._disposed || this._loading_id !== file_data_id)
 				return;
 
-			this._upload_model(geo, draw_calls, texture_loads, animation);
+			this._upload_model(geo, draw_calls, effects, texture_loads, animation);
 		} catch (e) {
 			log.write('Failed to load skybox M2 ' + file_data_id + ': ' + e.message);
 		}
@@ -156,7 +152,7 @@ class SkyboxM2Renderer {
 			this._loading_id = 0;
 	}
 
-	_upload_model(geo, draw_calls, texture_loads, animation) {
+	_upload_model(geo, draw_calls, effects, texture_loads, animation) {
 		// single instance for model matrix
 		const { vao, instance_buffer } = create_model_vao(this.ctx, geo, this._model_matrix);
 
@@ -165,16 +161,9 @@ class SkyboxM2Renderer {
 		this._vao = vao;
 		this._instance_buffer = instance_buffer;
 		this._draw_calls = draw_calls;
+		this._effects = effects;
 		this._texture_ids = texture_ids;
-
-		// animation
-		this._bones = animation.bones;
-		this._bone_count = animation.bone_count;
-		this._anim_index = animation.anim_index;
-		this._anim_duration = animation.anim_duration;
-		this._anim_time = 0;
-		this._global_loops = animation.global_loops;
-		this._global_seq_times = animation.global_seq_times;
+		this._animation = animation;
 
 		if (animation.bone_count > 0) {
 			const { ubo, bone_matrices } = create_bone_buffer(this.ctx, animation);
@@ -204,43 +193,27 @@ class SkyboxM2Renderer {
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, this._model_matrix);
 
 		// update animation
-		if (this._bone_ubo && this._anim_index >= 0)
+		if (this._bone_ubo && this._animation.anim_index >= 0)
 			this._update_animation(delta_time, time_of_day);
 	}
 
 	_update_animation(delta_time, time_of_day) {
-		const animate_with_tod = (this._flags & 0x1) !== 0;
+		const animation = this._animation;
+		advance_animation(animation, delta_time * 1000);
 
-		if (animate_with_tod) {
-			// drive animation by time-of-day percentage
-			const pct = time_of_day / 2880.0;
-			this._anim_time = this._anim_duration > 0 ? pct * this._anim_duration : 0;
-		} else {
-			// real-time animation
-			const dt_ms = delta_time * 1000;
-			this._anim_time += dt_ms;
-			if (this._anim_duration > 0)
-				this._anim_time %= this._anim_duration;
-		}
-
-		// advance global sequence timers (always real-time)
-		if (this._global_seq_times) {
-			const dt_ms = delta_time * 1000;
-			for (let i = 0; i < this._global_seq_times.length; i++) {
-				this._global_seq_times[i] += dt_ms;
-				const gs_dur = this._global_loops[i];
-				if (gs_dur > 0)
-					this._global_seq_times[i] %= gs_dur;
-			}
-		}
+		// the animation is a whole day for these, only the loops continue on their own
+		if (this._flags & 0x1)
+			animation.anim_time = time_of_day / 2880.0 * animation.anim_duration;
 
 		compute_bone_matrices(
-			this._bones, this._anim_index, this._anim_time,
-			this._bone_matrices, this._global_seq_times, this._global_loops
+			animation.bones, animation.anim_index, animation.anim_time,
+			this._bone_matrices, animation.global_seq_times, animation.global_loops
 		);
 
-		this._bone_ubo.set_mat4_array(0, this._bone_matrices, this._bone_count);
+		this._bone_ubo.set_mat4_array(0, this._bone_matrices, animation.bone_count);
 		this._bone_ubo.upload();
+
+		this._effects?.update(animation);
 	}
 
 	/**
@@ -259,7 +232,6 @@ class SkyboxM2Renderer {
 		shader.set_uniform_mat4('u_view', false, view_matrix);
 		shader.set_uniform_mat4('u_projection', false, projection_matrix);
 		shader.set_uniform_1f('u_alpha_test', ALPHA_TEST_VALUE);
-		shader.set_uniform_4f('u_mesh_color', 1, 1, 1, 1);
 
 		shader.set_uniform_1i('u_texture1', 0);
 		shader.set_uniform_1i('u_texture2', 1);
@@ -281,12 +253,17 @@ class SkyboxM2Renderer {
 
 		if (this._bone_ubo) {
 			this._bone_ubo.bind(0);
-			shader.set_uniform_1i('u_bone_count', this._bone_count);
+			shader.set_uniform_1i('u_bone_count', this._animation.bone_count);
 		} else {
 			shader.set_uniform_1i('u_bone_count', 0);
 		}
 
 		for (const dc of this._draw_calls) {
+			if (!dc.has_effects)
+				M2Effects.apply_none(shader);
+			else if (!this._effects.apply(shader, dc))
+				continue;
+
 			shader.set_uniform_1i('u_vertex_shader', dc.vertex_shader);
 			shader.set_uniform_1i('u_pixel_shader', dc.pixel_shader);
 			shader.set_uniform_1i('u_blend_mode', dc.blend_mode);
@@ -351,14 +328,9 @@ class SkyboxM2Renderer {
 		}
 
 		this._draw_calls = null;
-		this._bones = null;
-		this._bone_count = 0;
+		this._effects = null;
+		this._animation = null;
 		this._bone_matrices = null;
-		this._anim_index = -1;
-		this._anim_duration = 0;
-		this._anim_time = 0;
-		this._global_loops = null;
-		this._global_seq_times = null;
 		this._model_matrix.set(IDENTITY_MAT4);
 	}
 

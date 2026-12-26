@@ -9,8 +9,6 @@ precision highp int;
 in vec3 v_normal;
 in vec3 v_position_view;
 
-uniform vec3 u_tex_sample_alpha;  // texture weight values
-
 // lighting (simplified for preview)
 uniform vec3 u_ambient_color;
 uniform vec3 u_diffuse_color;
@@ -46,7 +44,7 @@ void main() {
 		return;
 	}
 
-	M2Material material = calc_m2_material(u_tex_sample_alpha, clamp(u_tex_sample_alpha.gb, 0.0, 1.0));
+	M2Material material = calc_m2_material();
 
 	vec3 lit_color = calc_lighting(material.diffuse, v_normal) + material.specular;
 

@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ROOT, require_source, start } = require('./headless');
 
+const M2Effects = require_source('3D/M2Effects');
 const M2Loader = require_source('3D/loaders/M2Loader');
 const M2RendererGL = require_source('3D/renderers/M2RendererGL');
 const WMORendererGL = require_source('3D/renderers/WMORendererGL');
@@ -60,28 +61,30 @@ test('previews show the shine of models as strong as it is, and none if its text
 	const gl = accept_all({ drawElements: () => drawn.push({ opacity: uniforms.u_mesh_color[3], weights: uniforms.u_tex_sample_alpha, textures: [...bound] }) });
 	const set_uniform = (name, ...values) => uniforms[name] = values;
 
+	const m2 = {
+		vertices: [1, 2, 3],
+		normals: [0, 1, 0],
+		uv: [0, 0],
+		uv2: [0, 0],
+		boneIndices: [0, 0, 0, 0],
+		boneWeights: [255, 0, 0, 0],
+		getSkin: () => skin,
+		colors: [],
+		materials: [{ blendingMode: 0, flags: 0 }],
+		textureTypes: [0, 0, 0, 0],
+		textureCombos: [0, 1, 2, 3],
+		textureTransforms: [],
+		textureTransformsLookup: [],
+		textureWeights: [{}, {}, {}],
+		transparencyLookup: [1, 0, 2]
+	};
+
 	const renderer = Object.assign(Object.create(M2RendererGL.prototype), {
 		gl,
 		ctx: accept_all({ gl }),
 		shader: accept_all({ set_uniform_3f: set_uniform, set_uniform_4f: set_uniform }),
-		m2: {
-			vertices: [1, 2, 3],
-			normals: [0, 1, 0],
-			uv: [0, 0],
-			uv2: [0, 0],
-			boneIndices: [0, 0, 0, 0],
-			boneWeights: [255, 0, 0, 0],
-			getSkin: () => skin,
-			colors: [],
-			materials: [{ blendingMode: 0, flags: 0 }],
-			textureTypes: [0, 0, 0, 0],
-			textureCombos: [0, 1, 2, 3],
-			textureTransforms: [],
-			textureTransformsLookup: [],
-			textureWeights: [{}, {}, {}],
-			transparencyLookup: [1, 0, 2]
-		},
-		tex_weights: [0.25, 0.75, 0.5],
+		m2,
+		effects: Object.assign(new M2Effects(m2), { tex_weights: [0.25, 0.75, 0.5] }),
 		textures: new Map([[0, get_texture('metal')], [1, get_texture('sky')], [2, get_texture('glow')]]),
 		material_props: new Map(),
 		vaos: [],
@@ -148,7 +151,7 @@ test('models which are part of another show their tint and glow, but keep their 
 
 	const renderer = await load();
 	const pose = t.mock.method(renderer, '_update_bone_matrices', () => {});
-	const get_state = () => [...renderer.submesh_colors, ...renderer.tex_weights];
+	const get_state = () => [...renderer.effects.tints, ...renderer.effects.tex_weights];
 	assert.deepEqual(get_state(), [0, 1, 0, 0, 0]);
 
 	renderer.updateEffects(0.5);
@@ -161,7 +164,7 @@ test('models which are part of another show their tint and glow, but keep their 
 	assert.equal(renderer.current_animation, null);
 	assert.equal(pose.mock.callCount(), 0);
 
-	assert.deepEqual([...(await load({ animations: [] })).submesh_colors], [1, 1, 1, 1]);
+	assert.deepEqual([...(await load({ animations: [] })).effects.tints], [1, 1, 1, 1]);
 });
 
 test('effects of worn items move along with the character, and those of buildings once for each model', t => {

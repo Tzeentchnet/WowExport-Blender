@@ -26,8 +26,7 @@ vec3 calc_lighting(vec3 color) {
 }
 
 void main() {
-	// weights of textures are not used here, cross fades show half of the first two
-	M2Material material = calc_m2_material(vec3(1.0), vec2(0.5, 0.0));
+	M2Material material = calc_m2_material();
 
 	vec3 lit_color = calc_lighting(material.diffuse) + material.specular;
 	lit_color = apply_fog(lit_color, v_position, u_camera_pos);

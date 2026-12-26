@@ -9,6 +9,7 @@ const VertexArray = require('../3D/gl/VertexArray');
 const UniformBuffer = require('../3D/gl/UniformBuffer');
 const GLTexture = require('../3D/gl/GLTexture');
 const ShaderMapper = require('../3D/ShaderMapper');
+const M2Effects = require('../3D/M2Effects');
 const { resolve_animation_alias } = require('../3D/loaders/M2Generics');
 const { MAX_BONES, VERTEX_SHADER_IDS, PIXEL_SHADER_IDS, M2BLEND_TO_EGX } = require('../3D/M2Shaders');
 const { IDENTITY_MAT4, mat4_multiply, mat4_from_translation, mat4_from_quat, mat4_from_scale, lerp, quat_slerp, find_keyframe } = require('../3D/Transforms');
@@ -16,6 +17,13 @@ const { IDENTITY_MAT4, mat4_multiply, mat4_from_translation, mat4_from_quat, mat
 // M2 models of the map viewer, both doodads and skyboxes.
 
 const M2_VERTEX_STRIDE = 48;
+
+/**
+ * if a draw call is blended with what is behind it. everything else has to be drawn before.
+ * @param {{ blend_mode: number }} dc
+ * @returns {boolean}
+ */
+const is_transparent = dc => dc.blend_mode > 1;
 
 // stand animation ID 0, fallback to closed (147)
 const ANIM_STAND = 0;
@@ -265,82 +273,78 @@ function compute_bone_matrices(bones, anim_idx, time_ms, bone_matrices, global_s
 }
 
 /**
- * build draw call descriptors from skin texture units.
- * resolves shader IDs, blend modes, material flags, and texture fileDataIDs.
+ * build draw call descriptors from skin texture units. surfaces with several layers have one for
+ * each, and those without any are not drawn by the game either.
+ * resolves shader IDs, blend modes, material flags, texture fileDataIDs and effects.
  */
 function build_draw_calls(m2, skin) {
 	const draw_calls = [];
 
-	for (let i = 0; i < skin.subMeshes.length; i++) {
-		const submesh = skin.subMeshes[i];
-		const tex_unit = skin.textureUnits.find(tu => tu.skinSectionIndex === i);
+	for (const tex_unit of skin.textureUnits) {
+		const submesh = skin.subMeshes[tex_unit.skinSectionIndex];
+		if (!submesh)
+			continue;
 
-		let tex_file_ids = [0, 0, 0, 0];
-		let tex_flags = [0, 0, 0, 0];
-		let vertex_shader = 0;
-		let pixel_shader = 0;
-		let blend_mode = 0;
-		let flags = 0;
+		const tex_file_ids = [0, 0, 0, 0];
+		const tex_flags = [0, 0, 0, 0];
+		const texture_count = tex_unit.textureCount;
 
-		if (tex_unit) {
-			const texture_count = tex_unit.textureCount;
-
-			for (let j = 0; j < Math.min(texture_count, 4); j++) {
-				const combo_idx = tex_unit.textureComboIndex + j;
-				if (combo_idx < m2.textureCombos.length) {
-					const tex_idx = m2.textureCombos[combo_idx];
-					if (tex_idx < m2.textures.length) {
-						const tex = m2.textures[tex_idx];
-						if (tex.fileDataID > 0) {
-							tex_file_ids[j] = tex.fileDataID;
-							tex_flags[j] = tex.flags;
-						}
-					}
-				}
-			}
-
-			const vs_name = ShaderMapper.getVertexShader(texture_count, tex_unit.shaderID);
-			vertex_shader = VERTEX_SHADER_IDS[vs_name] ?? 0;
-
-			const ps_name = ShaderMapper.getPixelShader(texture_count, tex_unit.shaderID);
-			pixel_shader = PIXEL_SHADER_IDS[ps_name] ?? 0;
-
-			const mat = m2.materials?.[tex_unit.materialIndex];
-			if (mat) {
-				blend_mode = M2BLEND_TO_EGX[mat.blendingMode] ?? mat.blendingMode;
-				flags = mat.flags;
+		for (let j = 0; j < Math.min(texture_count, 4); j++) {
+			const tex = m2.textures[m2.textureCombos[tex_unit.textureComboIndex + j]];
+			if (tex?.fileDataID > 0) {
+				tex_file_ids[j] = tex.fileDataID;
+				tex_flags[j] = tex.flags;
 			}
 		}
+
+		const vs_name = ShaderMapper.getVertexShader(texture_count, tex_unit.shaderID);
+		const ps_name = ShaderMapper.getPixelShader(texture_count, tex_unit.shaderID);
+		const mat = m2.materials?.[tex_unit.materialIndex];
 
 		draw_calls.push({
 			start: submesh.triangleStart,
 			count: submesh.triangleCount,
-			vertex_shader,
-			pixel_shader,
-			blend_mode,
-			flags,
+			vertex_shader: VERTEX_SHADER_IDS[vs_name] ?? 0,
+			pixel_shader: PIXEL_SHADER_IDS[ps_name] ?? 0,
+			blend_mode: mat ? M2BLEND_TO_EGX[mat.blendingMode] ?? mat.blendingMode : 0,
+			flags: mat?.flags ?? 0,
+			priority: tex_unit.priority,
+			layer: tex_unit.materialLayer,
 			tex_file_ids,
-			tex_flags
+			tex_flags,
+			has_effects: false,
+			...M2Effects.get_indices(m2, tex_unit)
 		});
 	}
 
-	// sort: opaque/alpha_key first, then transparent by blend mode
-	draw_calls.sort((a, b) => {
-		const a_opaque = a.blend_mode <= 1 ? 0 : 1;
-		const b_opaque = b.blend_mode <= 1 ? 0 : 1;
-		if (a_opaque !== b_opaque)
-			return a_opaque - b_opaque;
+	// opaque and alpha key first. the order of what is on top of them is part of the model
+	return draw_calls.sort((a, b) => is_transparent(a) - is_transparent(b) || a.priority - b.priority || a.layer - b.layer);
+}
 
-		return a.blend_mode - b.blend_mode;
-	});
+/**
+ * get the tints, glows and moving textures of draw calls. most models have none, so what never
+ * changes anything is left out, to not calculate it for each frame.
+ * @param {M2Loader} m2
+ * @param {object[]} draw_calls from build_draw_calls()
+ * @param {object} animation from load_animation()
+ * @returns {M2Effects|null} null if there are none
+ */
+function create_effects(m2, draw_calls, animation) {
+	const effects = new M2Effects(m2);
+	for (const dc of draw_calls)
+		dc.has_effects = effects.remove_neutral(dc, animation.anim_index);
 
-	return draw_calls;
+	if (!draw_calls.some(dc => dc.has_effects))
+		return null;
+
+	effects.update(animation);
+	return effects;
 }
 
 /**
  * read the animation of a model which is not doing anything.
  * @param {M2Loader} m2
- * @returns {Promise<{ bones: object[]|null, bone_count: number, anim_index: number, anim_duration: number, global_loops: number[], global_seq_times: Float32Array|null }>}
+ * @returns {Promise<{ bones: object[]|null, bone_count: number, anim_index: number, anim_duration: number, anim_time: number, global_loops: number[], global_seq_times: Float32Array }>}
  */
 async function load_animation(m2) {
 	let bones = null;
@@ -348,7 +352,7 @@ async function load_animation(m2) {
 	let anim_index = -1;
 	let anim_duration = 0;
 	let global_loops = [];
-	let global_seq_times = null;
+	let global_seq_times = new Float32Array(0);
 
 	if (m2.bones && m2.bones.length > 0) {
 		bones = m2.bones;
@@ -368,7 +372,25 @@ async function load_animation(m2) {
 		}
 	}
 
-	return { bones, bone_count, anim_index, anim_duration, global_loops, global_seq_times };
+	return { bones, bone_count, anim_index, anim_duration, anim_time: 0, global_loops, global_seq_times };
+}
+
+/**
+ * move the time of an animation on, and that of the loops which do not depend on it.
+ * @param {object} animation from load_animation()
+ * @param {number} delta_ms
+ */
+function advance_animation(animation, delta_ms) {
+	animation.anim_time += delta_ms;
+	if (animation.anim_duration > 0)
+		animation.anim_time %= animation.anim_duration;
+
+	const { global_loops, global_seq_times } = animation;
+	for (let i = 0; i < global_seq_times.length; i++) {
+		global_seq_times[i] += delta_ms;
+		if (global_loops[i] > 0)
+			global_seq_times[i] %= global_loops[i];
+	}
 }
 
 /**
@@ -490,8 +512,11 @@ function create_bone_buffer(ctx, { bones, bone_count, anim_index, global_loops, 
 module.exports = {
 	build_model_geometry,
 	compute_bone_matrices,
+	is_transparent,
 	build_draw_calls,
+	create_effects,
 	load_animation,
+	advance_animation,
 	get_texture_loads,
 	upload_textures,
 	create_model_vao,

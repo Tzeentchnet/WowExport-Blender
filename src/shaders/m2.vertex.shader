@@ -26,9 +26,6 @@ uniform int u_bone_count;
 uniform VsBoneUbo {
 	mat4 u_bone_matrices[MAX_BONES];
 };
-// texture transform matrices
-uniform mat4 u_tex_matrix1;
-uniform mat4 u_tex_matrix2;
 
 // outputs
 out vec3 v_normal;
@@ -66,7 +63,5 @@ void main() {
 	v_normal = normal_view;
 	v_position_view = view_pos.xyz;
 
-	vec2 uv1 = (u_tex_matrix1 * vec4(a_texcoord, 0.0, 1.0)).xy;
-	vec2 uv2 = (u_tex_matrix2 * vec4(a_texcoord2, 0.0, 1.0)).xy;
-	set_m2_texcoords(uv1, uv2, view_pos.xyz, normal_view);
+	set_m2_texcoords(view_pos.xyz, normal_view);
 }

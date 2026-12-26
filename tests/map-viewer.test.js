@@ -20,8 +20,9 @@ const FogDataProvider = require_source('map-viewer/FogDataProvider');
 const LiquidRenderer = require_source('map-viewer/LiquidRenderer');
 const M2Renderer = require_source('map-viewer/M2Renderer');
 const PerspectiveCamera = require_source('map-viewer/PerspectiveCamera');
+const SkyboxM2Renderer = require_source('map-viewer/SkyboxM2Renderer');
 const TerrainRenderer = require_source('map-viewer/TerrainRenderer');
-const { build_model_geometry } = require_source('map-viewer/m2-model');
+const { build_model_geometry, build_draw_calls, create_effects, load_animation } = require_source('map-viewer/m2-model');
 const { get_frustum_planes, get_local_planes, is_box_visible, is_sphere_visible, get_box_sphere, get_vertex_box, set_world_sphere } = require_source('map-viewer/culling');
 
 const get_camera = (position, target) => {
@@ -123,6 +124,142 @@ test('doodads which are off screen are neither drawn nor animated', () => {
 	assert.deepEqual(poses, [both_sides.bone_ubo, behind.bone_ubo]);
 	assert.equal(Math.round(behind.anim_time), 300);
 	assert.equal(both_sides.instance_count, 3);
+});
+
+// a model with a texture unit for each of these, and a surface which has none.
+const get_effects_model = (...units) => {
+	const get_track = (timestamps, values, globalSeq = 0xFFFF) => ({ interpolation: 1, globalSeq, timestamps, values });
+	const still = get_track([[0]], [[32767]]);
+	const none = get_track([], []);
+
+	const m2 = {
+		bones: [{ parentBone: -1, pivot: [0, 0, 0] }],
+		animations: [{ id: 0, duration: 1000, flags: 0x20 }],
+		loadAnimsForIndex() {},
+		globalLoops: [400],
+		materials: [{ blendingMode: 0, flags: 0 }, { blendingMode: 2, flags: 0x10 }, { blendingMode: 4, flags: 0x10 }],
+		textures: [{ fileDataID: 7, flags: 0 }],
+		textureCombos: [0],
+		colors: [
+			{ color: get_track([[0]], [[[1, 1, 1]]]), alpha: still },
+			{ color: get_track([[0]], [[[1, 0.5, 0]]]), alpha: get_track([[0, 1000]], [[0, 32768]]) }
+		],
+		textureWeights: [still, get_track([[0]], [[0]]), get_track([[0, 400]], [[0, 32768]], 0)],
+		transparencyLookup: [0, 1, 2, 0],
+		textureTransforms: [
+			// this has an animation, but no keyframes for it
+			{ translation: get_track([[0, 1000]], [[[0, 0, 0], [0, 1, 0]]]), rotation: get_track([[]], [[]]), scaling: none },
+			{ translation: get_track([[0]], [[[0, 0, 0]]]), rotation: none, scaling: none }
+		],
+		textureTransformsLookup: [1, 0, 0xFFFF]
+	};
+
+	const unit = { textureCount: 1, shaderID: 0, textureComboIndex: 0, materialIndex: 0, materialLayer: 0, priority: 0, colorIndex: 0xFFFF, textureWeightComboIndex: 0xFFFF, textureTransformComboIndex: 0xFFFF };
+	const skin = {
+		subMeshes: [0, 1, 2, 3].map(i => ({ triangleStart: i * 3, triangleCount: 3 })),
+		textureUnits: units.map(properties => ({ ...unit, ...properties }))
+	};
+
+	return { m2, skin };
+};
+
+test('surfaces of doodads and skies have all of their layers, in the order of the game', () => {
+	const { m2, skin } = get_effects_model(
+		{ skinSectionIndex: 1, materialIndex: 1, priority: 3 },
+		{ skinSectionIndex: 1, materialIndex: 1, priority: -2, materialLayer: 1 },
+		{ skinSectionIndex: 0, materialIndex: 2, priority: -2 },
+		{ skinSectionIndex: 2, priority: 5 },
+		{ skinSectionIndex: 9 }
+	);
+
+	const get_order = () => build_draw_calls(m2, skin).map(dc => [dc.start / 3, dc.priority, dc.layer]);
+	assert.deepEqual(get_order(), [[2, 5, 0], [0, -2, 0], [1, -2, 1], [1, 3, 0]]);
+});
+
+test('doodads are tinted, fade and move their textures, and are not drawn while invisible', async () => {
+	const { m2, skin } = get_effects_model(
+		{ skinSectionIndex: 0, colorIndex: 1, textureTransformComboIndex: 1 },
+		{ skinSectionIndex: 1, textureWeightComboIndex: 1 },
+		{ skinSectionIndex: 2, colorIndex: 0, textureWeightComboIndex: 0, textureTransformComboIndex: 0 },
+		{ skinSectionIndex: 3, textureWeightComboIndex: 2, materialIndex: 1 }
+	);
+
+	const animation = await load_animation(m2);
+	const draw_calls = build_draw_calls(m2, skin);
+	const effects = create_effects(m2, draw_calls, animation);
+
+	// what never changes is left out, here everything except for the second texture layer.
+	assert.deepEqual(draw_calls.map(dc => dc.has_effects), [true, true, true, true]);
+	assert.deepEqual([draw_calls[2].color_idx, draw_calls[2].tex_matrix_idxs[0], draw_calls[2].tex_weight_idxs[0]], [-1, -1, -1]);
+
+	const uniforms = {};
+	const drawn = [];
+	const accept_all = known => new Proxy(known, { get: (target, key) => target[key] ?? (() => {}) });
+	const set_uniform = (name, ...values) => uniforms[name] = values;
+	const renderer = Object.assign(Object.create(M2Renderer.prototype), {
+		enabled: true,
+		ctx: accept_all({}),
+		gl: accept_all({ drawElementsInstanced: (mode, count, type, start) => drawn.push([start / 6, ...uniforms.u_mesh_color, uniforms.u_tex_matrix1[1][13]]) }),
+		shader: accept_all({ set_uniform_4f: set_uniform, set_uniform_mat4: set_uniform }),
+		_texture_cache: new Map(),
+		_default_texture: { bind() {} },
+		_cull_instances() {}
+	});
+
+	const entry = { ...renderer._create_model_entry(), ...animation, opaque_calls: draw_calls.slice(0, 3), transparent_calls: draw_calls.slice(3), effects, vao: { bind() {} }, bone_ubo: accept_all({}), bone_matrices: new Float32Array(16), instance_count: 1, visible_count: 1 };
+	renderer._model_cache = new Map([[1, entry]]);
+
+	const draw = seconds => {
+		drawn.length = 0;
+		renderer._advance_animations(seconds);
+		renderer.render(null, null, null, false);
+		assert.ok(drawn.every(([submesh]) => submesh !== 3), 'liquids have to be drawn before transparent parts');
+
+		renderer.render(null, null, null, true);
+		return drawn;
+	};
+
+	// surface, tint, opacity and movement. the last one has a loop of its own.
+	assert.deepEqual(draw(0), [[2, 1, 1, 1, 1, 0]]);
+	assert.deepEqual(draw(0.5), [[0, 1, 0.5, 0, 0.5, 0.5], [2, 1, 1, 1, 1, 0], [3, 1, 1, 1, 0.25, 0]]);
+
+	// most models have nothing to calculate.
+	const still = get_effects_model({ skinSectionIndex: 0, colorIndex: 0, textureWeightComboIndex: 3, textureTransformComboIndex: 2 });
+	const still_calls = build_draw_calls(still.m2, still.skin);
+	assert.equal(create_effects(still.m2, still_calls, await load_animation(still.m2)), null);
+	assert.equal(still_calls[0].has_effects, false);
+});
+
+test('skies change with the time of day, while their loops go on', async () => {
+	const { m2, skin } = get_effects_model({ skinSectionIndex: 0, colorIndex: 1 }, { skinSectionIndex: 1, textureWeightComboIndex: 2 }, { skinSectionIndex: 2, textureWeightComboIndex: 1, flags: 0x40 });
+	const draw_calls = build_draw_calls(m2, skin);
+	const animation = await load_animation(m2);
+	const effects = create_effects(m2, draw_calls, animation);
+	const renderer = Object.assign(Object.create(SkyboxM2Renderer.prototype), {
+		_flags: 0x1,
+		_animation: animation,
+		_effects: effects,
+		_bone_matrices: new Float32Array(16),
+		_bone_ubo: { set_mat4_array() {}, upload() {} }
+	});
+
+	const get_opacity = (seconds, time_of_day) => {
+		renderer._update_animation(seconds, time_of_day);
+		return [effects.tints[7], effects.tex_weights[2]];
+	};
+
+	assert.deepEqual(get_opacity(0.1, 1440), [0.5, 0.25]);
+	assert.deepEqual(get_opacity(0.1, 1440), [0.5, 0.5]);
+	assert.deepEqual(get_opacity(0, 720), [0.25, 0.5]);
+
+	renderer._flags = 0;
+	assert.deepEqual(get_opacity(0.25, 720), [0.5, 0.125]);
+
+	// this only hides its first texture, so that another one can take its place.
+	const uniforms = {};
+	const set_uniform = (name, ...values) => uniforms[name] = values;
+	assert.ok(effects.apply({ set_uniform_3f: set_uniform, set_uniform_4f: set_uniform, set_uniform_mat4() {} }, draw_calls[2]));
+	assert.deepEqual([uniforms.u_mesh_color[3], ...uniforms.u_tex_sample_alpha], [1, 0, 0.125, 1]);
 });
 
 test('ground which loads after the camera has stopped is not left without its textures', () => {

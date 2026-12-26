@@ -13,9 +13,10 @@ const M2Loader = require('../3D/loaders/M2Loader');
 const ADTLoader = require('../3D/loaders/ADTLoader');
 const listfile = require('../casc/listfile');
 const log = require('../log');
+const M2Effects = require('../3D/M2Effects');
 const { ALPHA_TEST_VALUE } = require('../3D/M2Shaders');
 const MapObjectRenderer = require('./MapObjectRenderer');
-const { build_model_geometry, compute_bone_matrices, build_draw_calls, load_animation, get_texture_loads, upload_textures, create_model_vao, create_bone_buffer } = require('./m2-model');
+const { build_model_geometry, compute_bone_matrices, build_draw_calls, is_transparent, create_effects, load_animation, advance_animation, get_texture_loads, upload_textures, create_model_vao, create_bone_buffer } = require('./m2-model');
 const { set_scene_uniforms } = require('./scene-uniforms');
 const { get_frustum_planes, is_sphere_visible, get_vertex_box, get_box_sphere, set_world_sphere } = require('./culling');
 
@@ -147,7 +148,12 @@ class M2Renderer extends MapObjectRenderer {
 			this._advance_animations(delta_time);
 	}
 
-	render(view, proj, scene_params) {
+	/**
+	 * draw either the opaque or the transparent parts of all models. the opaque ones are first,
+	 * and also find out what is visible.
+	 * @returns {number} count of visible models
+	 */
+	render(view, proj, scene_params, transparent) {
 		if (!this.enabled)
 			return 0;
 
@@ -155,14 +161,16 @@ class M2Renderer extends MapObjectRenderer {
 		const ctx = this.ctx;
 		const shader = this.shader;
 
-		this._cull_instances(view, proj);
-		this._update_poses();
+		if (!transparent) {
+			this._cull_instances(view, proj);
+			this._update_poses();
+		}
 
 		shader.use();
 		shader.set_uniform_mat4('u_view', false, view);
 		shader.set_uniform_mat4('u_projection', false, proj);
 		shader.set_uniform_1f('u_alpha_test', ALPHA_TEST_VALUE);
-		shader.set_uniform_4f('u_mesh_color', 1, 1, 1, 1);
+		M2Effects.apply_none(shader);
 
 		shader.set_uniform_1i('u_texture1', 0);
 		shader.set_uniform_1i('u_texture2', 1);
@@ -172,9 +180,16 @@ class M2Renderer extends MapObjectRenderer {
 		set_scene_uniforms(shader, scene_params);
 
 		let drawn = 0;
+		let has_effects = false;
 
 		for (const entry of this._model_cache.values()) {
 			if (!entry.vao || entry.visible_count === 0)
+				continue;
+
+			drawn += entry.visible_count;
+
+			const draw_calls = transparent ? entry.transparent_calls : entry.opaque_calls;
+			if (draw_calls.length === 0)
 				continue;
 
 			entry.vao.bind();
@@ -187,7 +202,15 @@ class M2Renderer extends MapObjectRenderer {
 				shader.set_uniform_1i('u_bone_count', 0);
 			}
 
-			for (const dc of entry.draw_calls) {
+			for (const dc of draw_calls) {
+				if (dc.has_effects) {
+					if (!entry.effects.apply(shader, dc))
+						continue;
+				} else if (has_effects) {
+					M2Effects.apply_none(shader);
+				}
+
+				has_effects = dc.has_effects;
 				shader.set_uniform_1i('u_vertex_shader', dc.vertex_shader);
 				shader.set_uniform_1i('u_pixel_shader', dc.pixel_shader);
 				shader.set_uniform_1i('u_blend_mode', dc.blend_mode);
@@ -221,8 +244,6 @@ class M2Renderer extends MapObjectRenderer {
 
 				gl.drawElementsInstanced(gl.TRIANGLES, dc.count, entry.vao.index_type, dc.start * 2, entry.visible_count);
 			}
-
-			drawn += entry.visible_count;
 		}
 
 		// reset state
@@ -321,7 +342,9 @@ class M2Renderer extends MapObjectRenderer {
 		return {
 			vao: null,
 			index_count: 0,
-			draw_calls: null,
+			opaque_calls: null,
+			transparent_calls: null,
+			effects: null,
 			texture_ids: null,
 			instance_buffer: null,
 			instance_count: 0,
@@ -341,8 +364,8 @@ class M2Renderer extends MapObjectRenderer {
 			anim_index: -1,
 			anim_duration: 0,
 			anim_time: 0,
-			global_loops: null,
-			global_seq_times: null,
+			global_loops: [],
+			global_seq_times: new Float32Array(0),
 			pose_outdated: false
 		};
 	}
@@ -492,6 +515,7 @@ class M2Renderer extends MapObjectRenderer {
 			}
 
 			const draw_calls = build_draw_calls(m2, skin);
+			const effects = create_effects(m2, draw_calls, animation);
 
 			// collect unique textures and fetch BLP data
 			const texture_loads = get_texture_loads(draw_calls, this._texture_cache);
@@ -522,7 +546,7 @@ class M2Renderer extends MapObjectRenderer {
 			} : null;
 
 			this._upload_queue.push({
-				file_data_id, draw_calls, texture_loads, bounding_box,
+				file_data_id, draw_calls, effects, texture_loads, bounding_box,
 				sphere: get_model_sphere(m2.vertices, bounding_box),
 				...animation,
 				...geo
@@ -573,7 +597,9 @@ class M2Renderer extends MapObjectRenderer {
 
 		entry.vao = vao;
 		entry.index_count = data.index_count;
-		entry.draw_calls = data.draw_calls;
+		entry.opaque_calls = data.draw_calls.filter(dc => !is_transparent(dc));
+		entry.transparent_calls = data.draw_calls.filter(is_transparent);
+		entry.effects = data.effects;
 		entry.texture_ids = texture_ids;
 		entry.instance_buffer = instance_buffer;
 		entry.bounding_box = data.bounding_box;
@@ -585,7 +611,7 @@ class M2Renderer extends MapObjectRenderer {
 		entry.bone_count = data.bone_count;
 		entry.anim_index = data.anim_index;
 		entry.anim_duration = data.anim_duration;
-		entry.anim_time = 0;
+		entry.anim_time = data.anim_time;
 		entry.global_loops = data.global_loops;
 		entry.global_seq_times = data.global_seq_times;
 
@@ -601,27 +627,11 @@ class M2Renderer extends MapObjectRenderer {
 
 	// only moves the time on, as poses are not needed for models which turn out to be off screen
 	_advance_animations(dt) {
-		const dt_ms = dt * 1000;
-
 		for (const entry of this._model_cache.values()) {
 			if (!entry.bone_ubo || entry.anim_index < 0 || entry.instance_count === 0)
 				continue;
 
-			// advance time
-			entry.anim_time += dt_ms;
-			if (entry.anim_duration > 0)
-				entry.anim_time %= entry.anim_duration;
-
-			// advance global sequence timers
-			if (entry.global_seq_times) {
-				for (let i = 0; i < entry.global_seq_times.length; i++) {
-					entry.global_seq_times[i] += dt_ms;
-					const gs_dur = entry.global_loops[i];
-					if (gs_dur > 0)
-						entry.global_seq_times[i] %= gs_dur;
-				}
-			}
-
+			advance_animation(entry, dt * 1000);
 			entry.pose_outdated = true;
 		}
 	}
@@ -640,6 +650,7 @@ class M2Renderer extends MapObjectRenderer {
 			// upload to GPU
 			entry.bone_ubo.set_mat4_array(0, entry.bone_matrices, entry.bone_count);
 			entry.bone_ubo.upload();
+			entry.effects?.update(entry);
 			entry.pose_outdated = false;
 		}
 	}

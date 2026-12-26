@@ -15,6 +15,11 @@
 - Fixed glows and moving textures of worn items and of objects in buildings standing still in previews.
 - Fixed parts of some mounts and NPCs being bright pink in previews and exports, such as the lights of Delver's Dirigible.
 - Fixed names of preview images from the Creatures tab being cut off at the last dot, such as for creatures named "Dr.".
+- Fixed objects under water being invisible in the map viewer, such as ruins, corals and fish.
+- Fixed waterfalls, portals, magic and lights in the map viewer standing still, being too bright or having no color, and showing parts which should be hidden.
+- Fixed transparent parts of objects in the map viewer not covering what is behind them in some cases, such as beams of light and magical barriers.
+- Fixed skies in the map viewer looking the same all day. Clouds, stars and colors now change with the time of day, and no layers are missing.
+- Fixed a few models being too faint or invisible in previews, such as some crystals and skies.
 - Fixed ground in the map viewer staying blurry with the `Full` texture mode if it finishes loading after you stopped moving.
 - Fixed distant ground in the map viewer being grainy and flickering with the `Full` texture mode.
 - Fixed wrong terrain textures when exporting several maps after each other, if some of them are older than others.

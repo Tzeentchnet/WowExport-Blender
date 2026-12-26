@@ -8,6 +8,10 @@
 
 uniform int u_vertex_shader;
 
+// movement of textures
+uniform mat4 u_tex_matrix1;
+uniform mat4 u_tex_matrix2;
+
 out vec2 v_texcoord;
 out vec2 v_texcoord2;
 out vec2 v_texcoord3;
@@ -28,8 +32,9 @@ float calc_edge_fade(vec3 pos_view, vec3 normal_view) {
 	return clamp(n_dot_v * n_dot_v, 0.0, 1.0);
 }
 
-// uv1 and uv2 are the attributes, with the animation of textures if there is any
-void set_m2_texcoords(vec2 uv1, vec2 uv2, vec3 pos_view, vec3 normal_view) {
+void set_m2_texcoords(vec3 pos_view, vec3 normal_view) {
+	vec2 uv1 = (u_tex_matrix1 * vec4(a_texcoord, 0.0, 1.0)).xy;
+	vec2 uv2 = (u_tex_matrix2 * vec4(a_texcoord2, 0.0, 1.0)).xy;
 	vec2 env_coord = calc_env_coord(pos_view, normal_view);
 	float edge_scan = calc_edge_fade(pos_view, normal_view);
 	v_edge_fade = 1.0;

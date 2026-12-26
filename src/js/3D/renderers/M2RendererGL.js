@@ -16,6 +16,7 @@ const SKELLoader = require('../loaders/SKELLoader');
 const GeosetMapper = require('../GeosetMapper');
 const ShaderMapper = require('../ShaderMapper');
 const { resolve_animation_alias } = require('../loaders/M2Generics');
+const M2Effects = require('../M2Effects');
 const Shaders = require('../Shaders');
 const { MAX_BONES, ALPHA_TEST_VALUE, VERTEX_SHADER_IDS, PIXEL_SHADER_IDS, SHINE_TEXTURES, M2BLEND_TO_EGX } = require('../M2Shaders');
 const { IDENTITY_MAT4, mat4_multiply, mat4_from_translation, mat4_from_quat, mat4_from_scale, mat4_copy, mat4_from_quat_trs, mat4_from_euler_trs, lerp, quat_slerp, find_keyframe } = require('../Transforms');
@@ -75,11 +76,9 @@ class M2RendererGL {
 		this.current_animation = null;
 		this.animation_time = 0;
 		this.animation_paused = false;
-		this.tex_matrices = null;
-		this.submesh_colors = new Float32Array();
-		this.tex_weights = new Float32Array();
+		this.effects = null;
 
-		// pre-allocated scratch matrices for per-frame bone/texture calculations
+		// pre-allocated scratch matrices for per-frame bone calculations
 		this._scratch_local = new Float32Array(16);
 		this._scratch_trans = new Float32Array(16);
 		this._scratch_rot = new Float32Array(16);
@@ -132,7 +131,7 @@ class M2RendererGL {
 		// load shader program
 		this.shader = M2RendererGL.load_shaders(this.ctx);
 
-		this._create_tex_matrices();
+		this.effects = new M2Effects(this.m2);
 
 		// create default textures
 		this._create_default_textures();
@@ -140,10 +139,6 @@ class M2RendererGL {
 		// load textures
 		await this._load_textures();
 		this.global_seq_times = new Float32Array(this.m2.globalLoops.length);
-		this.submesh_colors = new Float32Array(this.m2.colors.length * 4);
-		this.submesh_colors.fill(1);
-		this.tex_weights = new Float32Array(this.m2.textureWeights.length);
-		this.tex_weights.fill(1);
 
 		// load first skin
 		if (this.m2.vertices.length > 0) {
@@ -309,18 +304,13 @@ class M2RendererGL {
 			let blend_mode = 0;
 			let flags = 0;
 			let texture_count = 1;
-			let tex_mtx_idxs = [-1, -1];
 			let prio = 0;
 			let layer = 0;
-			let coloridx = -1;
-			const tex_weight_idxs = [-1, -1, -1];
 
 			if (tex_unit) {
 				texture_count = tex_unit.textureCount;
 				prio = tex_unit.priority;
 				layer = tex_unit.materialLayer;
-				if (tex_unit.colorIndex < m2.colors.length)
-					coloridx = tex_unit.colorIndex;
 
 				// get all texture indices for multi-texture shaders
 				for (let j = 0; j < Math.min(texture_count, 4); j++) {
@@ -345,24 +335,6 @@ class M2RendererGL {
 
 					this.material_props.set(tex_indices[0], { blendMode: blend_mode, flags: flags });
 				}
-
-				if (tex_unit.textureTransformComboIndex < m2.textureTransformsLookup.length) {
-					const idx = m2.textureTransformsLookup[tex_unit.textureTransformComboIndex];
-					if (idx < m2.textureTransforms.length)
-						tex_mtx_idxs[0] = idx;
-				}
-				if (tex_unit.textureTransformComboIndex + 1 < m2.textureTransformsLookup.length) {
-					const idx = m2.textureTransformsLookup[tex_unit.textureTransformComboIndex + 1];
-					if (idx < m2.textureTransforms.length)
-						tex_mtx_idxs[1] = idx;
-				}
-
-				// the first is for the opacity, all of them are for how strong the shine of a texture is
-				for (let j = 0; j < tex_weight_idxs.length; j++) {
-					const idx = m2.transparencyLookup[tex_unit.textureWeightComboIndex + j];
-					if (idx < m2.textureWeights.length)
-						tex_weight_idxs[j] = idx;
-				}
 			}
 
 			const draw_call = {
@@ -376,12 +348,10 @@ class M2RendererGL {
 				blend_mode: blend_mode,
 				flags: flags,
 				visible: true,
-				tex_matrix_idxs: tex_mtx_idxs,
 				prio: prio,
 				layer: layer,
-				color_idx: coloridx,
-				tex_weight_idxs: tex_weight_idxs,
 				shine_texture: SHINE_TEXTURES[pixel_shader] ?? -1,
+				...M2Effects.get_indices(m2, tex_unit)
 			};
 
 			this.draw_calls.push(draw_call);
@@ -457,21 +427,6 @@ class M2RendererGL {
 		this.bone_matrices = create_bones_ubo(this.shader, this.gl, this.ctx, this.ubos, bone_count);
 	}
 
-	_create_tex_matrices() {
-		const m2 = this.m2;
-		const tt = m2.textureTransforms;
-
-		if (tt.length <= 0) {
-			return;
-		}
-
-		this.tex_matrices = new Float32Array(tt.length * 16);
-		for (let i = 0; i < tt.length; i++) {
-			const offset = i * 16;
-			this.tex_matrices.set(IDENTITY_MAT4, offset);
-		}
-	}
-
 	/**
 	 * Play animation by index
 	 * @param {number} index
@@ -511,8 +466,7 @@ class M2RendererGL {
 		this.animation_time = 0;
 		this.animation_paused = false;
 		this.global_seq_times.fill(0);
-		this.submesh_colors.fill(1);
-		this.tex_weights.fill(1);
+		this.effects.reset();
 
 		// calculate bone matrices using animation 0 (stand) at time 0 for rest pose
 		if (this.bones) {
@@ -585,9 +539,19 @@ class M2RendererGL {
 	}
 
 	_update_effects() {
-		this._update_tex_matrices();
-		this._update_submesh_colors();
-		this._update_tex_weights();
+		const anim_source = this.current_anim_source || this.skelLoader || this.m2;
+		const anim_index = this.current_anim_index ?? this.current_animation;
+		const anim = anim_source.animations?.[anim_index];
+		if (!anim)
+			return;
+
+		this.effects.update({
+			anim_index,
+			anim_time: this.animation_time * 1000,
+			anim_duration: anim.duration,
+			global_loops: this.m2.globalLoops,
+			global_seq_times: this.global_seq_times
+		});
 	}
 
 	get_animation_duration() {
@@ -772,183 +736,6 @@ class M2RendererGL {
 		// calculate all bones
 		for (let i = 0; i < bone_count; i++)
 			calc_bone(i);
-	}
-
-	_find_time_index(currtime, times) {
-		if (times.length > 1) {
-			if (currtime > times[times.length - 1])
-				return times.length - 1;
-
-			return find_keyframe(times, currtime);
-		} else if (times.length === 1) {
-			return 0;
-		} else {
-			return -1;
-		}
-	}
-
-	_animate_track(anim, animblock, def, lerpfunc) {
-		const m2 = this.m2;
-		const gl = m2.globalLoops;
-		let at = (this.animation_time * 1000);
-		let ai = this.current_anim_index;
-		let maxtime = anim.duration;
-
-		const gs = animblock.globalSeq;
-		if (gs < this.global_seq_times.length) {
-			at = this.global_seq_times[gs];
-			maxtime = gl[gs];
-		}
-
-		if (animblock.timestamps.length === 0)
-			return def;
-
-		if (animblock.timestamps.length <= ai)
-			ai = 0;
-
-		if (animblock.timestamps[ai].length === 0)
-			return def;
-
-		const times = animblock.timestamps[ai];
-		const values = animblock.values[ai];
-		const intertype = animblock.interpolation;
-
-		let ti = 0;
-		if (maxtime !== 0)
-			ti = this._find_time_index(at, times);
-
-		if (ti === times.length - 1)
-			return values[ti];
-		else if (ti >= 0) {
-			const v1 = values[ti];
-			const v2 = values[ti + 1];
-			const t1 = times[ti];
-			const t2 = times[ti + 1];
-
-			const dt = t2 - t1;
-			if (intertype === 0 || dt <= 0)
-				return v1;
-			else
-				return lerpfunc(v1, v2, Math.min((at - t1) / dt, 1));
-		} else {
-			return values[0];
-		}
-	}
-
-	_update_tex_matrices() {
-		const anim_source = this.current_anim_source || this.skelLoader || this.m2;
-		const anim_idx = this.current_anim_index ?? this.current_animation;
-		const anim = anim_source.animations?.[anim_idx];
-		if (!anim)
-			return;
-
-		const m2 = this.m2;
-		const tm = this.tex_matrices;
-
-		const temp_result = this._scratch_result;
-		const local_mat = this._scratch_local;
-
-		for (let i = 0; i < m2.textureTransforms.length; ++i) {
-			const tt = m2.textureTransforms[i];
-			mat4_copy(local_mat, IDENTITY_MAT4);
-
-			const transmat = [0.5, 0.5, 0, 0];
-			const pivotpoint = [-0.5, -0.5, 0, 0];
-
-			if (tt.rotation.values.length) {
-				const [qx, qy, qz, qw] = this._animate_track(anim, tt.rotation, [1,0,0,0], (a,b,c)=>{
-					const out = [0, 0, 0, 1];
-					quat_slerp(out, a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], c);
-					return out;
-				});
-				mat4_from_translation(temp_result, transmat[0], transmat[1], transmat[2]);
-				mat4_multiply(local_mat, local_mat, temp_result);
-				mat4_from_quat(temp_result, qx, qy, qz, qw);
-				mat4_multiply(local_mat, local_mat, temp_result);
-				mat4_from_translation(temp_result, pivotpoint[0], pivotpoint[1], pivotpoint[2]);
-				mat4_multiply(local_mat, local_mat, temp_result);
-			}
-			if (tt.scaling.values.length) {
-				const [qx, qy, qz, qw] = this._animate_track(anim, tt.scaling, [1,1,1,1], (a,b,c)=> {
-					return [
-						lerp(a[0], b[0], c),
-						lerp(a[1], b[1], c),
-						lerp(a[2], b[2], c),
-						lerp(a[3], b[3], c),
-					]
-				});
-				mat4_from_translation(temp_result, transmat[0], transmat[1], transmat[2]);
-				mat4_multiply(local_mat, local_mat, temp_result);
-				mat4_from_scale(temp_result, qx, qy, qz);
-				mat4_multiply(local_mat, local_mat, temp_result);
-				mat4_from_translation(temp_result, pivotpoint[0], pivotpoint[1], pivotpoint[2]);
-				mat4_multiply(local_mat, local_mat, temp_result);
-			}
-			if (tt.translation.values.length) {
-				const [qx, qy, qz, qw] = this._animate_track(anim, tt.translation, [0,0,0,0], (a,b,c)=> {
-					return [
-						lerp(a[0], b[0], c),
-						lerp(a[1], b[1], c),
-						lerp(a[2], b[2], c),
-						lerp(a[3], b[3], c),
-					]
-				});
-				mat4_from_translation(temp_result, qx, qy, qz);
-				mat4_multiply(local_mat, local_mat, temp_result);
-			}
-
-			const offset = i * 16;
-			tm.set(local_mat, offset);
-		}
-	}
-
-	_update_submesh_colors() {
-		const anim_source = this.current_anim_source || this.skelLoader || this.m2;
-		const anim_idx = this.current_anim_index ?? this.current_animation;
-		const anim = anim_source.animations?.[anim_idx];
-		if (!anim)
-			return;
-
-		const m2 = this.m2;
-
-		for (let i = 0; i < m2.colors.length; ++i) {
-			let rgb = this._animate_track(anim, m2.colors[i].color, [1, 1, 1], (a,b,c) => {
-					return [
-						lerp(a[0], b[0], c),
-						lerp(a[1], b[1], c),
-						lerp(a[2], b[2], c),
-						lerp(a[3], b[3], c),
-					]
-			});
-
-			this.submesh_colors[(i*4)+0] = rgb[0];
-			this.submesh_colors[(i*4)+1] = rgb[1];
-			this.submesh_colors[(i*4)+2] = rgb[2];
-
-			let a = this._animate_track(anim, m2.colors[i].alpha, 32767, (a, b, c) => {
-				return lerp(a, b, c);
-			});
-
-			this.submesh_colors[(i*4) + 3] = a / 32768;
-		}
-	}
-
-	_update_tex_weights() {
-		const anim_source = this.current_anim_source || this.skelLoader || this.m2;
-		const anim_idx = this.current_anim_index ?? this.current_animation;
-		const anim = anim_source.animations?.[anim_idx];
-		if (!anim)
-			return;
-
-		const m2 = this.m2;
-
-		for (let i = 0; i < m2.textureWeights.length; ++i) {
-			const w = this._animate_track(anim, m2.textureWeights[i], 32767, (a, b, c) => {
-				return lerp(a, b, c);
-			});
-
-			this.tex_weights[i] = w / 32768;
-		}
 	}
 
 	_sample_raw_vec3(timestamps, values, time_ms, default_value = [0, 0, 0]) {
@@ -1251,36 +1038,13 @@ class M2RendererGL {
 			if (!dc.visible || this.isUnusedEffect(dc))
 				continue;
 
+			if (!this.effects.apply(shader, dc))
+				continue;
+
 			// set material uniforms
 			shader.set_uniform_1i('u_vertex_shader', dc.vertex_shader);
 			shader.set_uniform_1i('u_pixel_shader', dc.pixel_shader);
 			shader.set_uniform_1i('u_blend_mode', dc.blend_mode);
-
-			const tmi0 = dc.tex_matrix_idxs[0];
-			const tmi1 = dc.tex_matrix_idxs[1];
-
-			const get_tex_matrix = (idx) => {
-				if (this.tex_matrices === null)
-					return IDENTITY_MAT4;
-
-				return this.tex_matrices.subarray(idx * 16, (idx + 1) * 16);
-			}
-
-			shader.set_uniform_mat4('u_tex_matrix1', false, tmi0 === -1 ? IDENTITY_MAT4 : get_tex_matrix(tmi0));
-			shader.set_uniform_mat4('u_tex_matrix2', false, tmi1 === -1 ? IDENTITY_MAT4 : get_tex_matrix(tmi1));
-
-			let color = [1, 1, 1, 1];
-			if (dc.color_idx !== -1)
-				color = this.submesh_colors.subarray(dc.color_idx * 4, (dc.color_idx * 4) + 4);
-
-			const weights = dc.tex_weight_idxs.map(idx => idx === -1 ? 1 : this.tex_weights[idx]);
-			const alpha = color[3] * weights[0];
-
-			if (alpha <= 0)
-				continue;
-
-			shader.set_uniform_4f('u_mesh_color', color[0], color[1], color[2], alpha);
-			shader.set_uniform_3f('u_tex_sample_alpha', weights[0], weights[1], weights[2]);
 
 			shader.set_uniform_1i('u_apply_lighting', dc.flags & 0x1 ? 0 : 1);
 

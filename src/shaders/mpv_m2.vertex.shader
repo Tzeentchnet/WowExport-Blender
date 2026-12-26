@@ -68,5 +68,5 @@ void main() {
 
 	// view-space for env map / edge fade
 	vec3 normal_view = normalize(mat3(u_view) * v_normal);
-	set_m2_texcoords(a_texcoord, a_texcoord2, view_pos.xyz, normal_view);
+	set_m2_texcoords(view_pos.xyz, normal_view);
 }
