@@ -8,6 +8,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { require_source } = require('./headless');
 
+const { TILE_SIZE } = require_source('constants').GAME;
 const GLTexture = require_source('3D/gl/GLTexture');
 const M2Loader = require_source('3D/loaders/M2Loader');
 const SKELLoader = require_source('3D/loaders/SKELLoader');
@@ -16,6 +17,7 @@ const FogDataProvider = require_source('map-viewer/FogDataProvider');
 const LiquidRenderer = require_source('map-viewer/LiquidRenderer');
 const M2Renderer = require_source('map-viewer/M2Renderer');
 const PerspectiveCamera = require_source('map-viewer/PerspectiveCamera');
+const TerrainRenderer = require_source('map-viewer/TerrainRenderer');
 const { get_frustum_planes, get_local_planes, is_box_visible, is_sphere_visible, get_box_sphere, get_vertex_box, set_world_sphere } = require_source('map-viewer/culling');
 
 const get_camera = (position, target) => {
@@ -117,6 +119,53 @@ test('doodads which are off screen are neither drawn nor animated', () => {
 	assert.deepEqual(poses, [both_sides.bone_ubo, behind.bone_ubo]);
 	assert.equal(Math.round(behind.anim_time), 300);
 	assert.equal(both_sides.instance_count, 3);
+});
+
+test('ground which loads after the camera has stopped is not left without its textures', () => {
+	const textured = [];
+	const renderer = Object.assign(Object.create(TerrainRenderer.prototype), {
+		camera_pos: [0, 0, 0],
+		render_distance: 8,
+		full_lod_distance: 12,
+		texture_mode: 'Full',
+		_tiles: new Map(),
+		_tile_info: new Map(),
+		_loading: new Set(),
+		_load_queue: [],
+		_upload_queue: [],
+		_full_loading: new Set(),
+		_full_load_queue: [],
+		_full_upload_queue: [],
+		_upload_tile: ({ x, y }) => ({ x, y, full: null, chunk_count: 256 }),
+		_start_full_load(key) {
+			textured.push(key);
+			this._tiles.get(key).full = {};
+		}
+	});
+
+	// in the middle of the tile at 31, 31
+	const camera = [TILE_SIZE / 2, 0, TILE_SIZE / 2];
+	const load = (x, y) => {
+		const key = x + '_' + y;
+		renderer._loading.add(key);
+		renderer._upload_queue.push({ key, geo: { x, y } });
+		renderer.update(camera);
+	};
+
+	renderer.update(camera);
+	load(31, 31);
+	load(32, 31);
+	load(33, 31);
+	assert.deepEqual(textured, ['31_31', '32_31']);
+
+	// other modes do not need them, until this one is selected again
+	renderer.set_texture_mode('Minimap');
+	load(30, 31);
+	assert.equal(textured.length, 2);
+
+	renderer.set_texture_mode('Full');
+	renderer.update(camera);
+	assert.deepEqual(textured.slice(2).sort(), ['30_31', '31_31', '32_31']);
 });
 
 test('textures with too little data for a small level are complete', () => {

@@ -453,6 +453,10 @@ class TerrainRenderer {
 			this._grid_dirty = true;
 			this._chunk_grid_dirty = true;
 
+			// reaching another chunk only queues tiles which have already loaded
+			if (this.texture_mode === 'Full' && this._tile_overlaps_chunk_lod(tile, this._last_cx, this._last_cy, this.full_lod_distance))
+				this._full_load_queue.push(key);
+
 			if (this._on_tile_load)
 				this._on_tile_load(key, this._tile_info.get(key), liquid_chunks, chunk_positions);
 		}

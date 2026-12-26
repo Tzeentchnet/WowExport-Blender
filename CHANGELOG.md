@@ -9,6 +9,7 @@
 - Fixed exports of several textures stopping if one of them fails.
 - Fixed parts of some mounts and NPCs being bright pink in previews and exports, such as the lights of Delver's Dirigible.
 - Fixed names of preview images from the Creatures tab being cut off at the last dot, such as for creatures named "Dr.".
+- Fixed ground in the map viewer staying blurry with the `Full` texture mode if it finishes loading after you stopped moving.
 - Fixed wrong terrain textures when exporting several maps after each other, if some of them are older than others.
 - Fixed terrain textures and metadata of map tiles being replaced even if "Always Overwrite Existing Files" is disabled.
 - Improved speed of exporting buildings and map tiles to .blend files.
