@@ -723,7 +723,23 @@ const create_view_state = (core, prefix) => ({
 	get animFrameCount() { return core.view[prefix + 'ViewerAnimFrameCount']; },
 	set animFrameCount(v) { core.view[prefix + 'ViewerAnimFrameCount'] = v; },
 	get autoAdjust() { return core.view[prefix + 'ViewerAutoAdjust']; },
-	set autoAdjust(v) { core.view[prefix + 'ViewerAutoAdjust'] = v; }
+	set autoAdjust(v) { core.view[prefix + 'ViewerAutoAdjust'] = v; },
+	get context() { return core.view[prefix + 'ViewerContext']; },
+	set context(v) { core.view[prefix + 'ViewerContext'] = v; },
+	get activeType() { return core.view[prefix + 'ViewerActiveType']; },
+	set activeType(v) { core.view[prefix + 'ViewerActiveType'] = v; },
+	get geosets() { return core.view[prefix + 'ViewerGeosets']; },
+	set geosets(v) { core.view[prefix + 'ViewerGeosets'] = v; },
+	get skins() { return core.view[prefix + 'ViewerSkins']; },
+	set skins(v) { core.view[prefix + 'ViewerSkins'] = v; },
+	get skinsSelection() { return core.view[prefix + 'ViewerSkinsSelection']; },
+	set skinsSelection(v) { core.view[prefix + 'ViewerSkinsSelection'] = v; },
+	get equipment() { return core.view[prefix + 'ViewerEquipment']; },
+	set equipment(v) { core.view[prefix + 'ViewerEquipment'] = v; },
+	get wmoGroups() { return core.view[prefix + 'ViewerWMOGroups']; },
+	set wmoGroups(v) { core.view[prefix + 'ViewerWMOGroups'] = v; },
+	get wmoSets() { return core.view[prefix + 'ViewerWMOSets']; },
+	set wmoSets(v) { core.view[prefix + 'ViewerWMOSets'] = v; }
 });
 
 module.exports = {

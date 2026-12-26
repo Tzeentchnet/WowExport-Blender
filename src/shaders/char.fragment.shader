@@ -1,3 +1,8 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 precision mediump float;
 varying vec2 v_texCoord;
 uniform sampler2D u_baseTexture;
@@ -5,7 +10,7 @@ uniform sampler2D u_texture;
 uniform float u_blendMode;
 
 void main() {
-	if(u_blendMode == 0.0 || u_blendMode == 1.0 || u_blendMode == 9.0 || u_blendMode == 15.0) {
+	if(u_blendMode == 0.0 || u_blendMode == 1.0 || u_blendMode == 2.0 || u_blendMode == 3.0 || u_blendMode == 9.0 || u_blendMode == 15.0 || u_blendMode == 16.0) {
 		gl_FragColor = texture2D(u_texture, v_texCoord);
 	}else if(u_blendMode == 4.0) { // MULTIPLY
 		vec4 base = texture2D(u_baseTexture, v_texCoord);

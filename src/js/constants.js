@@ -203,6 +203,7 @@ module.exports = {
 		'tab_item_sets',
 		'tab_decor',
 		'tab_creatures',
+		'tab_mount_pets',
 		'tab_audio',
 		'tab_videos',
 		'tab_maps',

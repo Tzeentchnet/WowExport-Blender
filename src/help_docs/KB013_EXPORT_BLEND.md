@@ -21,7 +21,7 @@ Click on the arrow of the export button, and choose `Export Blend`. Then export 
 The first file takes a few seconds longer, while Blender starts.
 
 ## All Skins in One File
-Many creatures and items have several skins, which are listed in the sidebar of the `Models` and `Creatures` tabs. Enable `Batch Blends` to include all of them in the file, rather than only the selected one.
+Many creatures and items have several skins, which are listed in the sidebar of the `Models`, `Creatures` and `Mounts & Pets` tabs. Enable `Batch Blends` to include all of them in the file, rather than only the selected one.
 
 To choose a skin in Blender, select the model and use the `Skin` menu. It changes the textures and the geosets, just like the list in the app.
 

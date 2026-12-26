@@ -28,6 +28,9 @@ This page covers what the fork adds. For the full feature list, the roadmap and 
 
 The original add-on is still included for older versions of Blender.
 
+### Mounts & Pets tab
+Lists every mount and battle pet that players can collect, rather than having to know which creature or model it is. Filter them by where they come from, by type of mount or by family of pet. Those with several looks can be previewed and exported with each of them.
+
 ### Export to .blend
 Models, creatures, decor, characters and maps can be exported straight to `.blend` files with their textures packed inside. This needs Blender 5.0 or newer installed, which the app runs in the background.
 
@@ -36,7 +39,7 @@ Models, creatures, decor, characters and maps can be exported straight to `.blen
 ### AI assistants
 AI assistants such as Claude can use the app for you, with an [MCP](https://modelcontextprotocol.io) server that is included. Ask for something like "export a murloc with all of its skins as a .blend file", and the app opens in the background and does it.
 
-They can search, describe and export models, creatures, NPCs, textures, map tiles and data tables. Everything stays on your computer: files are only created in your export directory, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
+They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. Everything stays on your computer: files are only created in your export directory, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
 
 ### Faster map imports
 Nine map tiles around Stormwind (about 16,800 objects) import in under 40 seconds, compared with about 13 minutes using the original add-on. This was measured in Blender 5.2.2 on a Ryzen 7 9800X3D; your times will vary.

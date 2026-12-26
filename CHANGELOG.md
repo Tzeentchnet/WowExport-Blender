@@ -1,10 +1,14 @@
 ## Unreleased
+- Added a `Mounts & Pets` tab with everything players can collect. It can be filtered by where they come from, by type of mount and by family of pet, shows this next to the preview, and has a list of looks for those with more than one.
 - Added maps to what AI assistants can export. They find zones, towns and dungeons by name, and export their tiles as .blend, OBJ or raw files.
+- Added mounts and pets to what AI assistants can find and export. They search for them by name or by where they come from, such as a boss, vendor or zone, and can export each look of those which have several.
 - Added textures to what AI assistants can export, such as icons, as PNG, WebP or BLP files. They can also look up which file belongs to an ID, and the other way around.
 - Fixed AI assistants being told that options were used which make no difference for the chosen format, such as metadata for GLB files.
 - Fixed AI assistants being able to choose the size of a creature when exporting its model, which did nothing. This is only possible when exporting the creature itself.
 - Fixed AI assistants being referred to data tables which do not exist.
 - Fixed exports of several textures stopping if one of them fails.
+- Fixed parts of some mounts and NPCs being bright pink in previews and exports, such as the lights of Delver's Dirigible.
+- Fixed names of preview images from the Creatures tab being cut off at the last dot, such as for creatures named "Dr.".
 - Fixed wrong terrain textures when exporting several maps after each other, if some of them are older than others.
 - Fixed terrain textures and metadata of map tiles being replaced even if "Always Overwrite Existing Files" is disabled.
 - Improved speed of exporting buildings and map tiles to .blend files.

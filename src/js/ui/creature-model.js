@@ -9,6 +9,7 @@
 const core = require('../core');
 const log = require('../log');
 const recorder = require('../export-recorder');
+const ExportHelper = require('../casc/export-helper');
 const BLPFile = require('../casc/blp');
 const M2RendererGL = require('../3D/renderers/M2RendererGL');
 const CharMaterialRenderer = require('../3D/renderers/CharMaterialRenderer');
@@ -18,6 +19,7 @@ const CharacterExporter = require('../3D/exporters/CharacterExporter');
 const DBModelFileData = require('../db/caches/DBModelFileData');
 const DBCreatures = require('../db/caches/DBCreatures');
 const DBCreatureList = require('../db/caches/DBCreatureList');
+const DBMountsAndPets = require('../db/caches/DBMountsAndPets');
 const DBCharacterCustomization = require('../db/caches/DBCharacterCustomization');
 const DBCreatureDisplayExtra = require('../db/caches/DBCreatureDisplayExtra');
 const DBNpcEquipment = require('../db/caches/DBNpcEquipment');
@@ -581,9 +583,51 @@ const get_creature_appearance = async (creature, data, file_data_id) => {
 	return { textures: skin?.display.textures ?? [], geosets };
 };
 
+/**
+ * Get a function which names files after what is exported. They have the same name as in the
+ * application, unless this would replace the files of something else with the same name.
+ * @param {string} folder
+ * @param {Iterable<{ id: number, name: string }>} entries - Everything that can be exported to this folder
+ * @returns {function({ id: number, name: string }): string} without extension
+ */
+const create_file_namer = (folder, entries) => {
+	const get_base = ({ name }) => ExportHelper.sanitizeFilename(name).trim();
+
+	const counts = new Map();
+	for (const entry of entries) {
+		const key = get_base(entry).toLowerCase();
+		counts.set(key, (counts.get(key) ?? 0) + 1);
+	}
+
+	return entry => {
+		const base = get_base(entry);
+		const is_unique = base.length > 0 && counts.get(base.toLowerCase()) === 1;
+		return folder + '/' + (is_unique ? base : base + '_' + entry.id);
+	};
+};
+
+const mount_and_pet_namers = new Map();
+
+/**
+ * Get where to export a mount or pet to, which is different for each of its looks.
+ * @param {MountOrPet} entry - From DBMountsAndPets
+ * @returns {string} without extension
+ */
+const get_mount_or_pet_file = (entry) => {
+	if (!mount_and_pet_namers.has(entry.kind)) {
+		const entries = entry.kind === 'mount' ? DBMountsAndPets.get_all_mounts() : DBMountsAndPets.get_all_pets();
+		mount_and_pet_namers.set(entry.kind, create_file_namer(entry.kind + 's', entries.values()));
+	}
+
+	const file = mount_and_pet_namers.get(entry.kind)(entry);
+	return entry.displayID === entry.display_ids[0] ? file : file + '_' + entry.displayID;
+};
+
 module.exports = {
 	LOAD_STEPS,
 	load_data,
+	create_file_namer,
+	get_mount_or_pet_file,
 	get_creature_skins,
 	get_creature_appearance,
 	build_creature_equipment,

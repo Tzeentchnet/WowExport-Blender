@@ -2,6 +2,9 @@
 wow.export (https://github.com/Kruithne/wow.export)
 Authors: Kruithne <kruithne@gmail.com>, Marlamin <marlamin@marlamin.com>
 License: MIT
+
+Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+Changes copyright (c) 2026 Tzeentchnet
 */
 const BLPFile = require('../../casc/blp');
 const core = require('../../core');
@@ -290,10 +293,15 @@ class CharMaterialRenderer {
 
 		// order this.textureTargets by key
 		this.textureTargets.sort((a, b) => a.id - b.id);
-		
-		for (const layer of this.textureTargets) {
+
+		let has_base = false;
+		for (const [index, layer] of this.textureTargets.entries()) {
 			// hide underwear based on settings (target IDs 13/14 are upper/lower body base clothing)
 			if (!core.view.config.chrIncludeBaseClothing && (layer.id == 13 || layer.id == 14))
+				continue;
+
+			// others cover what was chosen before for the same target, but adding would result in the sum of both.
+			if (layer.textureLayer.BlendMode === 3 && this.textureTargets.slice(index + 1).some(other => other.id === layer.id))
 				continue;
 
 			const materialMiddleX = layer.material.Width / 2;
@@ -345,6 +353,8 @@ class CharMaterialRenderer {
 			switch (layer.textureLayer.BlendMode) {
 				case 0: // None
 				case 1: // Blit - straight copy, preserves albedo rgb + alpha mask (no premultiply over black)
+				case 2: // Blit Alphamask - only used by the Stoneforged Sentinel mount, for a texture with a single layer
+				case 16: // Unknown, only used by TaunkaMale.m2, for a texture with a single layer
 					this.gl.disable(this.gl.BLEND);
 					this.gl.blendFunc(this.gl.ONE, this.gl.ZERO);
 					break;
@@ -359,9 +369,16 @@ class CharMaterialRenderer {
 					this.gl.enable(this.gl.BLEND);
 					this.gl.blendFuncSeparate(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA, this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
 					break;
+				case 3: // Add - used for lights and glows of mounts, which often have nothing below
+					if (has_base) {
+						this.gl.enable(this.gl.BLEND);
+						this.gl.blendFuncSeparate(this.gl.SRC_ALPHA, this.gl.ONE, this.gl.ZERO, this.gl.ONE);
+					} else {
+						// the shape of a light is in its alpha, which would be lost over the opaque black of the canvas.
+						this.gl.disable(this.gl.BLEND);
+					}
+					break;
 				// The following blend modes are not used in character customization
-				case 2: // Blit Alphamask 
-				case 3: // Add 
 				case 5: // Mod2x 
 				case 8: // Hardlight
 				case 10: // Blend black
@@ -371,8 +388,6 @@ class CharMaterialRenderer {
 				case 14: // Colorize
 					log.write("Warning: encountered previously unused blendmode " + layer.textureLayer.BlendMode + " during character texture baking, poke a dev");
 					break;
-				// These are used but we don't know if they need blending enabled -- so just turn it on anyways
-				case 16: // Unknown, only used for TaunkaMale.m2, probably experimental/unused
 				default:
 					this.gl.enable(this.gl.BLEND);
 					this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA);
@@ -415,6 +430,7 @@ class CharMaterialRenderer {
 
 			// Draw
 			this.gl.drawArrays(this.gl.TRIANGLES, 0, 6);
+			has_base = true;
 		}
 	}
 }

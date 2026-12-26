@@ -18,6 +18,9 @@ const MURLOC = 'creature/murloc2/murloc2.m2';
 const FARM = 'world/wmo/azeroth/buildings/human_farm/farm.wmo';
 const ICON = 'interface/icons/inv_sword_39.blp';
 
+// a mount which has several looks
+const MECHANOCAT = 'mount:1239';
+
 // Goldshire
 const TILE = '31_49';
 
@@ -417,6 +420,77 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 
 		const { results } = await call('export_creatures', { creatures: [{ creature: npc.id }], format: 'GLB' });
 		assert.equal(results[0].error.code, 'GPU_REQUIRED');
+	});
+
+	test('mounts and pets are found by name, and by where they come from', async () => {
+		const find = async params => (await call('search_mounts_and_pets', { limit: 500, ...params })).mounts_and_pets;
+
+		const [invincible] = await find({ query: 'invincible' });
+		assert.deepEqual([invincible.creature, invincible.name, invincible.source], ['mount:363', 'Invincible', 'drop']);
+		assert.ok(invincible.mount_types.includes('flying'));
+
+		const citadel = await find({ query: 'icecrown citadel' });
+		assert.ok(citadel.some(entry => entry.creature === invincible.creature) && citadel.some(entry => entry.kind === 'pet'));
+		assert.ok(citadel.every(entry => entry.source_text.includes('Icecrown Citadel') && !entry.source_text.includes('|')));
+
+		const [squirrel] = await find({ query: 'mechanical squirrel', pet_family: 'mechanical', source: 'profession' });
+		assert.deepEqual([squirrel.name, squirrel.kind], ['Mechanical Squirrel', 'pet']);
+
+		assert.ok((await find({ mount_type: 'aquatic' })).every(entry => entry.kind === 'mount' && entry.mount_types.includes('aquatic')));
+		await assert.rejects(find({ kind: 'pet', mount_type: 'flying' }), { code: 'INVALID' });
+	});
+
+	test('mounts and pets which players never see are only listed if asked for', async () => {
+		const get_total = async params => (await call('search_mounts_and_pets', { limit: 1, ...params })).total;
+
+		for (const kind of ['mount', 'pet'])
+			assert.ok(await get_total({ kind, include_hidden: true }) > await get_total({ kind }));
+
+		assert.equal(await get_total({ query: '[PH]' }), 0);
+		const { mounts_and_pets } = await call('search_mounts_and_pets', { query: '[PH]', include_hidden: true });
+		assert.ok(mounts_and_pets.length > 0 && mounts_and_pets.every(entry => entry.is_hidden));
+	});
+
+	test('every mount and pet has a model', async () => {
+		await call('search_creatures', { query: 'murloc' });
+		const DBCreatures = require_source('db/caches/DBCreatures');
+		const DBMountsAndPets = require_source('db/caches/DBMountsAndPets');
+		await DBMountsAndPets.initialize_mounts_and_pets();
+
+		const entries = [...DBMountsAndPets.get_all_mounts().values(), ...DBMountsAndPets.get_all_pets().values()];
+		const missing = entries.filter(entry => !entry.is_hidden && !DBCreatures.getFileDataIDByDisplayID(entry.displayID));
+		assert.ok(entries.length > 4000);
+		assert.deepEqual(missing.map(entry => entry.name), []);
+	});
+
+	test('mounts and pets are exported with each of their looks', async () => {
+		const { looks, skin, look_count } = await call('describe_creature', { creature: MECHANOCAT });
+		const [first, second] = looks.items;
+		assert.ok(looks.total === look_count && look_count > 1);
+		assert.deepEqual([first.creature, first.skin], [MECHANOCAT, skin.name]);
+		assert.notEqual(first.skin, second.skin);
+
+		const references = [first.creature, second.creature, 'pet:39'];
+		const report = await call('export_creatures', { creatures: references.map(creature => ({ creature })), format: 'GLB', folder: 'collection' });
+		assert.equal(report.exported, 3);
+		assert.deepEqual(get_missing_files(report), []);
+		assert.deepEqual(report.results.map(result => result.creature), references);
+		assert.deepEqual(report.results.slice(0, 2).map(result => result.skin), [first.skin, second.skin]);
+		assert.ok(report.results[1].output.endsWith('_' + second.display_id + '.glb'));
+		assert.deepEqual(report.results.map(result => path.basename(path.dirname(result.output))), ['mounts', 'mounts', 'pets']);
+		assert.ok(report.results.every(({ output }) => read_glb(output).images.length > 0));
+
+		await assert.rejects(call('describe_creature', { creature: MECHANOCAT + ':1' }), error => error.code === 'NOT_FOUND' && error.details.looks.items.includes(second.creature));
+		await assert.rejects(call('describe_creature', { creature: 'mount:0' }), { code: 'NOT_FOUND' });
+	});
+
+	test('mounts with the same name do not replace each other', async () => {
+		const { mounts_and_pets } = await call('search_mounts_and_pets', { query: 'winterspring frostsaber', kind: 'mount' });
+		const creatures = mounts_and_pets.filter(entry => entry.name === mounts_and_pets[0].name).map(({ creature }) => ({ creature }));
+		assert.ok(creatures.length > 1);
+
+		const { results } = await call('export_creatures', { creatures, format: 'STL', folder: 'collection' });
+		assert.ok(results.every(({ ok, creature, output }) => ok && output.endsWith('_' + creature.split(':')[1] + '.stl')));
 	});
 
 	test('water in the map viewer has the color of its zone', async () => {

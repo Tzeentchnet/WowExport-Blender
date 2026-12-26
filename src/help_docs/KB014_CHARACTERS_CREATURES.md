@@ -1,6 +1,6 @@
-! characters creatures npc models animations size scale cameras portrait particles geosets equipment armor weapons gltf obj stl attachments pose
+! characters creatures npc mounts pets looks models animations size scale cameras portrait particles geosets equipment armor weapons gltf obj stl attachments pose
 # KB014: Exporting Characters and Creatures
-Characters are created in the `Characters` tab, and NPCs and monsters are in the `Creatures` tab. The `Models` tab has all models in the game, which includes both, but without their equipment.
+Characters are created in the `Characters` tab, and NPCs and monsters are in the `Creatures` tab. What players can collect is in the `Mounts & Pets` tab. The `Models` tab has all models in the game, which includes both, but without their equipment.
 
 ## Getting a Character
 In the `Characters` tab, choose a race and customize it yourself, or use the buttons at the bottom to import one:
@@ -12,6 +12,11 @@ In the `Characters` tab, choose a race and customize it yourself, or use the but
 Click on an equipment slot to choose an item, or on `Random Equipment` to fill all of them. `Randomize Customization` does the same for the appearance.
 
 To keep a character for later, save it with the buttons at the bottom. Saved characters are listed in `My Characters`.
+
+## Finding Mounts and Pets
+Choose `Mounts` or `Pets` at the top of the sidebar of the `Mounts & Pets` tab. The filters below only show what comes from certain sources, such as vendors, or is of a certain type or family. Click on the name of a group to switch all of it on or off.
+
+The preview shows where a mount or pet comes from. If it has several looks, choose one from `Looks`, which is then used for exporting it. The others that are selected are exported with their usual look.
 
 ## Choosing a Format
 - **glTF / GLB**: Includes the skeleton and animations. GLB is a single file, while glTF has separate files.
@@ -35,7 +40,7 @@ For OBJ and STL, choose an animation in the preview and pause it at the frame yo
 ## Size, Cameras and Particles
 These options are next to `Export attachment points`, and are for glTF, GLB and Blend:
 
-- `Export creature size`: Many creatures are larger or smaller in the game than their model is. Enable this to export them with that size. This is only in the `Creatures` tab.
+- `Export creature size`: Many creatures are larger or smaller in the game than their model is. Enable this to export them with that size. This is only in the `Creatures` and `Mounts & Pets` tabs.
 - `Export cameras`: Adds the cameras which the game uses for the portrait and the character window. They work in any software that supports cameras in glTF files.
 - `Export particle emitters`: Adds the position and settings of particle effects, for recreating them in Blender. See [KB012](::KB012).
 

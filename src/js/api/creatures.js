@@ -5,7 +5,7 @@
 	License: MIT
  */
 const core = require('../core');
-const ExportHelper = require('../casc/export-helper');
+const listfile = require('../casc/listfile');
 const GLContext = require('../3D/gl/GLContext');
 const M2Exporter = require('../3D/exporters/M2Exporter');
 const DBCreatures = require('../db/caches/DBCreatures');
@@ -20,6 +20,7 @@ const { search, suggest, get_page, format_float } = require('./search');
 const { get_game } = require('./game');
 const { RIGGED_FORMATS, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, get_options_param, export_items, get_export_options } = require('./export-session');
 const { MODEL_TYPE_M2, TYPE_NAMES, read_model, describe_skin, export_model } = require('./models');
+const { find_mount_or_pet, describe_mount_or_pet, describe_looks } = require('./mounts-and-pets');
 
 // models do not have a size of their own, as it can be different for each creature that uses them.
 const CREATURE_OPTIONS = {
@@ -27,15 +28,13 @@ const CREATURE_OPTIONS = {
 	creature_scale: { settings: ['modelsExportCreatureScale'], formats: RIGGED_FORMATS, description: 'Give creatures the size that they have in the game, in GLTF, GLB and BLEND files.' }
 };
 
-const CREATURE_PARAM = { type: ['string', 'integer'], description: 'ID of a creature, or its full name if there is only one with this name. See search_creatures.' };
+const CREATURE_PARAM = { type: ['string', 'integer'], description: 'ID of a creature, or its full name if there is only one with this name, see search_creatures. For mounts and pets, what search_mounts_and_pets returns, such as mount:363.' };
 
-const INCOMPLETE_NOTE = 'Many ordinary creatures are only known to the servers of the game, but their models can still be found with search_models.';
+const INCOMPLETE_NOTE = 'Many ordinary creatures are only known to the servers of the game, but their models can still be found with search_models. Mounts and pets are found with search_mounts_and_pets.';
 
 let loaded_game = null;
+let get_creature_file = null;
 let gl_context = null;
-
-// how many creatures there are with each name, which many of them share.
-const name_counts = new Map();
 
 /**
  * Load the data tables which are needed for creatures.
@@ -58,12 +57,7 @@ const load_data = async (context) => {
 		core.hideLoadingScreen();
 	}
 
-	name_counts.clear();
-	for (const { name } of DBCreatureList.get_all_creatures().values()) {
-		const key = get_file_base(name).toLowerCase();
-		name_counts.set(key, (name_counts.get(key) ?? 0) + 1);
-	}
-
+	get_creature_file = creature_model.create_file_namer('creatures', DBCreatureList.get_all_creatures().values());
 	loaded_game = game;
 };
 
@@ -82,19 +76,8 @@ const get_gl_context = () => {
 	return gl_context;
 };
 
-const get_file_base = (name) => ExportHelper.sanitizeFilename(name).trim();
-
-/**
- * Get the file name for a creature. It has the same name as in the creatures tab, unless
- * this would replace the files of another creature.
- * @param {object} creature
- * @returns {string} without extension
- */
-const get_file_name = (creature) => {
-	const base = get_file_base(creature.name);
-	const is_unique = base.length > 0 && name_counts.get(base.toLowerCase()) === 1;
-	return 'creatures/' + (is_unique ? base : base + '_' + creature.id);
-};
+// mounts and pets have a kind, unlike creatures which were found by their own ID or name.
+const get_file_name = (creature) => creature.kind ? creature_model.get_mount_or_pet_file(creature) : get_creature_file(creature);
 
 const get_extra = (creature) => {
 	const extra_id = DBCreatures.getDisplayInfo(creature.displayID)?.extendedDisplayInfoID;
@@ -119,10 +102,15 @@ const describe_creature_entry = (creature) => ({
 
 /**
  * Find a creature.
- * @param {string|number} reference - ID or name
- * @returns {object}
+ * @param {string|number} reference - ID or name, or a reference to a mount or pet
+ * @param {{ on_progress: function }} context
+ * @returns {Promise<object>}
  */
-const find_creature = (reference) => {
+const find_creature = async (reference, context) => {
+	const mount_or_pet = await find_mount_or_pet(reference, context);
+	if (mount_or_pet !== undefined)
+		return mount_or_pet;
+
 	const creatures = DBCreatureList.get_all_creatures();
 	const creature = creatures.get(Number(reference));
 	if (creature !== undefined)
@@ -143,13 +131,29 @@ const find_creature = (reference) => {
 	return matches[0];
 };
 
-const find_creature_with_model = (reference) => {
-	const creature = find_creature(reference);
+const find_creature_with_model = async (reference, context) => {
+	const creature = await find_creature(reference, context);
 	const file_data_id = get_model_id(creature);
 	if (!file_data_id)
-		throw new ApiError('NOT_FOUND', creature.name + ' (' + creature.id + ') has no model.');
+		throw new ApiError('NOT_FOUND', creature.name + ' (' + reference + ') has no model.');
 
 	return { creature, file_data_id };
+};
+
+/**
+ * Describe a look of a mount or pet, which can also have a model of its own.
+ * @param {number} display_id
+ * @returns {{ display_id: number, model: string|undefined, skin: string|undefined }}
+ */
+const describe_look = (display_id) => {
+	const look = { displayID: display_id };
+	const file_data_id = get_model_id(look);
+
+	return {
+		display_id,
+		model: file_data_id && listfile.getByID(file_data_id),
+		skin: file_data_id && get_extra(look) === undefined ? creature_model.get_creature_skins(look, file_data_id).skin?.id : undefined
+	};
 };
 
 const export_npc = async (session, model, creature, file) => {
@@ -204,17 +208,25 @@ const search_creatures = {
 
 const describe_creature = {
 	title: 'Describe a creature',
-	description: 'Get details about a creature: its model, skin and size, or the equipment that an NPC wears. Use describe_model for more about its model.',
+	description: 'Get details about a creature, mount or pet: its model, skin and size, the equipment that an NPC wears, or all looks of a mount or pet which has several. Use describe_model for more about its model.',
 	params: { type: 'object', properties: { creature: CREATURE_PARAM }, required: ['creature'] },
 
 	run: async (params, context) => {
 		get_game();
 		await load_data(context);
 
-		const { creature, file_data_id } = find_creature_with_model(params.creature);
+		const { creature, file_data_id } = await find_creature_with_model(params.creature, context);
 		const model = await read_model(file_data_id);
+		const entry = creature.kind ? {
+			...describe_mount_or_pet(creature),
+			description: creature.description || undefined,
+			looks: describe_looks(creature, describe_look),
+			display_id: creature.displayID,
+			is_npc: get_extra(creature) !== undefined
+		} : describe_creature_entry(creature);
+
 		const result = {
-			...describe_creature_entry(creature),
+			...entry,
 			model: { file: model.file, file_data_id, type: TYPE_NAMES.get(model.type) },
 			scale: format_float(DBCreatures.getDisplayInfo(creature.displayID)?.scale ?? 1)
 		};
@@ -238,7 +250,7 @@ const describe_creature = {
 const export_creatures = {
 	title: 'Export creatures',
 	changes: 'files',
-	description: 'Export creatures and NPCs to files, the way they look in the game. Each one is reported separately, so check which of them are ok and whether there are warnings. The files are named after the creatures.',
+	description: 'Export creatures, NPCs, mounts and pets to files, the way they look in the game. Each one is reported separately, so check which of them are ok and whether there are warnings. The files are named after them.',
 	params: {
 		type: 'object',
 		properties: {
@@ -269,10 +281,10 @@ const export_creatures = {
 			throw new ApiError('INVALID', 'all_skins requires the format BLEND.');
 
 		const report = await export_items(params, params.creatures, item => ({ creature: item.creature }), context, async (item, session) => {
-			const { creature, file_data_id } = find_creature_with_model(item.creature);
+			const { creature, file_data_id } = await find_creature_with_model(item.creature, context);
 			const model = await read_model(file_data_id);
 			const file = get_file_name(creature);
-			const details = { id: creature.id, name: creature.name };
+			const details = creature.kind ? { name: creature.name } : { id: creature.id, name: creature.name };
 
 			if (get_extra(creature) !== undefined) {
 				if (item.all_skins)

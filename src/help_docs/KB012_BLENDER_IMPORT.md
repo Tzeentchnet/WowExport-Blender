@@ -14,7 +14,7 @@ For map tiles, import the `.obj` file which starts with `adt_`. Models, liquids 
 Files exported as `.blend` can be opened in Blender like any other, and do not need the extension.
 
 ## Which Format to Export
-- **glTF / GLB**: Best for creatures, characters and anything else that moves, as these include the skeleton and animations.
+- **glTF / GLB**: Best for creatures, characters and anything else that moves, as these include the skeleton and animations. Blender can also import them without the extension, but then has no reflections, so that glass looks grey.
 - **OBJ**: Best for buildings and maps, or if you do not need a skeleton.
 
 ## Import Options

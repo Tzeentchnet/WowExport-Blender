@@ -1,5 +1,5 @@
 {
-	"instructions": "Finds and exports 3D models, creatures, NPCs, textures, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
+	"instructions": "Finds and exports 3D models, creatures, NPCs, mounts, pets, textures, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
 	"tools": [
 		{
 			"name": "get_status",
@@ -294,7 +294,7 @@
 		{
 			"name": "search_creatures",
 			"title": "Search creatures",
-			"description": "Find creatures and NPCs by words in the name they have in the game. The name is in the language of the game that is open. Those with is_npc look like player characters and wear equipment. Many ordinary creatures are only known to the servers of the game, but their models can still be found with search_models.",
+			"description": "Find creatures and NPCs by words in the name they have in the game. The name is in the language of the game that is open. Those with is_npc look like player characters and wear equipment. Many ordinary creatures are only known to the servers of the game, but their models can still be found with search_models. Mounts and pets are found with search_mounts_and_pets.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -330,7 +330,7 @@
 		{
 			"name": "describe_creature",
 			"title": "Describe a creature",
-			"description": "Get details about a creature: its model, skin and size, or the equipment that an NPC wears. Use describe_model for more about its model.",
+			"description": "Get details about a creature, mount or pet: its model, skin and size, the equipment that an NPC wears, or all looks of a mount or pet which has several. Use describe_model for more about its model.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -339,7 +339,7 @@
 							"string",
 							"integer"
 						],
-						"description": "ID of a creature, or its full name if there is only one with this name. See search_creatures."
+						"description": "ID of a creature, or its full name if there is only one with this name, see search_creatures. For mounts and pets, what search_mounts_and_pets returns, such as mount:363."
 					}
 				},
 				"required": [
@@ -355,7 +355,7 @@
 		{
 			"name": "export_creatures",
 			"title": "Export creatures",
-			"description": "Export creatures and NPCs to files, the way they look in the game. Each one is reported separately, so check which of them are ok and whether there are warnings. The files are named after the creatures.",
+			"description": "Export creatures, NPCs, mounts and pets to files, the way they look in the game. Each one is reported separately, so check which of them are ok and whether there are warnings. The files are named after them.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -371,7 +371,7 @@
 										"string",
 										"integer"
 									],
-									"description": "ID of a creature, or its full name if there is only one with this name. See search_creatures."
+									"description": "ID of a creature, or its full name if there is only one with this name, see search_creatures. For mounts and pets, what search_mounts_and_pets returns, such as mount:363."
 								},
 								"all_skins": {
 									"type": "boolean",
@@ -468,6 +468,96 @@
 				"readOnlyHint": false,
 				"destructiveHint": true,
 				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "search_mounts_and_pets",
+			"title": "Search mounts and pets",
+			"description": "Find mounts and battle pets which players can collect, by words in their name or in where they come from, such as a boss, vendor or zone. Both are in the language of the game that is open. Use the creature that is returned, such as mount:363, with describe_creature and export_creatures.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"query": {
+						"type": "string",
+						"default": "",
+						"description": "Words which all have to be in the name or where it comes from, such as \"icecrown citadel\". Everything that matches the other parameters if left out."
+					},
+					"kind": {
+						"type": "string",
+						"enum": [
+							"mount",
+							"pet"
+						],
+						"description": "Both if left out."
+					},
+					"source": {
+						"type": "string",
+						"enum": [
+							"drop",
+							"quest",
+							"vendor",
+							"profession",
+							"pet_battle",
+							"achievement",
+							"world_event",
+							"promotion",
+							"trading_card_game",
+							"in_game_shop",
+							"discovery",
+							"trading_post"
+						],
+						"description": "How it can be obtained. Some do not have this, and older versions of the game do not know it for any of them."
+					},
+					"mount_type": {
+						"type": "string",
+						"enum": [
+							"ground",
+							"flying",
+							"aquatic",
+							"skyriding",
+							"ride_along"
+						],
+						"description": "What a mount can be used for. Those with ground can not be used for anything else."
+					},
+					"pet_family": {
+						"type": "string",
+						"enum": [
+							"humanoid",
+							"dragonkin",
+							"flying",
+							"undead",
+							"critter",
+							"magic",
+							"elemental",
+							"beast",
+							"aquatic",
+							"mechanical"
+						]
+					},
+					"include_hidden": {
+						"type": "boolean",
+						"default": false,
+						"description": "Include those which players never see in their collection, such as pets of other trainers and unfinished mounts."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 500,
+						"default": 25,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
 				"openWorldHint": false
 			}
 		},

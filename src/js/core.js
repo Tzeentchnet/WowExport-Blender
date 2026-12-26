@@ -69,6 +69,7 @@ const makeNewView = () => {
 		userInputFilterLegacyModels: '', // Value of the 'filter' field for legacy models.
 		userInputFilterDecor: '', // Value of the 'filter' field for decor items.
 		userInputFilterCreatures: '', // Value of the 'filter' field for creatures.
+		userInputFilterMountPets: '', // Value of the 'filter' field for mounts and pets.
 		activeModule: null, // Active module component instance.
 		modNavButtons: [], // Module-registered navigation buttons.
 		modContextMenuOptions: [], // Module-registered context menu options.
@@ -94,6 +95,7 @@ const makeNewView = () => {
 		selectionLegacyModels: [], // Current user selection of legacy models.
 		selectionDecor: [], // Current user selection of decor items.
 		selectionCreatures: [], // Current user selection of creatures.
+		selectionMountPets: [], // Current user selection of mounts or pets.
 		installStringsView: false, // Whether to show strings view instead of manifest.
 		installStrings: [], // Extracted strings from binary file.
 		installStringsFileName: '', // Name of file strings were extracted from.
@@ -114,6 +116,7 @@ const makeNewView = () => {
 		listfileLegacyModels: [], // Filtered listfile for legacy models from MPQ.
 		listfileDecor: [], // Filtered listfile for decor items.
 		listfileCreatures: [], // Filtered listfile for creatures.
+		listfileMountPets: [], // Filtered listfile for mounts or pets.
 		decorCategoryMask: [], // Flat array of subcategory checkbox objects for watcher.
 		decorCategoryGroups: [], // Grouped category structure for template rendering.
 		dbdManifest: [], // DB2 entires from DBD manifest.
@@ -174,6 +177,31 @@ const makeNewView = () => {
 		creatureTexturePreviewWidth: 256, // Width of creature texture preview.
 		creatureTexturePreviewHeight: 256, // Height of creature texture preview.
 		creatureTexturePreviewName: '', // Name of the creature texture preview.
+		mountPetViewerContext: null, // 3D context for the mounts and pets viewer.
+		mountPetViewerActiveType: 'none', // Type of mount or pet model actively selected ('m2', 'wmo', 'none').
+		mountPetViewerGeosets: [], // Active mount or pet M2 geoset control.
+		mountPetViewerSkins: [], // Active mount or pet M2 model skins.
+		mountPetViewerSkinsSelection: [], // Selected mount or pet M2 model skin.
+		mountPetViewerWMOGroups: [], // Active mount or pet WMO group control.
+		mountPetViewerWMOSets: [], // Active mount or pet WMO doodad set control.
+		mountPetViewerAutoAdjust: true, // Automatic camera adjustment for mounts and pets viewer.
+		mountPetViewerAnims: [], // Available mount or pet animations.
+		mountPetViewerAnimSelection: null, // Selected mount or pet animation.
+		mountPetViewerAnimPaused: false, // Mount or pet animation playback paused state.
+		mountPetViewerAnimFrame: 0, // Current mount or pet animation frame.
+		mountPetViewerAnimFrameCount: 0, // Total frames in current mount or pet animation.
+		mountPetViewerEquipment: [], // Active mount or pet equipment toggle checklist.
+		mountPetViewerUVLayers: [], // Available UV layers for the active mount or pet model.
+		mountPetTexturePreviewURL: '', // Active URL of the texture preview for mounts and pets viewer.
+		mountPetTexturePreviewUVOverlay: '', // UV overlay data URL for mount or pet texture preview.
+		mountPetTexturePreviewWidth: 256, // Width of mount or pet texture preview.
+		mountPetTexturePreviewHeight: 256, // Height of mount or pet texture preview.
+		mountPetTexturePreviewName: '', // Name of the mount or pet texture preview.
+		mountPetKind: 'mount', // Whether mounts or pets are listed ('mount', 'pet').
+		mountPetFilters: { mount: [], pet: [] }, // Groups of filter checkboxes for mounts and pets.
+		mountPetDetails: null, // Mount or pet which is described in the preview.
+		mountPetLooks: [], // Looks of the previewed mount or pet, if there is more than one.
+		mountPetLooksSelection: [], // Selected look of the previewed mount or pet.
 		decorViewerContext: null, // 3D context for the decor viewer.
 		decorViewerActiveType: 'none', // Type of decor model actively selected ('m2', 'wmo', 'none').
 		decorViewerGeosets: [], // Active decor M2 geoset control.

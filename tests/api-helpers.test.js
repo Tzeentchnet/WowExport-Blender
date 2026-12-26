@@ -10,6 +10,7 @@ const { require_source } = require('./headless');
 
 const { validate } = require_source('api/params');
 const { search, suggest, get_page, format_float } = require_source('api/search');
+const { get_plain_text } = require_source('db/caches/DBMountsAndPets');
 
 const SCHEMA = {
 	type: 'object',
@@ -74,6 +75,14 @@ test('similar names are suggested for typos', () => {
 test('pages include the total', () => {
 	assert.deepEqual(get_page([1, 2, 3, 4], { limit: 2, offset: 1 }, value => value * 10), { total: 4, items: [20, 30] });
 	assert.deepEqual(get_page([1, 2], { limit: 5, offset: 9 }), { total: 2, items: [] });
+});
+
+test('text of the game has no formatting or prices', () => {
+	const vendor = '|cFFFFD200Vendor: |rUnger Statforth|n|cFFFFD200Zone: |rWetlands|n|cFFFFD200Cost: |r1|TINTERFACE\\MONEYFRAME\\UI-GOLDICON.BLP:0|t';
+	assert.equal(get_plain_text(vendor), 'Vendor: Unger Statforth\nZone: Wetlands');
+	assert.equal(get_plain_text('|cnNORMAL_FONT_COLOR:Quest: |r|Hquest:1|h[A Quest]|h|n'), 'Quest: [A Quest]');
+	assert.equal(get_plain_text(''), '');
+	assert.equal(get_plain_text(undefined), '');
 });
 
 test('floats have as few digits as needed', () => {
