@@ -371,6 +371,25 @@ module.exports = {
 					<span>Enable</span>
 				</label>
 			</div>
+			<div>
+				<h1>Expert Mode</h1>
+				<p>If enabled, options which most people do not need are shown below. They have no effect while this is disabled.</p>
+				<label class="ui-checkbox">
+					<input type="checkbox" v-model="$core.view.configEdit.expertMode"/>
+					<span>Enable</span>
+				</label>
+				<div v-if="$core.view.configEdit.expertMode" class="nested-options">
+					<div>
+						<h1>Export Empty Animations</h1>
+						<p>If enabled, glTF and GLB files also list animations in which nothing moves, which most items have.</p>
+						<p>The glTF format does not allow these, so some programs may not open such files. The Blender extension ignores them.</p>
+						<label class="ui-checkbox">
+							<input type="checkbox" v-model="$core.view.configEdit.modelsExportEmptyAnimations"/>
+							<span>Enable</span>
+						</label>
+					</div>
+				</div>
+			</div>
 		</div>
 		<div id="config-buttons">
 			<input type="button" value="Discard" :class="{ disabled: $core.view.isBusy }" @click="handle_discard"/>

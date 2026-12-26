@@ -246,6 +246,24 @@ function get_animation_extras(animation, events, bone_count) {
 	};
 }
 
+/**
+ * Remove animations without any keyframes, which glTF does not allow. Most items only have such, as
+ * they list those of whoever wears them. When worn, armor follows the skeleton of the character, so
+ * it does not need them. Those which only change surfaces are kept for the Blender extension.
+ * @param {object} root
+ */
+function remove_empty_animations(root) {
+	const tracks = root.extras?.wow_export.tracks ?? [];
+	const is_used = root.animations.map(({ channels }, i) => channels.length > 0 || tracks.some(track => track.animations?.[i]));
+	const filter = list => list.filter((_, i) => is_used[i]);
+
+	root.animations = is_used.includes(true) ? filter(root.animations) : undefined;
+
+	// surfaces have their keyframes in the same order
+	if (tracks.length > 0)
+		root.extras.wow_export.tracks = tracks.map(track => track.animations ? { ...track, animations: filter(track.animations) } : track);
+}
+
 class GLTFWriter {
 	/**
 	 * Construct a new GLTF writer instance.
@@ -713,7 +731,7 @@ class GLTFWriter {
 
 			const animation_buffer_lookup_map = new Map();
 
-			// Animations without any keyframes (such as aliases) are left empty. Tracks which loop
+			// Animations without any keyframes (such as aliases) do not move any bones. Tracks which loop
 			// on their own are part of all others, including those where nothing else moves.
 			const has_loops = bones.some(bone => BONE_CHANNELS.some(({ track }) => is_looping(bone[track])));
 			const has_keyframes = this.animations.map(({ flags }, i) =>
@@ -937,6 +955,10 @@ class GLTFWriter {
 					}
 				}
 			}
+
+			const keep_empty_animations = core.config.expertMode && core.config.modelsExportEmptyAnimations;
+			if (root.animations && !keep_empty_animations)
+				remove_empty_animations(root);
 
 			// The original keyframes of the loops, as their duration differs from that of animations.
 			if (loops.length > 0) {

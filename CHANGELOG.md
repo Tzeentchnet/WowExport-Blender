@@ -3,6 +3,7 @@
 - Added maps to what AI assistants can export. They find zones, towns and dungeons by name, and export their tiles as .blend, OBJ or raw files.
 - Added mounts and pets to what AI assistants can find and export. They search for them by name or by where they come from, such as a boss, vendor or zone, and can export each look of those which have several.
 - Added textures to what AI assistants can export, such as icons, as PNG, WebP or BLP files. They can also look up which file belongs to an ID, and the other way around.
+- Added an expert mode to the settings, which shows options that most people do not need. The first one is to export empty animations.
 - Fixed AI assistants being told that options were used which make no difference for the chosen format, such as metadata for GLB files.
 - Fixed AI assistants being able to choose the size of a creature when exporting its model, which did nothing. This is only possible when exporting the creature itself.
 - Fixed AI assistants being referred to data tables which do not exist.
@@ -17,6 +18,7 @@
 - Fixed skies in Blender showing the wrong clouds, or none, for the time of day. They now change from night to dawn, day and dusk during their animation.
 - Fixed some crystals, banners and similar surfaces being too faint in glTF exports and Blender.
 - Fixed some helmets, shoulders and belts failing to export with animations.
+- Fixed glTF and GLB files listing animations in which nothing moves, which the format does not allow. Most items had some of them. Armor still moves with whoever wears it.
 - Fixed names of preview images from the Creatures tab being cut off at the last dot, such as for creatures named "Dr.".
 - Fixed objects under water being invisible in the map viewer, such as ruins, corals and fish.
 - Fixed waterfalls, portals, magic and lights in the map viewer standing still, being too bright or having no color, and showing parts which should be hidden.
