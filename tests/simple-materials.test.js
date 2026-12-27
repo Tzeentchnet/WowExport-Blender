@@ -30,7 +30,7 @@ const get_state = (images, extra) => ({ blend: OPAQUE, flags: 0, shader: 0, text
  * Export a model in which each mesh is a triangle of its own.
  * @param {Array<{ state: object, surface?: object }>} meshes
  * @param {object[]} [tracks] - Of their surfaces
- * @returns {Promise<{ root: object, left_out: object, warnings: string[] }>}
+ * @returns {Promise<{ root: object, left_out: object, see_through: object, warnings: string[] }>}
  */
 const export_model = (meshes, tracks = []) => recorder.record(async record => {
 	const writer = new GLTFWriter(path.join(directory, 'model'), 'model');
@@ -47,18 +47,19 @@ const export_model = (meshes, tracks = []) => recorder.record(async record => {
 		writer.addMesh('mesh' + i, [0, 1, 2].map(vertex => i * 3 + vertex), ['mat_skin', 'mat_glow', 'mat_armor'][state.images[0]], state, surface);
 
 	await core.with_config({ exportSimpleMaterials: true }, () => writer.write(true, 'gltf'));
-	return { root: JSON.parse(fs.readFileSync(path.join(directory, 'model.gltf'), 'utf8')), left_out: record.left_out, warnings: record.warnings };
+	return { root: JSON.parse(fs.readFileSync(path.join(directory, 'model.gltf'), 'utf8')), left_out: record.left_out, see_through: record.see_through, warnings: record.warnings };
 });
 
 const get_material = (root, index) => root.materials[root.meshes[index].primitives[0].material];
 
 test('surfaces have a single texture and UV map', async () => {
-	const { root, left_out } = await export_model([{ state: get_state([2, 1], { shader: OPAQUE_WITH_ENV }) }, { state: get_state([0]) }]);
+	const { root, left_out, see_through } = await export_model([{ state: get_state([2, 1], { shader: OPAQUE_WITH_ENV }) }, { state: get_state([0]) }]);
 
 	assert.deepEqual(root.meshes.map(mesh => Object.keys(mesh.primitives[0].attributes).sort()), Array(2).fill(['NORMAL', 'POSITION', 'TEXCOORD_0']));
 	assert.deepEqual(root.images.map(image => image.uri), ['skin.png', 'armor.png']);
 	assert.equal(root.images[root.textures[get_material(root, 0).pbrMetallicRoughness.baseColorTexture.index].source].uri, 'armor.png');
 	assert.deepEqual(left_out, { uv_maps: 1, material_layers: 1 });
+	assert.deepEqual(see_through, { blended: new Set(), cut_out: new Set() });
 	assert.ok(root.meshes.every(mesh => mesh.extras?.wow_export === undefined));
 });
 
@@ -88,7 +89,7 @@ test('models which are nothing but an effect have a warning', async () => {
 
 test('surfaces keep their color, and how visible they are', async () => {
 	const pulse = { value: 0.2, loop: { times: [0, 1], values: [0.2, 0.5] } };
-	const { root, left_out } = await export_model([
+	const { root, left_out, see_through } = await export_model([
 		{ state: get_state([0], { tint: 0 }) },
 		{ state: get_state([0], { opacity: [1] }) },
 		{ state: get_state([0], { shader: MOD, blend: ALPHA }), surface: { alphaMode: 'BLEND', doubleSided: true } },
@@ -103,6 +104,9 @@ test('surfaces keep their color, and how visible they are', async () => {
 
 	assert.deepEqual(materials.map(({ alphaMode, alphaCutoff, doubleSided }) => [alphaMode, alphaCutoff, doubleSided]), [[undefined, undefined, undefined], ['BLEND', undefined, undefined], ['BLEND', undefined, true], ['MASK', 0.5, undefined]]);
 	assert.equal(left_out.material_animations, 1);
+
+	const [, faded, blended, cut_out] = materials.map(({ name }) => name);
+	assert.deepEqual(see_through, { blended: new Set([faded, blended]), cut_out: new Set([cut_out]) });
 });
 
 test('triangles of buildings have the layer which covers most of them', () => {

@@ -194,6 +194,14 @@ _ADDITIVE = {Blend.ADD, Blend.NO_ALPHA_ADD, Blend.BLEND_ADD}
 _MULTIPLIED = {Blend.MOD, Blend.MOD2X}
 
 
+_ALPHA_KEY_NODE = 'Alpha Key'
+
+
+def is_cut_out(material):
+    """Whether parts of a material are cut out of its texture."""
+    return _ALPHA_KEY_NODE in material.node_tree.nodes
+
+
 def _layer_alpha(b, layer):
     """Opacity of a layer as a whole, or None if it is solid."""
     alpha = layer.alpha
@@ -201,6 +209,7 @@ def _layer_alpha(b, layer):
         alpha = None
     elif layer.blend == Blend.ALPHA_KEY and alpha is not None:
         alpha = b.math('GREATER_THAN', alpha, layer.key_threshold)
+        alpha.node.name = alpha.node.label = _ALPHA_KEY_NODE
 
     if layer.opacity is not None:
         alpha = layer.opacity if alpha is None else b.mul(alpha, layer.opacity)

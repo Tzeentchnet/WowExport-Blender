@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const core = require('../../core');
@@ -16,6 +19,7 @@ const OBJWriter = require('../writers/OBJWriter');
 const MTLWriter = require('../writers/MTLWriter');
 const STLWriter = require('../writers/STLWriter');
 const CSVWriter = require('../writers/CSVWriter');
+const { get_chosen_doodads } = require('../DoodadSets');
 const BLPFile = require('../../casc/blp');
 const BufferWrapper = require('../../buffer');
 
@@ -258,13 +262,8 @@ class WMOLegacyExporter {
 			const csv = new CSVWriter(csvPath);
 			csv.addField('ModelFile', 'PositionX', 'PositionY', 'PositionZ', 'RotationW', 'RotationX', 'RotationY', 'RotationZ', 'ScaleFactor', 'DoodadSet');
 
-			const doodadSets = wmo.doodadSets ?? [];
-			for (let i = 0, n = doodadSets.length; i < n; i++) {
-				if (!doodadSetMask?.[i]?.checked)
-					continue;
-
-				const set = doodadSets[i];
-				const count = set.doodadCount;
+			for (const { set, doodads } of get_chosen_doodads(wmo, doodadSetMask)) {
+				const count = doodads.length;
 				log.write('Exporting legacy WMO doodad set %s with %d doodads...', set.name, count);
 
 				helper?.setCurrentTaskName?.(wmoName + ', doodad set ' + set.name);
@@ -276,10 +275,7 @@ class WMOLegacyExporter {
 
 					helper?.setCurrentTaskValue?.(j);
 
-					const doodad = wmo.doodads?.[set.firstInstanceIndex + j];
-					if (!doodad)
-						continue;
-
+					const doodad = doodads[j];
 					const fileName = wmo.doodadNames?.[doodad.offset];
 					if (!fileName)
 						continue;

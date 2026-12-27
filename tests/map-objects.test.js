@@ -12,6 +12,7 @@ const ADTLoader = require_source('3D/loaders/ADTLoader');
 const BufferWrapper = require_source('buffer');
 const FogDataProvider = require_source('map-viewer/FogDataProvider');
 const { get_baked_light, get_blend_colors, get_light_colors } = require_source('3D/WMOVertexColors');
+const { get_chosen_doodads } = require_source('3D/DoodadSets');
 
 const get_chunk = (id, data) => {
 	const header = Buffer.alloc(8);
@@ -30,6 +31,24 @@ test('buildings on map tiles only have their own doodad sets', () => {
 	assert.deepEqual([0, 1, 2].map(doodadSet => adt.getDoodadSets({ flags: 0x80, doodadSet })), [[7, 12], [1], [2, 3]]);
 	assert.deepEqual(adt.getDoodadSets({ flags: 0, doodadSet: 2 }), [2]);
 	assert.deepEqual(adt.getDoodadSets({ flags: 0x80, doodadSet: 3 }), [0]);
+});
+
+test('doodads of buildings are only used once if several sets have them', () => {
+	const get_doodad = (offset, x, scale = 1) => ({ offset, position: [x, 0, 0], rotation: [0, 0, 0, 1], scale });
+	const chair = get_doodad(0, 1), table = get_doodad(1, 1), large_chair = get_doodad(0, 1, 2), other_chair = get_doodad(0, 5);
+
+	// the last one is the same file as the first, which is in the list twice.
+	const wmo = {
+		doodadSets: [{ firstInstanceIndex: 0, doodadCount: 2 }, { firstInstanceIndex: 2, doodadCount: 5 }, { firstInstanceIndex: 7, doodadCount: 0 }],
+		doodads: [chair, table, { ...chair }, large_chair, { ...table }, other_chair, get_doodad(2, 1)],
+		fileDataIDs: [10, 20, 10]
+	};
+
+	const get_result = (...indices) => get_chosen_doodads(wmo, Object.fromEntries(indices.map(index => [index, { checked: true }]))).map(({ set, doodads }) => [wmo.doodadSets.indexOf(set), doodads]);
+	assert.deepEqual(get_result(0, 1, 2), [[0, [chair, table]], [1, [large_chair, other_chair]], [2, []]]);
+	assert.deepEqual(get_result(1), [[1, [chair, large_chair, table, other_chair]]]);
+	assert.deepEqual(get_chosen_doodads(wmo), []);
+	assert.deepEqual(get_chosen_doodads({}, { 0: { checked: true } }), []);
 });
 
 test('normals of terrain have the same axes as its vertices', () => {

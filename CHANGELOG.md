@@ -2,6 +2,9 @@
 - Added characters to what AI assistants can look at and export. They choose the race, appearance and equipment that you ask for, and everything else is random. Each random character has a number, which creates the same one again.
 - Added characters from `My Characters` to what AI assistants can export.
 - Added items and sets of armor to what AI assistants can find, for characters to wear.
+- Added which materials are still see-through or cut out to what AI assistants know about exports with `Simple Materials`, as game engines often need to treat them differently.
+- Fixed furniture being in exports twice in the same place, for the few buildings which have it in two of their sets, such as the inn of Gadgetzan. This made it flicker.
+- Fixed animations in .blend files missing their last frame when Blender exports them as glTF. Many of them ended just before a whole frame, such as at 69.99 instead of 70.
 - Fixed NPCs missing parts such as horns, blindfolds and the beards of Earthen in previews and exports.
 - Fixed armor and helmets of another race floating around characters and NPCs of some races, such as void elves, mechagnomes and Earthen. They now wear what they do in the game, and nothing if it does not fit, such as helmets on dracthyr.
 - Fixed buckles missing from most belts of characters and NPCs.

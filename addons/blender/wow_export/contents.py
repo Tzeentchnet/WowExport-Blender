@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Counts what a file has, for whoever exported it but may not be able to open it."""
 
+import bpy
 import numpy as np
 
-from . import foliage
+from . import foliage, materials
 
 _CORNERS = np.array([(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)], dtype=np.float64)
 
@@ -44,7 +45,7 @@ def count(scene, depsgraph):
     placed while they are shown. Collision has a number of its own.
     """
     bounds = _Bounds()
-    materials, shared = set(), {}
+    used, shared = set(), {}
     objects = triangles = collision_triangles = 0
 
     for obj in scene.objects:
@@ -62,7 +63,7 @@ def count(scene, depsgraph):
 
         objects += 1
         triangles += len(mesh.polygons)
-        materials.update(slot.material.name for slot in obj.material_slots if slot.material)
+        used.update(slot.material.name for slot in obj.material_slots if slot.material)
 
         if obj.modifiers:
             positions = _positions(mesh)
@@ -77,7 +78,22 @@ def count(scene, depsgraph):
     return {
         'triangles': triangles,
         'objects': objects,
-        'materials': len(materials),
+        'materials': len(used),
         'collision_triangles': collision_triangles,
         'bounds': {'min': bounds.low.tolist(), 'max': bounds.high.tolist()} if objects else None,
     }
+
+
+def see_through():
+    """Names of the materials which are not solid, by whether they are blended with what is behind them."""
+    result = {'blended': [], 'cut_out': []}
+    for material in bpy.data.materials:
+        if material.users == 0:
+            continue
+
+        if material.surface_render_method == 'BLENDED':
+            result['blended'].append(material.name)
+        elif materials.is_cut_out(material):
+            result['cut_out'].append(material.name)
+
+    return result

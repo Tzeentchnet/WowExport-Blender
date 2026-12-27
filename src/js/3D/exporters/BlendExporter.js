@@ -155,11 +155,12 @@ class BlendExporter {
 		const { units, front } = ExportSpace.from_settings();
 		const join_tiles = Array.isArray(sources);
 		const simple_materials = core.config.exportSimpleMaterials;
-		const { warnings, left_out, contents } = await this._convert(join_tiles ? sources : [staged], out, { units, front, origin, join_tiles, simple_materials });
+		const { warnings, left_out, see_through, contents } = await this._convert(join_tiles ? sources : [staged], out, { units, front, origin, join_tiles, simple_materials });
 		for (const warning of warnings)
 			recorder.warn('%s: %s', path.basename(out), warning);
 
 		recorder.leave_out(path.basename(out), left_out);
+		recorder.add_see_through(see_through);
 		recorder.add_contents(out, () => contents);
 		recorder.add_file(out);
 
@@ -289,7 +290,7 @@ class BlendExporter {
 	 * @param {string[]} sources
 	 * @param {string} out
 	 * @param {object} settings - See ImportSettings of the extension.
-	 * @returns {Promise<{ warnings: string[], left_out: Object<string, number>, contents: object }>}
+	 * @returns {Promise<{ warnings: string[], left_out: Object<string, number>, see_through: { blended?: string[], cut_out?: string[] }, contents: object }>}
 	 */
 	async _convert(sources, out, settings) {
 		if (this.process === null)

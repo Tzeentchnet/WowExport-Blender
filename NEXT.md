@@ -42,9 +42,11 @@ Assistants can't listen to sounds. They choose by the name, the length and what 
 
 ## Smaller changes
 
-- **Furniture only once.** A few buildings have the same furniture in two of their sets, such as the inn of Gadgetzan. Exports with both sets have each piece twice in the same place, which flickers.
-- **Animations with their last frame.** Many animations in .blend files end just before a whole frame, such as at 69.99 instead of 70. When you export them from Blender as glTF, it leaves out the last frame.
-- **A list of see-through surfaces.** With `Simple Materials`, AI assistants will be told which materials are still see-through or cut out, as game engines often need to treat them differently.
+**These are finished, and will be in the next version.**
+
+- **Furniture only once.** A few buildings have the same furniture in two of their sets, such as the inn of Gadgetzan. Exports had each piece twice in the same place, which flickered.
+- **Animations with their last frame.** Many animations in .blend files ended just before a whole frame, such as at 69.99 instead of 70. When you exported them from Blender as glTF, it left out the last frame.
+- **A list of see-through surfaces.** With `Simple Materials`, AI assistants are told which materials are still see-through or cut out, as game engines often need to treat them differently.
 
 ## Later
 
@@ -73,11 +75,6 @@ These are not fixed yet:
 - Animations: the data of events such as `$CSD` is a sound kit. Others, such as `$WNG` for wing flaps, need the sounds of the creature.
 - The length has to be read from the files, as the API works without Web Audio. For OGG files, it is in their last page.
 - `export_sounds()` in `src/js/modules/tab_audio.js` has to move out of the tab, so that both can use it. Some sounds are encrypted or not part of the installation, which should only be a warning.
-
-**Smaller changes**
-- Furniture: the sets are added up in `exportAsOBJ()` and `exportGroupsAsSeparateOBJ()` of `src/js/3D/exporters/WMOExporter.js`, in `WMOLegacyExporter.js`, and in `generate_doodad_placements()` of `src/js/map-viewer/WMORenderer.js`. Doodads are the same if their file, position, rotation and scale are.
-- Animations: their length is in whole milliseconds. At 30 frames per second, all 15,000 that were checked are less than 0.05 frames away from a whole one. Rounding `frame_end` in `create_actions()` of `addons/blender/wow_export/rig.py` is enough. The version of the extension has to increase.
-- See-through surfaces: `src/js/3D/SimpleMaterials.js` knows them for glTF files, and `simple.py` of the extension for `.blend` files.
 
 **Later**
 - `get_directory()` in `src/js/api/export-session.js` is the only place that decides where assistants can export to. It only compares paths as text, so links have to be resolved first. `get_status` should list the folders.

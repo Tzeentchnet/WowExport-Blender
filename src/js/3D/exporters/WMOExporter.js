@@ -23,6 +23,7 @@ const CSVWriter = require('../writers/CSVWriter');
 const GLTFWriter = require('../writers/GLTFWriter');
 const JSONWriter = require('../writers/JSONWriter');
 const { ExportSpace } = require('../ExportSpace');
+const { get_chosen_doodads } = require('../DoodadSets');
 const ExportHelper = require('../../casc/export-helper');
 const SimpleMaterials = require('../SimpleMaterials');
 const M2Exporter = require('./M2Exporter');
@@ -809,14 +810,8 @@ class WMOExporter {
 			csv.addField('ModelFile', 'PositionX', 'PositionY', 'PositionZ', 'RotationW', 'RotationX', 'RotationY', 'RotationZ', 'ScaleFactor', 'DoodadSet', 'FileDataID', 'SourceFile');
 
 			// Doodad sets.
-			const doodadSets = wmo.doodadSets;
-			for (let i = 0, n = doodadSets.length; i < n; i++) {
-				// Skip disabled doodad sets.
-				if (!doodadSetMask?.[i]?.checked)
-					continue;
-
-				const set = doodadSets[i];
-				const count = set.doodadCount;
+			for (const { set, doodads } of get_chosen_doodads(wmo, doodadSetMask)) {
+				const count = doodads.length;
 				log.write('Exporting WMO doodad set %s with %d doodads...', set.name, count);
 
 				helper.setCurrentTaskName(wmoName + ', doodad set ' + set.name);
@@ -829,7 +824,7 @@ class WMOExporter {
 
 					helper.setCurrentTaskValue(i);
 
-					const doodad = wmo.doodads[set.firstInstanceIndex + i];
+					const doodad = doodads[i];
 					let fileDataID = 0;
 					let fileName;
 		
@@ -1301,13 +1296,8 @@ class WMOExporter {
 			csv.addField('ModelFile', 'PositionX', 'PositionY', 'PositionZ', 'RotationW', 'RotationX', 'RotationY', 'RotationZ', 'ScaleFactor', 'DoodadSet', 'FileDataID', 'SourceFile');
 
 			// doodad sets
-			const doodadSets = wmo.doodadSets;
-			for (let i = 0, n = doodadSets.length; i < n; i++) {
-				if (!doodadSetMask?.[i]?.checked)
-					continue;
-
-				const set = doodadSets[i];
-				const count = set.doodadCount;
+			for (const { set, doodads } of get_chosen_doodads(wmo, doodadSetMask)) {
+				const count = doodads.length;
 				log.write('exporting wmo doodad set %s with %d doodads...', set.name, count);
 
 				helper.setCurrentTaskName(wmoName + ', doodad set ' + set.name);
@@ -1319,7 +1309,7 @@ class WMOExporter {
 
 					helper.setCurrentTaskValue(j);
 
-					const doodad = wmo.doodads[set.firstInstanceIndex + j];
+					const doodad = doodads[j];
 					let fileDataID = 0;
 					let fileName;
 

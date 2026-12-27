@@ -51,7 +51,7 @@ def simplify_model_surface(surface):
     has_alpha = pixel.startswith(('Mod', 'Guild')) and pixel != 'Guild_Opaque'
 
     # anything can be faded in the game, but elsewhere only what is transparent.
-    opacity, blend = still_opacity(surface.opacity), surface.blend
+    opacity, blend = still_opacity(surface.opacity), surface.blend if has_alpha else Blend.OPAQUE
     if blend == Blend.ALPHA_KEY:
         opacity = 1.0
     elif opacity < 1.0:

@@ -132,7 +132,8 @@ def _convert(job, files):
 
     os.makedirs(os.path.dirname(job['out']), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=job['out'], compress=True, check_existing=False)
-    return {'warnings': importer.warnings, 'left_out': +importer.left_out, 'contents': counted}
+    see_through = contents.see_through() if settings.simple_materials else {}
+    return {'warnings': importer.warnings, 'left_out': +importer.left_out, 'see_through': see_through, 'contents': counted}
 
 
 def main():

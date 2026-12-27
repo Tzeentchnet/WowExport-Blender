@@ -14,6 +14,7 @@ const log = require('./log');
  * @property {Set<string>} files - Paths of everything that was written.
  * @property {string[]} warnings - Problems which did not stop the export.
  * @property {Object<string, number>} left_out - How much simple materials left out, by what it is.
+ * @property {{ blended: Set<string>, cut_out: Set<string> }} see_through - Names of materials that are not solid, with simple materials.
  * @property {Map<string, object>} contents - Numbers about what is in files, such as their triangles.
  */
 
@@ -29,7 +30,7 @@ const record = async (callback) => {
 	if (active !== null)
 		throw new Error('Another export is already being recorded');
 
-	active = { files: new Set(), warnings: [], left_out: {}, contents: new Map() };
+	active = { files: new Set(), warnings: [], left_out: {}, see_through: { blended: new Set(), cut_out: new Set() }, contents: new Map() };
 
 	try {
 		return await callback(active);
@@ -79,4 +80,16 @@ const leave_out = (name, counts) => {
 		active.left_out[key] = (active.left_out[key] ?? 0) + count;
 };
 
-module.exports = { record, add_file, add_contents, warn, leave_out };
+/**
+ * Add the names of materials which are not solid, even with simple materials.
+ * @param {{ blended?: string[], cut_out?: string[] }} names - Blended with what is behind them, or cut out of their texture
+ */
+const add_see_through = ({ blended = [], cut_out = [] }) => {
+	for (const name of blended)
+		active?.see_through.blended.add(name);
+
+	for (const name of cut_out)
+		active?.see_through.cut_out.add(name);
+};
+
+module.exports = { record, add_file, add_contents, warn, leave_out, add_see_through };

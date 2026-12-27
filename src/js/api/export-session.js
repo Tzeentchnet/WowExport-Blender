@@ -18,6 +18,7 @@ const { get_page, round } = require('./search');
 
 // models can consist of hundreds of files, for example if animations are exported as they are.
 const MAX_LISTED_FILES = 100;
+const MAX_LISTED_MATERIALS = 100;
 
 const FOLDER_PARAM = { type: 'string', minLength: 1, description: 'Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out.' };
 const OVERWRITE_PARAM = { type: 'boolean', description: 'Whether to replace files which already exist. The setting of the user if left out.' };
@@ -50,7 +51,7 @@ const MODEL_OPTIONS = {
 	attachments: { settings: ['modelsExportAttachments'], formats: RIGGED_FORMATS, description: 'Include points where weapons, armor and effects are attached, in GLTF, GLB and BLEND files.' },
 	cameras: { settings: ['modelsExportCameras'], formats: RIGGED_FORMATS, description: 'Include the cameras which the game uses for portraits, in GLTF, GLB and BLEND files.' },
 	particles: { settings: ['modelsExportParticles'], formats: RIGGED_FORMATS, description: 'Include points with the settings of particle effects, in GLTF, GLB and BLEND files.' },
-	simple_materials: { settings: ['exportSimpleMaterials'], formats: RIGGED_FORMATS, description: 'Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. For GLTF, GLB and BLEND files.' },
+	simple_materials: { settings: ['exportSimpleMaterials'], formats: RIGGED_FORMATS, description: 'Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. For GLTF, GLB and BLEND files.' },
 	collision: { settings: ['modelsExportCollision'], formats: [...RIGGED_FORMATS, 'OBJ', 'STL'], description: 'Include collision, as separate .phys files for OBJ and STL. Buildings can also have it with GLTF, GLB and BLEND.' },
 	uv_layers: { settings: ['modelsExportUV2'], formats: ['OBJ'], description: 'Include additional UV layers in OBJ files. GLTF, GLB and BLEND files usually have them anyway.' },
 	metadata: { settings: ['exportM2Meta', 'exportWMOMeta'], formats: ['OBJ'], description: 'Write what is known about the model to a .json file, if the format is OBJ.' },
@@ -268,6 +269,16 @@ const get_contents = ({ contents }, output) => {
 };
 
 /**
+ * Get the names of materials which are not solid, without the kinds that there are none of.
+ * @param {ExportRecord} record
+ * @returns {Object<string, { total: number, items: string[] }>}
+ */
+const get_see_through = ({ see_through }) => {
+	const kinds = Object.entries(see_through).filter(([, names]) => names.size > 0);
+	return Object.fromEntries(kinds.map(([kind, names]) => [kind, get_page([...names], { limit: MAX_LISTED_MATERIALS })]));
+};
+
+/**
  * What is needed to export an item.
  * @typedef {object} ExportSession
  * @property {string} format
@@ -353,6 +364,10 @@ const export_items = async (params, items, get_reference, context, export_item, 
 
 			if (Object.keys(record.left_out).length > 0)
 				result.left_out = record.left_out;
+
+			const see_through = get_see_through(record);
+			if (Object.keys(see_through).length > 0)
+				result.see_through = see_through;
 
 			if (record.warnings.length > 0)
 				result.warnings = record.warnings;

@@ -380,7 +380,7 @@
 							},
 							"simple_materials": {
 								"type": "boolean",
-								"description": "Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. For GLTF, GLB and BLEND files."
+								"description": "Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. For GLTF, GLB and BLEND files."
 							},
 							"collision": {
 								"type": "boolean",
@@ -633,7 +633,7 @@
 							},
 							"simple_materials": {
 								"type": "boolean",
-								"description": "Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. For GLTF, GLB and BLEND files."
+								"description": "Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. For GLTF, GLB and BLEND files."
 							},
 							"collision": {
 								"type": "boolean",
@@ -1177,7 +1177,7 @@
 							},
 							"simple_materials": {
 								"type": "boolean",
-								"description": "Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. For GLTF, GLB and BLEND files."
+								"description": "Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. For GLTF, GLB and BLEND files."
 							},
 							"collision": {
 								"type": "boolean",
@@ -1764,7 +1764,7 @@
 							},
 							"simple_materials": {
 								"type": "boolean",
-								"description": "Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. The terrain needs baked or minimap textures for this."
+								"description": "Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. The terrain needs baked or minimap textures for this."
 							},
 							"collision": {
 								"type": "boolean",
@@ -1908,7 +1908,7 @@
 							},
 							"simple_materials": {
 								"type": "boolean",
-								"description": "Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. The terrain needs baked or minimap textures for this."
+								"description": "Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. The terrain needs baked or minimap textures for this."
 							},
 							"collision": {
 								"type": "boolean",

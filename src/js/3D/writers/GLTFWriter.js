@@ -624,6 +624,11 @@ class GLTFWriter extends ModelWriter {
 				...surface,
 				color: undefined
 			}));
+
+			if (core.config.exportSimpleMaterials) {
+				const get_names = mode => materials.filter(({ surface }) => surface?.alphaMode === mode).map(({ name }) => name);
+				recorder.add_see_through({ blended: get_names('BLEND'), cut_out: get_names('MASK') });
+			}
 		}
 
 		const get_material = mesh => root.materials && material_indices.get(mesh);

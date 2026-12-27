@@ -71,6 +71,7 @@ for file in sys.argv[sys.argv.index('--') + 1:]:
     print('MESHES ' + json.dumps({
         'meshes': [{'name': mesh.name, 'uvs': len(mesh.uv_layers), 'colors': len(mesh.color_attributes), 'triangles': len(mesh.polygons)} for mesh in bpy.data.meshes],
         'textures': [sum(node.type == 'TEX_IMAGE' for node in material.node_tree.nodes) for material in bpy.data.materials if material.node_tree],
+        'frames': [action.frame_range[1] for action in bpy.data.actions],
     }), flush=True)
 `;
 
@@ -325,6 +326,25 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 			assert.equal(contents[index].meshes.reduce((count, { triangles }) => count + triangles, 0), count_triangles(read_glb(output)));
 	});
 
+	test('exports with simple materials name those which are still see-through', async () => {
+		const run = (format, simple_materials) => call('export_models', { models: [{ model: 'creature/ridinghorse/ridinghorse.m2' }, { model: 'creature/xavius/xavius_fog.m2' }], format, folder: 'see_through', overwrite: true, options: { simple_materials, animations: false } });
+		const get_list = ({ results }) => results.map(({ see_through }) => see_through);
+		const expected = [{ cut_out: { total: 1, items: ['ridinghorseskinblack'] } }, { blended: { total: 1, items: ['xaviusfx01'] } }];
+
+		assert.deepEqual(get_list(await run('GLB', true)), expected);
+		assert.deepEqual(get_list(await run('GLB', false)), [undefined, undefined]);
+
+		const installs = await require_source('blender').find_supported_installations();
+		if (installs.length > 0)
+			assert.deepEqual(get_list(await run('BLEND', true)), expected);
+	});
+
+	test('furniture which is in several sets of a building is only exported once', async () => {
+		const run = doodad_sets => call('export_models', { models: [{ model: 'world/wmo/kalimdor/buildings/goblinhut/kl_tanaris_goblinbld_b.wmo', doodad_sets }], format: 'OBJ', folder: 'furniture_' + doodad_sets.join('_') });
+		const reports = [await run([0]), await run([1]), await run([0, 1])];
+		assert.deepEqual(reports.map(({ results }) => results[0].contents.placed_objects), [72, 72, 72]);
+	});
+
 	test('models which fail do not stop the others', async () => {
 		const report = await call('export_models', {
 			models: [{ model: 'nothing.m2' }, { model: MURLOC, skin: 'nothing' }, { model: MURLOC, geosets: [12345] }, { model: FARM, skin: 1 }, { model: MURLOC, groups: [0] }, { model: MURLOC }, { model: MURLOC }],
@@ -366,6 +386,23 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.equal(report.exported, 1);
 		assert.ok(report.results[0].skins > 1);
 		assert.deepEqual(get_missing_files(report), []);
+	});
+
+	test('animations of .blend files end on a whole frame', async t => {
+		const [install] = await require_source('blender').find_supported_installations();
+		if (install === undefined)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		// it has some which are just short of one, such as 79.98.
+		const [glb, blend] = await Promise.all(['GLB', 'BLEND'].map(format => call('export_models', { models: [{ model: VOIDWALKER }], format, folder: 'frames', options: { animations: true } })));
+		const lengths = read_glb(glb.results[0].output).animations.map(animation => animation.extras.wow_export.duration * 30);
+		assert.ok(lengths.some(length => Math.floor(length) < Math.round(length)));
+
+		const script = path.join(directory, 'list_frames.py');
+		fs.writeFileSync(script, LIST_MESHES);
+		const { stdout } = await promisify(execFile)(install.executable, ['--background', '--factory-startup', '--python-exit-code', '1', '--python', script, '--', blend.results[0].output], { maxBuffer: 1 << 28 });
+		const { frames } = JSON.parse(stdout.match(/^MESHES (.*)$/m)[1]);
+		assert.deepEqual(frames.toSorted((a, b) => a - b), lengths.map(Math.round).sort((a, b) => a - b));
 	});
 
 	test('the numbers of .blend files are those of .glb files', async t => {

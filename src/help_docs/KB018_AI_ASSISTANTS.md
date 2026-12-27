@@ -93,7 +93,7 @@ Your assistant can export in metres instead of yards, and choose which way model
 Your assistant can export models so that a game can use them right away:
 
 - **Only some animations**: Most creatures have many, and characters have hundreds. Ask for those you need, and for new names if your game expects them. The file is much smaller this way.
-- **Simple materials**: Each surface has a single texture and UV map, for game engines which do not understand more. Your assistant is told what was left out. If you do not mention this, `Simple Materials` in the settings is used. See [KB012](::KB012).
+- **Simple materials**: Each surface has a single texture and UV map, for game engines which do not understand more. Your assistant is told what was left out, and which materials are still see-through or cut out. If you do not mention this, `Simple Materials` in the settings is used. See [KB012](::KB012).
 - **Where things go**: It can look up the attachment points of a model and where they are while it stands, such as where the rider of a mount sits, and the names of its bones.
 - **When things happen**: It can look up how fast the model moves in each animation, and when its feet touch the ground or an attack hits.
 

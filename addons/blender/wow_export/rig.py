@@ -517,9 +517,11 @@ def create_actions(scene, rig, model_name, fps, events=True):
                 times, values = keyframes[index]
                 _write_curves(surface_curves, np.array(times, dtype=np.float32) * fps, np.array(values, dtype=np.float32), is_step)
 
+        # the length is in whole milliseconds, so it is often just short of a frame. The glTF exporter of
+        # Blender would leave out that frame.
         action.use_frame_range = True
         action.frame_start = 0
-        action.frame_end = max(last_frame, 1.0)
+        action.frame_end = max(round(last_frame), 1)
         actions.append(action)
 
     bpy.data.actions.remove(rest_action)
