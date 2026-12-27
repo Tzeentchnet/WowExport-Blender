@@ -370,6 +370,32 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.deepEqual(get_missing_files(report), []);
 	});
 
+	test('normals of terrain fit its triangles', async () => {
+		// a tile with mountains, as mistakes make no difference where it is flat.
+		const nothing = { buildings: false, doodads: false, game_objects: false, foliage: false, liquids: false };
+		const report = await call('export_map_tiles', { map: 'kalimdor', tiles: ['39_45'], format: 'OBJ', terrain_textures: 'NONE', folder: 'normals', options: nothing });
+
+		const records = { v: [], vn: [], f: [] };
+		for (const line of fs.readFileSync(report.results[0].output, 'utf8').split('\n')) {
+			const [type, ...values] = line.trim().split(' ');
+			records[type]?.push(values.map(parseFloat));
+		}
+
+		const subtract = (a, b) => a.map((value, i) => value - b[i]);
+		const cross = ([ax, ay, az], [bx, by, bz]) => [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+		const get_cosine = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0) / (Math.hypot(...a) * Math.hypot(...b));
+
+		const cosines = records.f.map(indices => {
+			const [a, b, c] = indices.map(index => records.v[index - 1]);
+			const normal = cross(subtract(b, a), subtract(c, a));
+			return Math.min(...indices.map(index => get_cosine(records.vn[index - 1], normal)));
+		});
+
+		// it has a few sharp edges, where a normal is for triangles in very different directions.
+		assert.ok(cosines.length > 60000 && cosines.every(Number.isFinite));
+		assert.ok(cosines.filter(cosine => cosine < 0.5).length < 10);
+	});
+
 	test('creatures have their own skin and name', async () => {
 		const { creatures } = await call('search_creatures', { query: 'baby murloc' });
 		const [first, second] = creatures;

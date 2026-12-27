@@ -1,3 +1,6 @@
+## Unreleased
+- Fixed terrain being lit from the wrong side in exports of maps, which made some mountains black in renders. Maps have to be exported again for this.
+
 ## 0.3.3 (26-12-2026)
 - Added a `Mounts & Pets` tab with everything players can collect. It can be filtered by where they come from, by type of mount and by family of pet, shows this next to the preview, and has a list of looks for those with more than one.
 - Added maps to what AI assistants can export. They find zones, towns and dungeons by name, and export their tiles as .blend, OBJ or raw files.

@@ -32,6 +32,16 @@ test('buildings on map tiles only have their own doodad sets', () => {
 	assert.deepEqual(adt.getDoodadSets({ flags: 0x80, doodadSet: 3 }), [0]);
 });
 
+test('normals of terrain have the same axes as its vertices', () => {
+	// north, west and up
+	const normals = Uint8Array.from({ length: 145 * 3 }, (_, i) => [10, 256 - 20, 100][i % 3]);
+	const adt = new ADTLoader(new BufferWrapper(get_chunk('MCNK', Uint8Array.from(Buffer.concat([Buffer.alloc(128), get_chunk('MCNR', normals)])))));
+	adt.loadRoot();
+
+	assert.equal(adt.chunks[0].normals.length, 145);
+	assert.deepEqual(adt.chunks[0].normals[144], [-20, 100, 10]);
+});
+
 test('vertex colors of buildings are light, unless only the set for materials exists', () => {
 	const first = [0, 0, 0, 0];
 	const second = [0, 0, 0, 100];
