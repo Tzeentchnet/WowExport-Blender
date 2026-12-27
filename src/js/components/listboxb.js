@@ -179,7 +179,7 @@ module.exports = {
 			if (!this.lastSelectItem)
 				return;
 
-			if (e.key === 'c' && e.ctrlKey) {
+			if (e.key === 'c' && (e.ctrlKey || e.metaKey)) {
 				// Copy selection to clipboard.
 				nw.Clipboard.get().set(this.selection.join('\n'), 'text');
 			} else {
@@ -242,8 +242,8 @@ module.exports = {
 
 				this.lastSelectItem = item;
 			} else {
-				if (event.ctrlKey) {
-					// Ctrl-key held, so allow multiple selections.
+				if (event.ctrlKey || event.metaKey) {
+					// Ctrl-key (or Cmd-key) held, so allow multiple selections.
 					if (checkIndex > -1)
 						newSelection.splice(checkIndex, 1);
 					else

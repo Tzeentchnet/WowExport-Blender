@@ -1,5 +1,6 @@
 ## Unreleased
 - Map tiles export in about half the time, measured on a Mac. Textures which several objects have in common are only saved once, and PNG files are saved faster but are 2 to 7% larger.
+- Added the Cmd key on macOS for selecting several entries of lists and tables, copying them, and selecting all tiles of a map. It does the same as Ctrl.
 
 ## 0.3.4 (26-12-2026)
 - Added pictures for AI assistants. They can look at up to 16 models, creatures, NPCs, mounts, pets or textures at once, and choose between them without exporting any.

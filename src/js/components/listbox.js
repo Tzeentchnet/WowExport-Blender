@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 
 const path = require('path');
@@ -350,7 +353,7 @@ module.exports = {
 			if (!this.lastSelectItem)
 				return;
 
-			if (e.key === 'c' && e.ctrlKey) {
+			if (e.key === 'c' && (e.ctrlKey || e.metaKey)) {
 				if (this.nocopy)
 					return;
 
@@ -426,8 +429,8 @@ module.exports = {
 
 				this.lastSelectItem = item;
 			} else {
-				if (event.ctrlKey) {
-					// Ctrl-key held, so allow multiple selections.
+				if (event.ctrlKey || event.metaKey) {
+					// Ctrl-key (or Cmd-key) held, so allow multiple selections.
 					if (checkIndex > -1)
 						newSelection.splice(checkIndex, 1);
 					else

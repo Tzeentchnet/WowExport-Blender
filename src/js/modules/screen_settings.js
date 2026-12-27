@@ -145,7 +145,7 @@ module.exports = {
 			</div>
 			<div>
 				<h1>Strip Whitespace From Copied Paths</h1>
-				<p>If enabled, file paths copied from a listbox (CTRL + C) will have whitespace stripped.</p>
+				<p>If enabled, file paths copied from a listbox (CTRL + C, or CMD + C on macOS) will have whitespace stripped.</p>
 				<label class="ui-checkbox">
 					<input type="checkbox" v-model="$core.view.configEdit.removePathSpacesCopy"/>
 					<span>Enable</span>
@@ -273,7 +273,7 @@ module.exports = {
 			</div>
 			<div>
 				<h1>Copy Mode</h1>
-				<p>By default, using CTRL + C on a file list will copy the full entry to your clipboard.</p>
+				<p>By default, using CTRL + C (or CMD + C on macOS) on a file list will copy the full entry to your clipboard.</p>
 				<p>Setting this to Directory will instead only copy the directory of the given entry.</p>
 				<p>Setting this to FileDataID will instead only copy the FID of the entry (must have FIDs enabled).</p>
 				<ul class="ui-multi-button" id="export-copy-multi">
@@ -284,7 +284,7 @@ module.exports = {
 			</div>
 			<div>
 				<h1>Paste Selection</h1>
-				<p>If enabled, using CTRL + V on the model list will attempt to select filenames you paste.</p>
+				<p>If enabled, using CTRL + V (or CMD + V on macOS) on the model list will attempt to select filenames you paste.</p>
 				<label class="ui-checkbox">
 					<input type="checkbox" v-model="$core.view.configEdit.pasteSelection"/>
 					<span>Enable</span>

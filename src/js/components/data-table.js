@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>, Marlamin <marlamin@marlamin.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 module.exports = {
 	/**
@@ -788,7 +791,7 @@ module.exports = {
 				return;
 
 			// CTRL+C to copy selection as CSV.
-			if (e.key === 'c' && e.ctrlKey) {
+			if (e.key === 'c' && (e.ctrlKey || e.metaKey)) {
 				this.$emit('copy');
 				return;
 			}
@@ -837,8 +840,8 @@ module.exports = {
 			const checkIndex = this.selection.indexOf(row);
 			const newSelection = this.selection.slice();
 
-			if (event.ctrlKey) {
-				// Ctrl-key held, so allow multiple selections.
+			if (event.ctrlKey || event.metaKey) {
+				// Ctrl-key (or Cmd-key) held, so allow multiple selections.
 				if (checkIndex > -1)
 					newSelection.splice(checkIndex, 1);
 				else
