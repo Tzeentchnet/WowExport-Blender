@@ -1097,10 +1097,11 @@ class BufferWrapper {
 
 	/**
 	 * Returns a new deflated buffer using the contents of this buffer.
+	 * @param {number} [level] - Compression level, from 0 to 9.
 	 * @returns {BufferWrapper}
 	 */
-	deflate() {
-		return new BufferWrapper(zlib.deflateSync(this._buf));
+	deflate(level) {
+		return new BufferWrapper(zlib.deflateSync(this._buf, { level }));
 	}
 
 	/**

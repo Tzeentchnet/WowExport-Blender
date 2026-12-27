@@ -33,6 +33,7 @@ const { get_display_texture_index } = require('../ReplaceableTextures');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
 const { get_slot_name } = require('../../wow/EquipmentSlots');
+const { write_texture } = require('./write-texture');
 
 /**
  * Get the name of an equipment model. NPC armor has a display, but no item.
@@ -577,18 +578,9 @@ class M2Exporter {
 
 						if (!file_existed)
 							files_to_cleanup.push(texPath);
-					} else if (!staging.has(texPath) && (config.overwriteFiles || !file_existed)) {
-						const data = await core.view.casc.getFile(texFileDataID);
-						log.write('Exporting M2 texture %d -> %s', texFileDataID, texPath);
-
-						if (raw === true) {
-							// write raw BLP files
-							await data.writeToFile(texPath);
-						} else {
-							// convert BLP to PNG
-							const blp = new BLPFile(data);
-							await blp.toModelTexture(useAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
-						}
+					} else if (!staging.has(texPath) && (config.overwriteFiles || !file_existed)
+						&& await write_texture(helper, texFileDataID, texPath, { raw, mask: useAlpha ? 0b1111 : 0b0111 })) {
+						log.write('Exported M2 texture %d -> %s', texFileDataID, texPath);
 					} else {
 						log.write('Skipping M2 texture export %s (already exported)', texPath);
 					}
@@ -896,9 +888,7 @@ class M2Exporter {
 
 						gltf.texture_buffers.set(texFileDataID, png_buffer);
 					} else if (config.overwriteFiles || !await generics.fileExists(texPath)) {
-						const data = await core.view.casc.getFile(texFileDataID);
-						const blp = new BLPFile(data);
-						await blp.toModelTexture(config.modelsExportAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
+						await write_texture(helper, texFileDataID, texPath, { mask: config.modelsExportAlpha ? 0b1111 : 0b0111 });
 					}
 
 					const usePosix = config.pathFormat === 'posix';
@@ -1050,12 +1040,9 @@ class M2Exporter {
 						texFile = path.relative(outDir, texPath);
 					}
 
-					if (config.overwriteFiles || !await generics.fileExists(texPath)) {
-						const data = await core.view.casc.getFile(texFileDataID);
-						const blp = new BLPFile(data);
-						await blp.toModelTexture(useAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
+					if ((config.overwriteFiles || !await generics.fileExists(texPath))
+						&& await write_texture(helper, texFileDataID, texPath, { mask: useAlpha ? 0b1111 : 0b0111 }))
 						log.write('Exported equipment texture %d -> %s', texFileDataID, texPath);
-					}
 
 					if (usePosix)
 						texFile = ExportHelper.win32ToPosix(texFile);

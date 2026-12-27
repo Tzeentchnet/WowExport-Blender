@@ -27,6 +27,7 @@ const ExportHelper = require('../../casc/export-helper');
 const SimpleMaterials = require('../SimpleMaterials');
 const M2Exporter = require('./M2Exporter');
 const M3Exporter = require('./M3Exporter');
+const { write_texture } = require('./write-texture');
 const constants = require('../../constants');
 const WMOShaderMapper = require('../WMOShaderMapper');
 const { get_wmo_liquid_type, get_liquid_category } = require('../../wow/LiquidTypes');
@@ -187,12 +188,6 @@ const get_liquid_meta = async (wmo, group) => {
 	return { ...group.liquid, typeID: type_id, category: await get_liquid_category(type_id) };
 };
 
-// Textures already fetched, decoded and written during the current export.
-// A large WMO (or a map of many WMOs) references the same textures repeatedly;
-// without this each reference re-fetches and re-decodes the BLP. Cleared by
-// clearCache() at the start of an export, alongside doodadCache.
-const textureExportCache = new Set();
-
 class WMOExporter {
 	/**
 	 * Construct a new WMOExporter instance.
@@ -333,17 +328,6 @@ class WMOExporter {
 
 					const file_existed = await generics.fileExists(texPath);
 
-					// A texture referenced by many materials (or shared across the
-					// WMOs of a map) otherwise gets fetched and decoded once per
-					// reference. Decoding it once per export is enough - a large
-					// raid can reference the same handful of textures thousands of
-					// times, and the fetch+BLP decode dominates the export time.
-					// Keyed on the destination too: with shared textures disabled
-					// the same fileDataID legitimately lands in several folders,
-					// and skipping those writes would leave dangling MTL entries.
-					const texture_cache_key = fileDataID + '>' + texPath;
-					const already_written = textureExportCache.has(texture_cache_key);
-
 					if (glbMode && !raw) {
 						// glb mode: convert to PNG buffer without writing
 						if (!texture_buffers.has(fileDataID)) {
@@ -356,17 +340,9 @@ class WMOExporter {
 							if (!file_existed)
 								files_to_cleanup.push(texPath);
 						}
-					} else if (!already_written && (config.overwriteFiles || !file_existed)) {
-						const data = await casc.getFile(fileDataID);
-
-						log.write('Exporting WMO texture %d -> %s', fileDataID, texPath);
-						if (raw) {
-							await data.writeToFile(texPath);
-						} else {
-							const blp = new BLPFile(data);
-							await blp.toModelTexture(useAlpha ? 0b1111 : 0b0111).writeToFile(texPath);
-						}
-						textureExportCache.add(texture_cache_key);
+					} else if ((config.overwriteFiles || !file_existed)
+						&& await write_texture(helper, fileDataID, texPath, { raw, mask: useAlpha ? 0b1111 : 0b0111 })) {
+						log.write('Exported WMO texture %d -> %s', fileDataID, texPath);
 					} else {
 						log.write('Skipping WMO texture export %s (already exported this run or exists)', texPath);
 					}
@@ -1663,7 +1639,6 @@ class WMOExporter {
 	 */
 	static clearCache() {
 		doodadCache.clear();
-		textureExportCache.clear();
 	}
 }
 

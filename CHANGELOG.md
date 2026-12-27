@@ -1,3 +1,6 @@
+## Unreleased
+- Map tiles export in about half the time, measured on a Mac. Textures which several objects have in common are only saved once, and PNG files are saved faster but are 2 to 7% larger.
+
 ## 0.3.4 (26-12-2026)
 - Added pictures for AI assistants. They can look at up to 16 models, creatures, NPCs, mounts, pets or textures at once, and choose between them without exporting any.
 - Added `Units of Exports` and `Front of Exports` to the settings, to export in metres instead of yards, and with models facing +Y or -Y instead of +X. They are for models in .blend, glTF and GLB files, and for map tiles in .blend files. AI assistants can choose them for each export.

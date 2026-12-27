@@ -75,7 +75,7 @@ Nine map tiles around Stormwind (about 16,800 objects) import in about 30 second
 - Rows of game data tables are found with an index, instead of searching the table for each of them.
 - Textures are decoded and saved as PNG with less work, and OBJ files are written in large pieces instead of line by line.
 
-The exported files are identical to those of version 0.3.0, which the times are compared with. These are the middle of three runs on a Ryzen 7 9800X3D, using a local installation of the game. The tile is in Azeroth and was exported as OBJ without buildings.
+The exported files have the same contents as those of version 0.3.0, which the times are compared with. These are the middle of three runs on a Ryzen 7 9800X3D, using a local installation of the game. The tile is in Azeroth and was exported as OBJ without buildings.
 
 ### Character and NPC fixes
 - Weapons, helmets and shoulders are placed correctly in glTF and posed OBJ character exports, and keep the right size during glTF animations ([#437](https://github.com/Kruithne/wow.export/issues/437)).

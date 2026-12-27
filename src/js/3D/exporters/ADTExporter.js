@@ -31,6 +31,7 @@ const db2 = require('../../casc/db2');
 const ExportHelper = require('../../casc/export-helper');
 const M2Exporter = require('../../3D/exporters/M2Exporter');
 const WMOExporter = require('../../3D/exporters/WMOExporter');
+const { write_texture } = require('./write-texture');
 const { get_liquid_category } = require('../../wow/LiquidTypes');
 const CSVWriter = require('../../3D/writers/CSVWriter');
 const JSONWriter = require('../../3D/writers/JSONWriter');
@@ -785,7 +786,6 @@ class ADTExporter {
 					const texParams = texAdt.texParams;
 
 					const saveLayerTexture = async (fileDataID) => {
-						const blp = new BLPFile(await core.view.casc.getFile(fileDataID));
 						let fileName = listfile.getByID(fileDataID);
 						if (fileName !== undefined)
 							fileName = ExportHelper.replaceExtension(fileName, '.png');
@@ -804,7 +804,7 @@ class ADTExporter {
 						}
 					
 						if (await isWritable(texPath))
-							await blp.toModelTexture().writeToFile(texPath);
+							await write_texture(helper, fileDataID, texPath);
 					
 						return usePosix ? ExportHelper.win32ToPosix(texFile) : texFile;
 					};
