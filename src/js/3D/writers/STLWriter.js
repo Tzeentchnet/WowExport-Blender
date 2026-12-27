@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const path = require('path');
 const constants = require('../../constants');
@@ -160,8 +163,8 @@ class STLWriter {
 		const has_normals = normals.length > 0;
 
 		// write each triangle
-		// coordinate transform: wow uses Y-up, stl expects Z-up
-		// swap Y and Z components for both vertices and normals
+		// coordinate transform: loaders turn models to have Y up, stl expects Z-up like the game.
+		// swap Y and Z components for both vertices and normals. Without the sign, this would mirror the model.
 		for (const mesh of this.meshes) {
 			const triangles = mesh.triangles;
 			const offset = mesh.vertexOffset || 0;
@@ -177,15 +180,15 @@ class STLWriter {
 				const v2_idx = i2 * 3;
 
 				const v0x = verts[v0_idx];
-				const v0y = verts[v0_idx + 2];
+				const v0y = -verts[v0_idx + 2];
 				const v0z = verts[v0_idx + 1];
 
 				const v1x = verts[v1_idx];
-				const v1y = verts[v1_idx + 2];
+				const v1y = -verts[v1_idx + 2];
 				const v1z = verts[v1_idx + 1];
 
 				const v2x = verts[v2_idx];
-				const v2y = verts[v2_idx + 2];
+				const v2y = -verts[v2_idx + 2];
 				const v2z = verts[v2_idx + 1];
 
 				// calculate face normal (or use vertex normals averaged)
@@ -193,15 +196,15 @@ class STLWriter {
 				if (has_normals) {
 					// average vertex normals for face normal (swap y/z)
 					const n0x = normals[v0_idx];
-					const n0y = normals[v0_idx + 2];
+					const n0y = -normals[v0_idx + 2];
 					const n0z = normals[v0_idx + 1];
 
 					const n1x = normals[v1_idx];
-					const n1y = normals[v1_idx + 2];
+					const n1y = -normals[v1_idx + 2];
 					const n1z = normals[v1_idx + 1];
 
 					const n2x = normals[v2_idx];
-					const n2y = normals[v2_idx + 2];
+					const n2y = -normals[v2_idx + 2];
 					const n2z = normals[v2_idx + 1];
 
 					nx = (n0x + n1x + n2x) / 3;
