@@ -543,6 +543,22 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.ok(total > 2);
 		assert.equal(sounds.length, 2);
 
+		// strikes only have a part of this word, and flaps of a giant have no spaces between theirs.
+		const search = async (query, params) => await call('search_sounds', { query, limit: 1000, ...params });
+		const trikes = await search('trike');
+		assert.ok(trikes.sounds[0].file.includes('goblintrike') && trikes.sounds.at(-1).file.includes('strike'));
+		assert.equal((await search('giant wing flap')).sounds[0].file, 'sound/creature/wingflaps/giantwingflap1.ogg');
+
+		const [chopper, without_speech] = [await search('chopper'), await search('chopper', { speech: false })];
+		const is_speech = ({ file }) => file.includes('vo_');
+		assert.ok(!is_speech(chopper.sounds[0]) && is_speech(chopper.sounds.at(-1)));
+		assert.deepEqual(without_speech.sounds, chopper.sounds.filter(sound => !is_speech(sound)));
+
+		const mount = await search('goblintrikemount');
+		assert.deepEqual([mount.total, mount.similar.query], [0, 'goblintrike']);
+		assert.ok(mount.similar.items.some(({ file }) => file.endsWith('veh_goblintrike_drive_loop_01.ogg')));
+		assert.equal((await search('qqqqqqqqqqqq')).similar, undefined);
+
 		const { sounds: [file, id, kit, model, nothing] } = await call('describe_sounds', { sounds: [sounds[0].file, sounds[1].file_data_id, 'kit:2523', MURLOC, 'kit:999999999'] });
 		assert.deepEqual([file.file_data_id, file.format, file.channels], [sounds[0].file_data_id, 'MP3', 2]);
 		assert.ok(file.seconds > 10 && file.file_size > 100000);
@@ -598,7 +614,20 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.equal(gryphon.events['Wing Flap $WNG'].total, names.length);
 		assert.ok(gryphon.events['Wing Flap $WNG'].items.every(name => names.includes(name)));
 
+		const listed = new Set(gryphon.sounds.flatMap(({ files }) => files.items.map(({ file }) => file)));
+		assert.ok(gryphon.similar.total > 10 && gryphon.similar.items.every(({ file }) => file.includes('gryphon') && !listed.has(file)));
+
 		assert.deepEqual(get_files(await call('list_sounds', { model: 'world/generic/activedoodads/chest02/chest02.m2' }), 'Opening'), ['chestopen.ogg']);
+
+		// no data table has the engine of this one.
+		const trike = await call('list_sounds', { model: 'creature/goblintrike/goblintrike01.m2' });
+		assert.deepEqual([trike.sounds, trike.similar.query], [[], 'goblintrike']);
+		assert.ok(trike.similar.items.some(({ file }) => file.endsWith('veh_goblintrike_idle_loop_01.ogg')));
+
+		// 0.05 up and down is as much as the game makes its engine vary.
+		const { sounds: [rev, loop] } = await call('describe_sounds', { sounds: ['kit:21781', 'kit:21780'] });
+		assert.deepEqual([rev.pitch, rev.pitch_variation, rev.loops], [undefined, { up: 0.05, down: 0.05 }, undefined]);
+		assert.deepEqual([loop.pitch_variation, loop.loops], [undefined, true]);
 
 		const city = await call('list_sounds', { model: 'world/wmo/azeroth/buildings/stormwind/stormwind.wmo', limit: 100 });
 		assert.ok(city.inside.items.some(({ use, places }) => use === 'Music' && places.items.includes('Mage Quarter')));
@@ -628,6 +657,31 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 
 		const [again] = (await call('export_sounds', { sounds: [ogg], folder: 'sounds', overwrite: false })).results;
 		assert.equal(again.already_existed, true);
+	});
+
+	test('sounds are exported to folders and names of the caller', async () => {
+		const ogg = 'sound/ambience/zoneambience/forestnormalday.ogg';
+		const sounds = [
+			{ sound: 'kit:2523', folder: 'forest/Day Music', name: 'Day.ogg' },
+			{ sound: 'kit:2523', folder: 'forest/Day Music', name: 'Day' },
+			{ sound: ogg, folder: 'wind' },
+			{ sound: ogg, folder: 'wind/' },
+			{ sound: ogg, name: 'wind' },
+			ogg,
+			{ sound: ogg, folder: '../outside' },
+			{ sound: ogg, name: 'a/b.ogg' }
+		];
+
+		const { results, exported, failed } = await call('export_sounds', { sounds, folder: 'my sounds' });
+		const files = results.filter(({ ok }) => ok).map(({ output }) => path.relative(path.join(directory, 'my sounds'), output).replaceAll('\\', '/'));
+		const music = files.filter(file => file.startsWith('forest/'));
+
+		assert.ok(music.length > 1);
+		assert.deepEqual(music, music.map((_, index) => 'forest/Day Music/Day_' + (index + 1) + '.mp3'));
+		assert.deepEqual(files.slice(music.length), ['wind/forestnormalday.ogg', 'wind.ogg', ogg]);
+		assert.deepEqual([exported, failed], [files.length, 2]);
+		assert.ok(results.filter(({ ok }) => !ok).every(({ error }) => error.code === 'INVALID'));
+		assert.ok(files.every(file => fs.existsSync(path.join(directory, 'my sounds', file))));
 	});
 
 	test('files are identified by their ID or name', async () => {

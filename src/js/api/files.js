@@ -50,11 +50,12 @@ const find_file = (reference, candidates = []) => {
 /**
  * Search in the names of files.
  * @param {Array<{ file_path: string, file_data_id: number }>} files
- * @param {{ query: string, limit: number, offset: number }} params
+ * @param {{ query: string, limit: number, offset?: number }} params
+ * @param {GetRank} [get_rank]
  * @returns {{ total: number, items: Array<{ file: string, file_data_id: number }> }}
  */
-const search_files = (files, params) => {
-	const matches = search(files, params.query, entry => entry.file_path, entry => get_base_name(entry.file_path));
+const search_files = (files, params, get_rank) => {
+	const matches = search(files, params.query, entry => entry.file_path, entry => get_base_name(entry.file_path), get_rank);
 	return get_page(matches, params, ({ file_path, file_data_id }) => ({ file: file_path, file_data_id }));
 };
 

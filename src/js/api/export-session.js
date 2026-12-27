@@ -267,7 +267,7 @@ const get_see_through = ({ see_through }) => {
  * @property {ExportProgress} helper
  * @property {FileWriter|undefined} export_paths
  * @property {BlendExporter|null} blend
- * @property {function(string): string} claim - Get the full path of a file for the current item
+ * @property {function(string, { is_exact?: boolean }): string} claim - Get the full path of a file for the current item. If its name was chosen by the caller, it is_exact and never changed.
  */
 
 /**
@@ -306,8 +306,8 @@ const export_items = async (params, items, get_reference, context, export_item, 
 			const result = { ...reference, ok: true };
 			let output;
 
-			session.claim = file => {
-				output = ExportHelper.getExportPath(file);
+			session.claim = (file, { is_exact = false } = {}) => {
+				output = is_exact ? path.join(settings.exportDirectory, file) : ExportHelper.getExportPath(file);
 				if (outputs.has(output.toLowerCase()))
 					throw new ApiError('INVALID', 'Something else has already been exported to ' + output + ', use another folder for this one.');
 

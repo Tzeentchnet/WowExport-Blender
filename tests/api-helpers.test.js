@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const { require_source } = require('./headless');
 
 const { validate } = require_source('api/params');
-const { search, suggest, get_page, format_float } = require_source('api/search');
+const { search, create_word_rank, suggest, find_common_part, get_page, format_float } = require_source('api/search');
 const { get_plain_text } = require_source('db/caches/DBMountsAndPets');
 
 const SCHEMA = {
@@ -61,6 +61,38 @@ test('searches find all words and start with the closest match', () => {
 	assert.deepEqual(search(files, 'creature\\murloc costume', file => file, get_name), [files[2]]);
 	assert.deepEqual(search(files, '', file => file), files);
 	assert.deepEqual(search(files, 'dragon', file => file), []);
+});
+
+test('whole words can come first, even if nothing is between them', () => {
+	const files = ['spells/flamestrike', 'spells/trikebat', 'creature/goblintrike/engine', 'doodad/goblintrike_idle', 'doodad/trikes', 'vehicles/trike_idle', 'trike/idle'];
+	const words = ['goblin', 'flame', 'flames', 'strike', 'idle', 'engine'].flatMap(word => Array(5).fill(word));
+
+	const get_name = file => file.slice(file.lastIndexOf('/') + 1);
+	const run = (query, texts) => search(files, query, file => file, get_name, create_word_rank(texts));
+
+	const [strike, bat, engine, goblin, trikes, vehicle, folder] = files;
+	assert.deepEqual(run('trike', [...files, ...words]), [vehicle, folder, trikes, goblin, engine, bat, strike]);
+	assert.deepEqual(run('trike idle', [...files, ...words]), [vehicle, folder, goblin]);
+	assert.deepEqual(run('trike_i', [...files, ...words]), [vehicle, goblin]);
+
+	// it is not known what else is a word.
+	assert.deepEqual(run('trike', []).slice(0, 2), [vehicle, folder]);
+	assert.deepEqual(run('nothing', files), []);
+});
+
+test('the part that names have in common starts with a word', () => {
+	const sounds = ['creature/goblintrike/veh_goblintrike_idle', 'creature/goblin', 'mimiron_head/mount_01', 'mountain/lighthousemount', 'a'];
+
+	assert.equal(find_common_part('GoblinTrikeMount', sounds), 'goblintrike');
+	assert.equal(find_common_part('viciousgoblintrike02', sounds), 'goblintrike');
+	assert.equal(find_common_part('mimironhead', sounds), 'mimiron_head');
+	assert.equal(find_common_part('mimiron-headmount', sounds), 'mimiron_head');
+
+	// these have too little in common, or only the end of a word.
+	assert.equal(find_common_part('trikebakermount', sounds), undefined);
+	assert.equal(find_common_part('goblinwithaverylongname', sounds), undefined);
+	assert.equal(find_common_part('housemount', sounds), undefined);
+	assert.equal(find_common_part('', sounds), undefined);
 });
 
 test('similar names are suggested for typos', () => {

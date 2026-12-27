@@ -1530,7 +1530,7 @@
 		{
 			"name": "search_sounds",
 			"title": "Search sounds",
-			"description": "Find sounds and music by words in their file name, such as \"wind loop\" or \"tavern\". Names are in English, but often abbreviated. To find the sounds of a certain place, creature or model, use list_sounds instead.",
+			"description": "Find sounds and music by words in their file name, such as \"wind loop\" or \"tavern\". Names are in English, but often abbreviated. Those with the whole words come first, and speech comes last. If there are none, similar can have what was found with a part of the query. To find the sounds of a certain place, creature or model, use list_sounds instead.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1538,6 +1538,11 @@
 						"type": "string",
 						"minLength": 1,
 						"description": "Words which all have to be in the file name, including its folders."
+					},
+					"speech": {
+						"type": "boolean",
+						"default": true,
+						"description": "Whether to include speech, which is more than half of all files and has vo_ in its name."
 					},
 					"limit": {
 						"type": "integer",
@@ -1566,7 +1571,7 @@
 		{
 			"name": "list_sounds",
 			"title": "List the sounds of something",
-			"description": "Get the sounds that the game uses for a place, creature or model, and when it plays them. For places, this is the music and background, and what is inside has the sounds of smaller places in it. For creatures, mounts and pets, this includes what NPCs say to players, and footsteps on each kind of ground. Events are when animations play a sound, describe_model with details has their times. The game chooses one of the files of a sound at random, of which only the first are listed. Use describe_sounds for all of them and their length. Distances are in yards, volumes are 1 if left out.",
+			"description": "Get the sounds that the game uses for a place, creature or model, and when it plays them. For places, this is the music and background, and what is inside has the sounds of smaller places in it. For creatures, mounts and pets, this includes what NPCs say to players, and footsteps on each kind of ground. Events are when animations play a sound, describe_model with details has their times. The game chooses one of the files of a sound at random, of which only the first are listed. Use describe_sounds for all of them and their length. Distances are in yards. Volume and pitch are factors, which are 1 if left out, and a pitch_variation is how much higher or lower it is at random. For creatures and models, similar has other files with a similar name, which the game has no data about, such as the engines of some vehicles.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1658,10 +1663,34 @@
 						"items": {
 							"type": [
 								"string",
-								"integer"
+								"integer",
+								"object"
 							],
 							"minLength": 1,
-							"description": "File name of a sound in the game, such as sound/music/zonemusic/dmf_l70etc01.mp3, or its file data ID, see search_sounds. For all files of a sound from list_sounds, its reference, such as kit:12345."
+							"description": "A sound like for describe_sounds, which has the same folders as in the game. To choose where it goes instead, such as for a game engine: { \"sound\": \"kit:12345\", \"folder\": \"gryphon/wing_flap\" }.",
+							"properties": {
+								"sound": {
+									"type": [
+										"string",
+										"integer"
+									],
+									"minLength": 1,
+									"description": "File name of a sound in the game, such as sound/music/zonemusic/dmf_l70etc01.mp3, or its file data ID, see search_sounds. For all files of a sound from list_sounds, its reference, such as kit:12345."
+								},
+								"folder": {
+									"type": "string",
+									"minLength": 1,
+									"description": "Folder for its files, inside of the one for all sounds."
+								},
+								"name": {
+									"type": "string",
+									"minLength": 1,
+									"description": "Name for its files, without an extension. If there are several with the same one, they are numbered, such as step_1 and step_2. The name in the game if left out."
+								}
+							},
+							"required": [
+								"sound"
+							]
 						}
 					},
 					"folder": {

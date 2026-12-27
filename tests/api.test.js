@@ -250,7 +250,7 @@ test('textures which fail do not stop the others', async () => {
 });
 
 test('nothing is exported outside of the export directory', () => {
-	const { get_directory } = require_source('api/export-folders');
+	const { get_directory, get_subfolder, is_valid_name } = require_source('api/export-folders');
 
 	assert.equal(get_directory(), directory);
 	assert.equal(get_directory('a/b c'), path.join(directory, 'a', 'b c'));
@@ -261,6 +261,20 @@ test('nothing is exported outside of the export directory', () => {
 
 	for (const folder of ['..', '../other', 'a/../../b', '/tmp', 'C:/Windows', 'C:other', '\\\\server\\share', 'a:b', 'a./b', 'a /b', directory + '_2'])
 		assert.throws(() => get_directory(folder), { code: 'INVALID' }, folder);
+
+	assert.equal(get_subfolder(undefined, 'a/b'), path.join('a', 'b'));
+	assert.equal(get_subfolder('a', '../a/b/'), 'b');
+	assert.equal(get_subfolder('a', '.'), '');
+
+	// not even those which would be allowed for all files.
+	for (const folder of ['..', '../b', 'b/../..', 'C:/Windows', 'C:other', 'a:b', 'a./b'])
+		assert.throws(() => get_subfolder('a', folder), { code: 'INVALID' }, folder);
+
+	for (const name of ['wing flap', '1', 'v1.0', '.a'])
+		assert.equal(is_valid_name(name), true, name);
+
+	for (const name of ['', '.', '..', 'a/b', 'a\\b', 'a:b', 'a?', 'a.', 'a '])
+		assert.equal(is_valid_name(name), false, name);
 });
 
 test('the user can allow other folders to export to', async t => {

@@ -93,9 +93,13 @@ Sounds are exported as the original OGG and MP3 files of the game, which most pr
 - **Models**: The sounds of doors, chests and other objects, of all rooms of a building, and of the creatures with this model.
 - **Animations**: Which animations play a sound, such as the wing flaps of a gryphon. Together with the times of these events, this is what you need to use them in a game.
 
-A sound often has several files, of which the game plays a random one. Your assistant can look up how long each of them is, but can't listen to them. To choose between them yourself, search for their names in the `Audio` tab.
+A sound often has several files, of which the game plays a random one. Your assistant can look up how long each of them is, whether it repeats, and how loud and how high the game plays it, but can't listen to them. To choose between them yourself, search for their names in the `Audio` tab.
 
-Some things have no sounds here, such as what characters say during quests. Ask for words in their file name instead, such as the name of a character. A few files are encrypted until the game needs them.
+Sounds have the same folders as in the game. You can also choose a folder and a name for each of them, such as `gryphon/wing_flap` for all wing flaps of a gryphon. If several files would have the same name, they are numbered.
+
+Some things have no sounds here, such as what characters say during quests. Ask for words in their file name instead, such as the name of a character. Speech is more than half of all files, so say if you don't want it. A few files are encrypted until the game needs them.
+
+The data of the game also doesn't say which engine some vehicles have, such as goblin trikes. For these, your assistant gets sounds with a similar name, so listen to them before you use them.
 
 ## Exporting Maps
 Your assistant finds zones, towns and dungeons by name, and exports the map tiles they are on. Each tile is a separate file, which usually takes up to half a minute, or longer in recent maps, and can be more than 100 MB, so ask for a town rather than an entire zone at first.

@@ -7,6 +7,7 @@
 
 // The game never refers to files of sounds, but to sound kits, which it chooses one of the files from.
 // They are referred to as kit:ID here, so that they can be used wherever a file can.
+const path = require('path');
 const core = require('../core');
 const generics = require('../generics');
 const db2 = require('../casc/db2');
@@ -19,9 +20,10 @@ const sound_exporter = require('../ui/sound-exporter');
 const { get_audio_info } = require('../audio-info');
 const ApiError = require('./api-error');
 const { get_page_params } = require('./params');
-const { suggest, get_page, round } = require('./search');
+const { get_terms, create_word_rank, suggest, find_common_part, get_page, round } = require('./search');
 const { get_game } = require('./game');
-const { find_file, search_files } = require('./files');
+const { get_base_name, find_file, search_files } = require('./files');
+const { get_subfolder, is_valid_name } = require('./export-folders');
 const { FOLDER_PARAM, OVERWRITE_PARAM, export_items } = require('./export-session');
 const { MODEL_TYPE_M2, MODEL_TYPE_WMO, MODEL_PARAM, read_model, load_wmo } = require('./models');
 const creatures = require('./creatures');
@@ -32,12 +34,29 @@ const BUILDING_PATTERN = /^building:(\d+)$/i;
 // events which have a sound of their own. Those of others, such as wing flaps, depend on the creature.
 const SOUND_EVENT_PATTERN = /^\$(DSL|DSO|CSD|GO\d)$/;
 
+// more than half of all files are speech, whose names have this in them.
+const SPEECH_PATTERN = /(?<![\p{L}\p{N}])vo_/iu;
+const MUSIC_FOLDER = 'sound/music/';
+
 const MAX_LISTED_FILES = 3;
 const MAX_LISTED_NAMES = 10;
+const MAX_SIMILAR_FILES = 10;
 const MAX_DESCRIBED_FILES = 200;
 const MAX_EXPORTED_FILES = 500;
 
 const SOUND_PARAM = { type: ['string', 'integer'], minLength: 1, description: 'File name of a sound in the game, such as sound/music/zonemusic/dmf_l70etc01.mp3, or its file data ID, see search_sounds. For all files of a sound from list_sounds, its reference, such as kit:12345.' };
+
+const EXPORTED_SOUND_PARAM = {
+	...SOUND_PARAM,
+	type: [...SOUND_PARAM.type, 'object'],
+	description: 'A sound like for describe_sounds, which has the same folders as in the game. To choose where it goes instead, such as for a game engine: { "sound": "kit:12345", "folder": "gryphon/wing_flap" }.',
+	properties: {
+		sound: SOUND_PARAM,
+		folder: { type: 'string', minLength: 1, description: 'Folder for its files, inside of the one for all sounds.' },
+		name: { type: 'string', minLength: 1, description: 'Name for its files, without an extension. If there are several with the same one, they are numbered, such as step_1 and step_2. The name in the game if left out.' }
+	},
+	required: ['sound']
+};
 
 const PLACE_PAGE_PARAMS = get_page_params(25, 500);
 
@@ -60,10 +79,12 @@ const describe_files = (kit_id) => get_page(get_existing_files(kit_id), { limit:
  * @returns {Promise<object>}
  */
 const describe_settings = async (kit_id, has_position = true) => {
-	const { loops, volume = 1, min_distance, max_distance } = await DBSounds.get_settings(kit_id) ?? {};
+	const { loops, volume = 1, pitch = 1, pitch_up, pitch_down, min_distance, max_distance } = await DBSounds.get_settings(kit_id) ?? {};
 	return {
 		loops: loops || undefined,
 		volume: volume === 1 ? undefined : round(volume),
+		pitch: pitch === 1 ? undefined : round(pitch),
+		pitch_variation: pitch_up || pitch_down ? { up: round(pitch_up), down: round(pitch_down) } : undefined,
 		...has_position && { min_distance: min_distance ? round(min_distance) : undefined, max_distance: max_distance ? round(max_distance) : undefined }
 	};
 };
@@ -85,6 +106,55 @@ const describe_uses = async (uses, has_position, get_details) => {
 	}
 
 	return result;
+};
+
+const is_speech = ({ file_path }) => SPEECH_PATTERN.test(file_path);
+
+/**
+ * Search in the names of sounds, with those that have the whole words first and speech last.
+ * @param {Array<{ file_path: string, file_data_id: number }>} files
+ * @param {{ query: string, limit: number, offset?: number }} params
+ * @returns {{ total: number, items: Array<{ file: string, file_data_id: number }> }}
+ */
+const search_sound_files = (files, params) => {
+	const get_word_rank = create_word_rank(files.map(({ file_path }) => file_path));
+	return search_files(files, params, (name, text, terms) => get_word_rank(name, text, terms) + (SPEECH_PATTERN.test(text) ? 10 : 0));
+};
+
+// the outer folders are for kinds of sounds, such as sound/creature.
+const find_part_of_sounds = (name, files) => find_common_part(name, files.map(({ file_path }) => file_path.split('/').slice(2).join('/')));
+
+/**
+ * Find sounds for a query without results, as the names of models are often longer than those of their sounds.
+ * @param {Array<{ file_path: string, file_data_id: number }>} files
+ * @param {{ query: string, limit: number, offset: number }} params
+ * @returns {{ query: string, total: number, items: object[] }|undefined}
+ */
+const find_similar_sounds = (files, params) => {
+	const terms = get_terms(params.query).map(term => files.some(({ file_path }) => file_path.toLowerCase().includes(term)) ? term : find_part_of_sounds(term, files));
+	if (terms.includes(undefined))
+		return undefined;
+
+	const query = terms.join(' ');
+	const result = search_sound_files(files, { ...params, query });
+	return result.total > 0 ? { query, ...result } : undefined;
+};
+
+/**
+ * Find sounds which are only known to belong to a model by their name. This is the only way to find the engines
+ * of some vehicles, as no data table leads to them.
+ * @param {string} model_file
+ * @param {Set<number>} known - IDs of files to leave out
+ * @returns {{ query: string, total: number, items: object[] }|undefined}
+ */
+const find_sounds_by_model_name = (model_file, known) => {
+	const files = core.view.listfileSounds.map(listfile.parseFileEntry).filter(entry => !is_speech(entry) && !entry.file_path.toLowerCase().startsWith(MUSIC_FOLDER));
+	const query = find_part_of_sounds(get_base_name(model_file), files);
+	if (query === undefined)
+		return undefined;
+
+	const result = search_sound_files(files.filter(({ file_data_id }) => !known.has(file_data_id)), { query, limit: MAX_SIMILAR_FILES });
+	return result.total > 0 ? { query, ...result } : undefined;
 };
 
 const get_place_reference = ({ id, is_building }) => is_building ? 'building:' + id : id;
@@ -251,7 +321,7 @@ const read_events = async (model) => {
  * Describe the sounds of a creature or model, along with the animations that play them.
  * @param {Model} model
  * @param {SoundUse[]} uses
- * @returns {Promise<{ sounds: object[], events: object|undefined }>}
+ * @returns {Promise<{ sounds: object[], events: object|undefined, similar: object|undefined }>}
  */
 const describe_model_sounds = async (model, uses) => {
 	const { animations, uses: event_uses } = model.type === MODEL_TYPE_M2 ? await read_events(model) : { animations: new Map(), uses: [] };
@@ -273,7 +343,11 @@ const describe_model_sounds = async (model, uses) => {
 	const sounds = await describe_uses([...merged.values()], true, ({ grounds, events }) => ({ grounds, events: events.size > 0 ? [...events] : undefined }));
 	const used = [...animations].map(([id, names]) => [EventMapper.get_event_name(id), names]).filter(([name]) => sounds.some(({ events }) => events?.includes(name)));
 
-	return { sounds, events: used.length > 0 ? Object.fromEntries(used.map(([name, names]) => [name, get_page(names, { limit: MAX_LISTED_NAMES })])) : undefined };
+	return {
+		sounds,
+		events: used.length > 0 ? Object.fromEntries(used.map(([name, names]) => [name, get_page(names, { limit: MAX_LISTED_NAMES })])) : undefined,
+		similar: model.type === MODEL_TYPE_M2 ? find_sounds_by_model_name(model.file, new Set([...merged.values()].flatMap(({ id }) => DBSounds.get_files(id)))) : undefined
+	};
 };
 
 const list_sounds_of_creature = async (reference, context) => {
@@ -295,6 +369,35 @@ const list_sounds_of_model = async (reference, page) => {
 	const { wmoID } = await load_wmo(model);
 	const places = [...new Set(DBSounds.buildings.values())].filter(({ wmo_id }) => wmo_id === wmoID);
 	return { ...result, inside: await describe_uses_of_places(get_uses_of_places(places), page) };
+};
+
+/**
+ * Get where the caller wants the files of a sound to be.
+ * @param {string|undefined} parent - Folder for all sounds
+ * @param {{ folder?: string, name?: string }} entry
+ * @returns {{ folder: string, name: string|undefined }|undefined} undefined if this is up to the game
+ */
+const get_target = (parent, { folder, name }) => {
+	if (folder === undefined && name === undefined)
+		return undefined;
+
+	// sounds are never converted, so this can't choose another type.
+	const base_name = name?.replace(/\.(ogg|mp3)$/i, '');
+	if (base_name !== undefined && !is_valid_name(base_name))
+		throw new ApiError('INVALID', name + ' is not a valid name for a file. Use folder for the folder that it is in.');
+
+	return { folder: get_subfolder(parent, folder ?? ''), name: base_name };
+};
+
+/**
+ * Give files different names, if they would have the same one in a folder that the caller chose.
+ * @param {Array<{ folder: string, name: string }>} targets
+ */
+const number_targets = (targets) => {
+	for (const same of Map.groupBy(targets, ({ folder, name }) => path.join(folder, name).toLowerCase()).values()) {
+		if (same.length > 1)
+			same.forEach((target, index) => target.name += '_' + (index + 1));
+	}
 };
 
 /**
@@ -340,11 +443,12 @@ const describe_file = async (file_data_id) => {
 
 const search_sounds = {
 	title: 'Search sounds',
-	description: 'Find sounds and music by words in their file name, such as "wind loop" or "tavern". Names are in English, but often abbreviated. To find the sounds of a certain place, creature or model, use list_sounds instead.',
+	description: 'Find sounds and music by words in their file name, such as "wind loop" or "tavern". Names are in English, but often abbreviated. Those with the whole words come first, and speech comes last. If there are none, similar can have what was found with a part of the query. To find the sounds of a certain place, creature or model, use list_sounds instead.',
 	params: {
 		type: 'object',
 		properties: {
 			query: { type: 'string', minLength: 1, description: 'Words which all have to be in the file name, including its folders.' },
+			speech: { type: 'boolean', default: true, description: 'Whether to include speech, which is more than half of all files and has vo_ in its name.' },
 			...get_page_params(50, 1000)
 		},
 		required: ['query']
@@ -353,14 +457,15 @@ const search_sounds = {
 	run: async (params) => {
 		get_game();
 
-		const { total, items } = search_files(core.view.listfileSounds.map(listfile.parseFileEntry), params);
-		return { total, sounds: items };
+		const files = core.view.listfileSounds.map(listfile.parseFileEntry).filter(entry => params.speech || !is_speech(entry));
+		const { total, items } = search_sound_files(files, params);
+		return { total, sounds: items, similar: total === 0 ? find_similar_sounds(files, params) : undefined };
 	}
 };
 
 const list_sounds = {
 	title: 'List the sounds of something',
-	description: 'Get the sounds that the game uses for a place, creature or model, and when it plays them. For places, this is the music and background, and what is inside has the sounds of smaller places in it. For creatures, mounts and pets, this includes what NPCs say to players, and footsteps on each kind of ground. Events are when animations play a sound, describe_model with details has their times. The game chooses one of the files of a sound at random, of which only the first are listed. Use describe_sounds for all of them and their length. Distances are in yards, volumes are 1 if left out.',
+	description: 'Get the sounds that the game uses for a place, creature or model, and when it plays them. For places, this is the music and background, and what is inside has the sounds of smaller places in it. For creatures, mounts and pets, this includes what NPCs say to players, and footsteps on each kind of ground. Events are when animations play a sound, describe_model with details has their times. The game chooses one of the files of a sound at random, of which only the first are listed. Use describe_sounds for all of them and their length. Distances are in yards. Volume and pitch are factors, which are 1 if left out, and a pitch_variation is how much higher or lower it is at random. For creatures and models, similar has other files with a similar name, which the game has no data about, such as the engines of some vehicles.',
 	params: {
 		type: 'object',
 		properties: {
@@ -433,7 +538,7 @@ const export_sounds = {
 	params: {
 		type: 'object',
 		properties: {
-			sounds: { type: 'array', minItems: 1, maxItems: 500, items: SOUND_PARAM },
+			sounds: { type: 'array', minItems: 1, maxItems: 500, items: EXPORTED_SOUND_PARAM },
 			folder: FOLDER_PARAM,
 			overwrite: OVERWRITE_PARAM
 		},
@@ -443,27 +548,36 @@ const export_sounds = {
 	run: async (params, context) => {
 		get_game();
 
-		// sounds can have files in common.
+		// sounds can have files in common, which are only exported several times if they go to different places.
 		const items = new Map();
-		for (const sound of new Set(params.sounds)) {
+		for (const entry of params.sounds) {
+			const { sound, ...choice } = typeof entry === 'object' ? entry : { sound: entry };
 			try {
-				for (const file_data_id of (await find_sound(sound, context)).file_data_ids)
-					items.set(file_data_id, items.get(file_data_id) ?? { sound, file_data_id });
+				const chosen = get_target(params.folder, choice);
+				for (const file_data_id of (await find_sound(sound, context)).file_data_ids) {
+					const target = chosen && { ...chosen, name: chosen.name ?? sound_exporter.get_export_base_name(get_file_name(file_data_id), file_data_id) };
+					const key = file_data_id + ':' + (target ? path.join(target.folder, target.name).toLowerCase() : '');
+					if (!items.has(key))
+						items.set(key, { sound, file_data_id, target });
+				}
 			} catch (error) {
-				items.set(sound, { sound, error });
+				items.set(entry, { sound, error });
 			}
 		}
 
 		if (items.size > MAX_EXPORTED_FILES)
 			throw new ApiError('INVALID', 'These sounds have ' + items.size + ' files, but only ' + MAX_EXPORTED_FILES + ' can be exported at once.');
 
-		const report = await export_items(params, [...items.values()], ({ sound, file_data_id }) => ({ sound, file_data_id }), context, async ({ file_data_id, error }, { claim }) => {
+		number_targets([...items.values()].flatMap(({ target }) => target ?? []));
+
+		const report = await export_items(params, [...items.values()], ({ sound, file_data_id }) => ({ sound, file_data_id }), context, async ({ file_data_id, target, error }, { claim }) => {
 			if (error !== undefined)
 				throw error;
 
 			const { data, info } = await read_sound(file_data_id);
 			const file = get_file_name(file_data_id);
-			const out = claim(sound_exporter.get_export_name(file, file_data_id, data));
+			const name = sound_exporter.get_export_name(file, file_data_id, data);
+			const out = target === undefined ? claim(name) : claim(path.join(target.folder, target.name + path.extname(name)), { is_exact: true });
 			if (core.config.overwriteFiles || !await generics.fileExists(out))
 				await data.writeToFile(out);
 

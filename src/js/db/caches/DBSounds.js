@@ -219,11 +219,22 @@ const get_files = id => files.get(id) ?? [];
 /**
  * Get how the game plays a sound.
  * @param {number} id - Of the sound kit
- * @returns {Promise<{ loops: boolean, volume: number, min_distance: number, max_distance: number }|undefined>}
+ * @returns {Promise<{ loops: boolean, volume: number, pitch: number, pitch_up: number, pitch_down: number, min_distance: number, max_distance: number }|undefined>} volume and pitch are factors, which pitch_up and pitch_down are added to and subtracted from at random
  */
 const get_settings = async (id) => {
 	const row = await db2.SoundKit.getRow(id);
-	return row ? { loops: (row.Flags & FLAG_LOOPING) !== 0, volume: row.VolumeFloat, min_distance: row.MinDistance, max_distance: row.DistanceCutoff } : undefined;
+	if (!row)
+		return undefined;
+
+	return {
+		loops: (row.Flags & FLAG_LOOPING) !== 0,
+		volume: row.VolumeFloat,
+		pitch: 1 + row.PitchAdjust,
+		pitch_up: row.PitchVariationPlus,
+		pitch_down: row.PitchVariationMinus,
+		min_distance: row.MinDistance,
+		max_distance: row.DistanceCutoff
+	};
 };
 
 const get_creature_uses = async (sound_data_id) => {

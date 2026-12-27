@@ -40,6 +40,10 @@ You can already listen to all sounds in the `Audio` tab, but have to know the na
 | **Animations** | Which sound belongs to which event of an animation, for use in game engines. |
 | **Everything else** | All of the more than 270,000 sound files, by words in their name. |
 | **Files** | The original OGG and MP3 files of the game, without any loss of quality. |
+| **Your own folders** | Choose a folder and name for each sound, such as `gryphon/wing_flap`. Game engines often want all variants of a sound in one folder. |
+| **Vehicles** | The data of the game does not say which engine some vehicles have, such as goblin trikes. Your assistant gets sounds with a similar name instead. |
+| **Better search** | Whole words come first, so that "trike" does not begin with lightning strikes. Speech, which is more than half of all files, comes last or can be left out. |
+| **How the game plays them** | How loud and how high a sound is, how much its pitch varies at random, how far away you can hear it, and whether it repeats. |
 
 Assistants can't listen to sounds. They choose by the name, the length and what the game uses a sound for, so you may want to listen before you decide.
 
@@ -56,6 +60,9 @@ Assistants can't listen to sounds. They choose by the name, the length and what 
 
 These are planned too, but not necessarily for the next version:
 
+- **Music of a place by its position.** Until now, only places with a name can be looked up. Assistants could then find what plays anywhere on a map, such as in the part that they export.
+- **Loudness and silence of sounds.** How loud each file is on average and at most, and how much silence it has at both ends, for choosing between them without listening.
+- **Pictures of sounds.** Assistants could look at up to 16 sounds at once, to tell a short knock from a long rumble.
 - **Map tiles as GLB files.** Terrain, buildings and objects in one file for any 3D software, without needing Blender. Objects which appear several times would share their mesh.
 
 ## Known problems
@@ -72,6 +79,8 @@ These are not fixed yet:
 ## Notes for developers
 
 **Later**
+- `areaID` of terrain chunks says which area a position is in, and `ADTLoader.js` already reads it.
+- For their loudness, sounds have to be decoded. Only the app itself can do this, with Web Audio, and it could draw the pictures like those of textures.
 - Only Blender puts terrain, buildings and objects together, so GLB files of map tiles need a new writer.
 
 **Known problems**

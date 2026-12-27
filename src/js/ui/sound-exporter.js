@@ -18,6 +18,14 @@ const EXTENSIONS = { [AUDIO_TYPE_OGG]: '.ogg', [AUDIO_TYPE_MP3]: '.mp3' };
 const has_known_type = file_name => /\.(ogg|mp3)$/i.test(file_name);
 
 /**
+ * Get the name that a sound is exported with, without its folders and extension.
+ * @param {string} file_name
+ * @param {number|undefined} file_data_id
+ * @returns {string}
+ */
+const get_export_base_name = (file_name, file_data_id) => core.config.exportNamedFiles || !file_data_id ? path.parse(file_name).name : String(file_data_id);
+
+/**
  * Get the file name that a sound is exported with. Sounds are never converted.
  * @param {string} file_name
  * @param {number|undefined} file_data_id
@@ -25,9 +33,9 @@ const has_known_type = file_name => /\.(ogg|mp3)$/i.test(file_name);
  * @returns {string}
  */
 const get_export_name = (file_name, file_data_id, data) => {
-	const { dir, name, ext } = path.parse(file_name);
+	const { dir, ext } = path.parse(file_name);
 	const extension = has_known_type(file_name) ? ext : EXTENSIONS[detectFileType(data)] ?? ext;
-	return path.posix.join(dir, (core.config.exportNamedFiles || !file_data_id ? name : file_data_id) + extension);
+	return path.posix.join(dir, get_export_base_name(file_name, file_data_id) + extension);
 };
 
-module.exports = { has_known_type, get_export_name };
+module.exports = { has_known_type, get_export_base_name, get_export_name };

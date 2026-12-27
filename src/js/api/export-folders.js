@@ -73,4 +73,26 @@ const get_directory = (folder) => {
 	return directory;
 };
 
-module.exports = { get_other_folders, get_directory };
+/**
+ * Get a folder inside of the one to export to, for a single file.
+ * @param {string} [folder] - See get_directory()
+ * @param {string} subfolder
+ * @returns {string} relative to the directory that everything is exported to
+ */
+const get_subfolder = (folder, subfolder) => {
+	const directory = get_directory(folder);
+	const inner_directory = path.join(directory, subfolder);
+	if (!is_inside(directory, inner_directory))
+		throw new ApiError('INVALID', 'The folder ' + subfolder + ' has to be inside of the one for everything, such as gryphon/wing_flap.');
+
+	return path.relative(directory, get_directory(inner_directory));
+};
+
+/**
+ * Whether something can be the name of a file, on all systems.
+ * @param {string} name
+ * @returns {boolean}
+ */
+const is_valid_name = name => name !== '' && !INVALID_NAME_PATTERN.test(name) && !name.includes('/');
+
+module.exports = { get_other_folders, get_directory, get_subfolder, is_valid_name };

@@ -2,7 +2,7 @@
 - Added characters to what AI assistants can look at and export. They choose the race, appearance and equipment that you ask for, and everything else is random. Each random character has a number, which creates the same one again.
 - Added characters from `My Characters` to what AI assistants can export.
 - Added items and sets of armor to what AI assistants can find, for characters to wear.
-- Added music and sounds to what AI assistants can find and export. They know which ones the game uses for a zone, building, creature, mount or object, when it plays them, and in which animations.
+- Added music and sounds to what AI assistants can find and export. They know which ones the game uses for a zone, building, creature, mount or object, when it plays them, and in which animations. You can choose a folder and name for each sound.
 - Added `Export Folders for AI Assistants` to the settings. AI assistants can export directly to the folders that you add there, such as the one of your game, and not only to your export directory.
 - Added which materials are still see-through or cut out to what AI assistants know about exports with `Simple Materials`, as game engines often need to treat them differently.
 - Fixed furniture being in exports twice in the same place, for the few buildings which have it in two of their sets, such as the inn of Gadgetzan. This made it flicker.
