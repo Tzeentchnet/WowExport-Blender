@@ -27,10 +27,29 @@ const RIGGED_FORMATS = ['BLEND', 'GLB', 'GLTF'];
 const MODEL_OPTIONS = {
 	textures: { settings: ['modelsExportTextures'], formats: [...RIGGED_FORMATS, 'OBJ', 'RAW'], description: 'Include textures.' },
 	alpha: { settings: ['modelsExportAlpha'], formats: [...RIGGED_FORMATS, 'OBJ'], description: 'Include the alpha channel of textures.' },
-	animations: { settings: ['modelsExportAnimations'], formats: RIGGED_FORMATS, description: 'Include animations, in GLTF, GLB and BLEND files.' },
+	animations: {
+		settings: ['modelsExportAnimations'],
+		list_setting: 'modelsExportAnimationList',
+		formats: RIGGED_FORMATS,
+		description: 'Include animations, in GLTF, GLB and BLEND files. Either all of them, or a list of names from describe_model, such as ["Run", { "name": "Stand", "as": "idle" }]. If there are several with the same name, this is the first, and Stand_1 is the next.',
+		schema: {
+			type: ['boolean', 'array'],
+			minItems: 1,
+			items: {
+				type: ['string', 'object'],
+				minLength: 1,
+				properties: {
+					name: { type: 'string', minLength: 1, description: 'Name of the animation.' },
+					as: { type: 'string', minLength: 1, description: 'Name to give it, which is used exactly like this.' }
+				},
+				required: ['name']
+			}
+		}
+	},
 	attachments: { settings: ['modelsExportAttachments'], formats: RIGGED_FORMATS, description: 'Include points where weapons, armor and effects are attached, in GLTF, GLB and BLEND files.' },
 	cameras: { settings: ['modelsExportCameras'], formats: RIGGED_FORMATS, description: 'Include the cameras which the game uses for portraits, in GLTF, GLB and BLEND files.' },
 	particles: { settings: ['modelsExportParticles'], formats: RIGGED_FORMATS, description: 'Include points with the settings of particle effects, in GLTF, GLB and BLEND files.' },
+	simple_materials: { settings: ['exportSimpleMaterials'], formats: RIGGED_FORMATS, description: 'Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. For GLTF, GLB and BLEND files.' },
 	collision: { settings: ['modelsExportCollision'], formats: [...RIGGED_FORMATS, 'OBJ', 'STL'], description: 'Include collision, as separate .phys files for OBJ and STL. Buildings can also have it with GLTF, GLB and BLEND.' },
 	uv_layers: { settings: ['modelsExportUV2'], formats: ['OBJ'], description: 'Include additional UV layers in OBJ files. GLTF, GLB and BLEND files usually have them anyway.' },
 	metadata: { settings: ['exportM2Meta', 'exportWMOMeta'], formats: ['OBJ'], description: 'Write what is known about the model to a .json file, if the format is OBJ.' },
@@ -42,14 +61,14 @@ const MODEL_OPTIONS = {
 };
 
 /**
- * Get the parameter for options which can be turned on and off.
- * @param {Object<string, { description: string }>} options
+ * Get the parameter for options, which can be turned on and off if they do not have a schema of their own.
+ * @param {Object<string, { description: string, schema?: object }>} options
  * @returns {object}
  */
 const get_options_param = (options) => ({
 	type: 'object',
 	description: 'What to include. The settings of the user apply to everything that is left out.',
-	properties: Object.fromEntries(Object.entries(options).map(([key, { description }]) => [key, { type: 'boolean', description }]))
+	properties: Object.fromEntries(Object.entries(options).map(([key, { description, schema }]) => [key, { type: 'boolean', ...schema, description }]))
 });
 
 const MODEL_EXPORT_PARAMS = {
@@ -85,6 +104,26 @@ const get_directory = (folder) => {
 };
 
 /**
+ * Get the animations to include, and what to call them.
+ * @param {Array<string|{ name: string, as?: string }>} list
+ * @returns {Array<{ name: string, as?: string }>}
+ */
+const get_animation_list = (list) => {
+	const animations = list.map(entry => typeof entry === 'string' ? { name: entry } : entry);
+	const find_repeated = names => names.find((name, i) => names.findIndex(other => other.toLowerCase() === name.toLowerCase()) !== i);
+
+	const name = find_repeated(animations.map(({ name }) => name));
+	if (name !== undefined)
+		throw new ApiError('INVALID', 'options.animations has ' + name + ' more than once.');
+
+	const new_name = find_repeated(animations.flatMap(({ as }) => as ?? []));
+	if (new_name !== undefined)
+		throw new ApiError('INVALID', 'options.animations gives the name ' + new_name + ' to more than one.');
+
+	return animations;
+};
+
+/**
  * Get the settings for an export.
  * @param {{ folder?: string, overwrite?: boolean, units?: string, front?: string, options?: object }} params
  * @param {Object<string, { settings: string[] }>} available_options
@@ -103,8 +142,14 @@ const get_settings = ({ folder, overwrite, units, front, options = {} }, availab
 	};
 
 	for (const [key, value] of Object.entries(options)) {
-		for (const setting of available_options[key].settings)
-			settings[setting] = value;
+		const { settings: names, list_setting } = available_options[key];
+		const is_list = Array.isArray(value);
+
+		for (const setting of names)
+			settings[setting] = is_list || value;
+
+		if (is_list)
+			settings[list_setting] = get_animation_list(value);
 	}
 
 	return settings;
@@ -265,6 +310,9 @@ const export_items = async (params, items, get_reference, context, export_item, 
 
 			if (record.files.size > 0)
 				result.files = get_page([...record.files], { limit: MAX_LISTED_FILES }, file => ExportHelper.win32ToPosix(path.relative(settings.exportDirectory, file)));
+
+			if (Object.keys(record.left_out).length > 0)
+				result.left_out = record.left_out;
 
 			if (record.warnings.length > 0)
 				result.warnings = record.warnings;

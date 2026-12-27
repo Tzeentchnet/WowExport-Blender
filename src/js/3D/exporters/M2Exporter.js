@@ -24,6 +24,7 @@ const STLWriter = require('../writers/STLWriter');
 const JSONWriter = require('../writers/JSONWriter');
 const GLTFWriter = require('../writers/GLTFWriter');
 const SceneWriter = require('../writers/SceneWriter');
+const AnimationSelection = require('../AnimationSelection');
 const GeosetMapper = require('../GeosetMapper');
 const SurfaceTracks = require('../SurfaceTracks');
 const ShaderMapper = require('../ShaderMapper');
@@ -187,16 +188,19 @@ function merge_child_animations(parent, child) {
  * Remove events which are not actually part of the animations. Many creatures have some at the
  * start of most animations, including those without an attack.
  * @param {Array<Array<{ id: string, time: number }>>} animations - Events of each animation.
+ * @param {function(number): boolean} [is_loaded] - Whether the events of an animation are known, those of the others are empty.
  * @returns {Array<Array<{ id: string, time: number }>>}
  */
-const remove_placeholder_events = (animations) => {
+const remove_placeholder_events = (animations, is_loaded = () => true) => {
+	const count = animations.filter((_, i) => is_loaded(i)).length;
+
 	const is_placeholder = (events, id) => {
 		const times = events.filter(e => e.id === id).map(e => e.time);
 		return times.length > 0 && times.every(time => time === 0);
 	};
 
 	const unused = PLACEHOLDER_EVENTS.filter(id =>
-		animations.filter(events => is_placeholder(events, id)).length > animations.length * PLACEHOLDER_RATIO);
+		animations.filter(events => is_placeholder(events, id)).length > count * PLACEHOLDER_RATIO);
 
 	return animations.map(events => {
 		const removed = unused.filter(id => is_placeholder(events, id));
@@ -255,6 +259,86 @@ class M2Exporter {
 		await this.m2.load();
 		const skin = await this.m2.getSkin(0);
 		return skin.subMeshes.map(({ submeshID }) => ({ id: submeshID, checked: GeosetMapper.isDefaultGeoset(submeshID) }));
+	}
+
+	/**
+	 * Load the bones of this model and the list of its animations, which can be in files of their own.
+	 * @returns {Promise<M2Loader|SKELLoader>} What has the bones and animations.
+	 */
+	async loadRig() {
+		const load_skeleton = async (file_data_id) => {
+			const skeleton = new SKELLoader(await core.view.casc.getFile(file_data_id));
+			await skeleton.load();
+			return skeleton;
+		};
+
+		await this.m2.load();
+		this.rig = this.child_rig = this.m2;
+
+		if (this.m2.skeletonFileID)
+			this.rig = this.child_rig = await load_skeleton(this.m2.skeletonFileID);
+
+		if (this.child_rig.parent_skel_file_id > 0)
+			this.rig = await load_skeleton(this.child_rig.parent_skel_file_id);
+
+		return this.rig;
+	}
+
+	/**
+	 * Load the keyframes and events of animations. Call loadRig() first.
+	 * @param {AnimationSelection|null} selection - The only animations to load, null for all.
+	 */
+	async loadAnimations(selection) {
+		// each skeleton has .anim files of its own, which only match its own bones
+		await this.rig.loadAnims(selection?.required);
+		if (this.child_rig !== this.rig)
+			await this.child_rig.loadAnims(selection?.get_required_of(this.rig.animations, this.child_rig.animations));
+	}
+
+	/**
+	 * Get the animations of this model, along with everything that changes in them. This can only
+	 * be called once, after loadRig() and loadAnimations().
+	 * @param {AnimationSelection|null} selection - The only animations to include, null for all.
+	 * @returns {{ animations: Array, bones: Array, events: Array<object[]>, surface_model: object }}
+	 */
+	getAnimations(selection) {
+		const { m2, rig, child_rig } = this;
+		const { animations, bones } = rig;
+		let events, surface_model;
+
+		if (rig === child_rig) {
+			// the events and surfaces of a model with a skeleton are in different parts of .anim files than its bones
+			const anim_files = rig === m2 ? m2.animFiles : rig.animEventFiles;
+			events = m2.getAnimationEvents(animations, anim_files);
+			surface_model = get_surface_model(m2, animations, anim_files);
+		} else {
+			// durations are needed as they were before the animations are replaced
+			const parent_events = m2.getAnimationEvents(animations, null, m2.parentEventTracks ?? []);
+			const child_events = m2.getAnimationEvents(child_rig.animations, child_rig.animEventFiles);
+			const child_tracks = m2.getSurfaceTracks(child_rig.animations, child_rig.animEventFiles);
+
+			// the child skeleton is authoritative for the animations it contains
+			const replaced = merge_child_animations(rig, child_rig);
+			events = parent_events.map((parent, i) => replaced.has(i) ? child_events[replaced.get(i)] : parent);
+			surface_model = {
+				animations,
+				get_source: i => replaced.has(i) ? { ...child_tracks, index: replaced.get(i) } : { weights: m2.parentTextureWeights, index: i }
+			};
+		}
+
+		if (selection === null)
+			return { animations, bones, events: remove_placeholder_events(events), surface_model };
+
+		events = remove_placeholder_events(events, i => (animations[i].flags & 0x20) !== 0 || selection.required.has(i));
+		return selection.apply({ animations, bones, events, surface_model });
+	}
+
+	/**
+	 * Get the attachment points of this model, in the order of their IDs. Call loadRig() first.
+	 * @returns {Array<{ id: number, bone: number, position: number[] }>}
+	 */
+	getAttachments() {
+		return get_attachments(this.m2, this.rig === this.m2 ? undefined : this.rig);
 	}
 
 	/**
@@ -554,69 +638,18 @@ class M2Exporter {
 		const gltf = format === 'scene' ? new SceneWriter(out, model_name) : new GLTFWriter(out, model_name);
 		log.write('Exporting M2 model %s as %s: %s', model_name, format.toUpperCase(), outGLTF);
 
-		let attachment_skel;
-		let animation_events = [];
-		let surface_model;
-		let own_animations = this.m2.animations;
-		if (this.m2.skeletonFileID) {
-			const skel_file = await core.view.casc.getFile(this.m2.skeletonFileID);
-			const skel = attachment_skel = new SKELLoader(skel_file);
+		// skeletons and animations can be in files of their own.
+		const rig = await this.loadRig();
+		const selection = AnimationSelection.from_settings(rig.animations);
+		if (core.config.modelsExportAnimations)
+			await this.loadAnimations(selection);
 
-			await skel.load();
-			own_animations = skel.animations;
+		const { animations, bones, events, surface_model } = this.getAnimations(selection);
 
-			if (skel.parent_skel_file_id > 0) {
-				const parent_skel_file = await core.view.casc.getFile(skel.parent_skel_file_id);
-				const parent_skel = attachment_skel = new SKELLoader(parent_skel_file);
-				await parent_skel.load();
-
-				if (core.config.modelsExportAnimations) {
-					// load each skeleton's .anim files independently
-					// each skeleton's bone offsets match its own .anim data
-					await parent_skel.loadAnims();
-					await skel.loadAnims();
-				}
-
-				// durations are needed as they were before the animations are replaced
-				const parent_events = this.m2.getAnimationEvents(parent_skel.animations, null, this.m2.parentEventTracks ?? []);
-				const child_events = this.m2.getAnimationEvents(skel.animations, skel.animEventFiles);
-
-				// the child skeleton is authoritative for the animations it contains
-				const replaced = merge_child_animations(parent_skel, skel);
-				animation_events = parent_events.map((events, i) => replaced.has(i) ? child_events[replaced.get(i)] : events);
-
-				const child_tracks = this.m2.getSurfaceTracks(skel.animations, skel.animEventFiles);
-				surface_model = {
-					animations: parent_skel.animations,
-					get_source: i => replaced.has(i) ? { ...child_tracks, index: replaced.get(i) } : { weights: this.m2.parentTextureWeights, index: i }
-				};
-
-				gltf.setAnimations(parent_skel.animations);
-				gltf.setGlobalLoops(parent_skel.globalLoops);
-				gltf.setBonesArray(parent_skel.bones);
-			} else {
-				if (core.config.modelsExportAnimations)
-					await skel.loadAnims();
-
-				animation_events = this.m2.getAnimationEvents(skel.animations, skel.animEventFiles);
-				surface_model = get_surface_model(this.m2, skel.animations, skel.animEventFiles);
-				gltf.setAnimations(skel.animations);
-				gltf.setGlobalLoops(skel.globalLoops);
-				gltf.setBonesArray(skel.bones);
-			}
-
-		} else {
-			if (core.config.modelsExportAnimations)
-				await this.m2.loadAnims();
-
-			animation_events = this.m2.getAnimationEvents(this.m2.animations, this.m2.animFiles);
-			surface_model = get_surface_model(this.m2, this.m2.animations, this.m2.animFiles);
-			gltf.setAnimations(this.m2.animations);
-			gltf.setGlobalLoops(this.m2.globalLoops);
-			gltf.setBonesArray(this.m2.bones);
-		}
-
-		gltf.setAnimationEvents(remove_placeholder_events(animation_events));
+		gltf.setAnimations(animations);
+		gltf.setGlobalLoops(rig.globalLoops);
+		gltf.setBonesArray(bones);
+		gltf.setAnimationEvents(events);
 		gltf.setScale(this.scale);
 
 		const surface_tracks = new SurfaceTracks();
@@ -624,10 +657,10 @@ class M2Exporter {
 		gltf.setSurfaceTracks(surface_tracks.tracks);
 
 		if (core.config.modelsExportAttachments)
-			gltf.setAttachments(get_attachments(this.m2, attachment_skel));
+			gltf.setAttachments(this.getAttachments());
 
 		if (core.config.modelsExportCameras) {
-			gltf.setCameras(read_cameras(this.m2, own_animations).map(camera => ({
+			gltf.setCameras(read_cameras(this.m2, this.child_rig.animations).map(camera => ({
 				...camera,
 				position: convert_position(camera.position),
 				target: convert_position(camera.target)
@@ -657,7 +690,7 @@ class M2Exporter {
 		if (core.config.modelsExportParticles) {
 			// textures of the selected skin have already been assigned by exportTextures()
 			const texture_keys = [...textureMap.keys()];
-			gltf.setParticleEmitters(read_particle_emitters(this.m2, own_animations).map(({ bone, position, textures, info }) => ({
+			gltf.setParticleEmitters(read_particle_emitters(this.m2, this.child_rig.animations).map(({ bone, position, textures, info }) => ({
 				bone,
 				position: convert_position(position),
 				info: { ...info, images: textures.map(index => texture_keys.indexOf(this.m2.textures[index]?.fileDataID)) }
@@ -730,6 +763,7 @@ class M2Exporter {
 			}
 		}
 
+		selection?.warn_about_empty(gltf.get_empty_animations());
 		await gltf.write(core.config.overwriteFiles, format);
 	}
 

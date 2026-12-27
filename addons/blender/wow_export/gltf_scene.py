@@ -161,10 +161,11 @@ def _read_animations(gltf, scene, joints):
             if (bone, kind) not in looping:
                 channels.append((index, *add(sampler, bone, kind)))
 
-        match = _ANIM_NAME.match(animation['name'])
-        name, animation_id, variation = match.groups() if match else (animation['name'], None, 0)
+        # those with a name of their own have the rest next to it.
+        match = _ANIM_NAME.match(animation['name']) if 'id' not in info else None
+        name, animation_id, variation = match.groups() if match else (animation['name'], info.get('id'), info.get('variation', 0))
         scene.animations.append(Animation(
-            name, None if animation_id is None else int(animation_id), int(variation), moves_bones, {**info, 'duration': duration}))
+            name, None if animation_id is None else int(animation_id), int(variation), moves_bones, {**info, 'duration': duration}, 'id' in info))
 
     if channels:
         scene.channels = np.array(channels, dtype=np.int32)

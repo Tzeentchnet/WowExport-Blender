@@ -488,7 +488,7 @@ def create_actions(scene, rig, model_name, fps, events=True):
             continue
 
         action = rest_action.copy()
-        action.name = f'{model_name}_{animation.name}' + (f'_{animation.variation}' if animation.variation else '')
+        action.name = animation.name if animation.is_renamed else f'{model_name}_{animation.name}' + (f'_{animation.variation}' if animation.variation else '')
         action.use_fake_user = True
         if animation.id is not None:
             action['wow_animation_id'] = animation.id

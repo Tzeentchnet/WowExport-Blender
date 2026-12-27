@@ -1,4 +1,4 @@
-! blender blend export batch skins units metres front
+! blender blend export batch skins units metres front simple materials
 # KB013: Exporting .blend Files
 Models, creatures, decor, characters and maps can be exported straight to `.blend` files. These open in Blender with materials, animations and textures in place, and nothing else to import.
 
@@ -18,6 +18,7 @@ Click on the arrow of the export button, and choose `Export Blend`. Then export 
 - Map tiles are exported to one file each, with everything you enabled in the sidebar. If you export neighbouring tiles together, objects at their edges are only in one of the files. For the best looking terrain, set `Terrain Texture Quality` to `Alpha Maps`.
 - Collision of buildings is included if `Export Model Collision` is enabled in the settings. Map tiles also have that of all other objects, in a hidden collection. Click on the eye next to `Collision` in the Outliner to show it.
 - Everything is in yards and faces +X, as in the game. To change this, use `Units of Exports` and `Front of Exports` in the settings, see [KB014](::KB014) for models and [KB007](::KB007) for maps.
+- To use the file for a game engine or other software, enable `Simple Materials` in the settings, see [KB012](::KB012).
 
 The first file takes a few seconds longer, while Blender starts.
 

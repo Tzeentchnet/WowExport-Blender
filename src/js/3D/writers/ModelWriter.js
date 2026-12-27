@@ -7,6 +7,7 @@
 	Changes copyright (c) 2026 Tzeentchnet
  */
 const path = require('path');
+const core = require('../../core');
 const EventMapper = require('../EventMapper');
 const { ExportSpace } = require('../ExportSpace');
 const { NO_GLOBAL_SEQUENCE } = require('../loaders/M2Generics');
@@ -239,7 +240,7 @@ class ModelWriter {
 
 	/**
 	 * Set the bones array for this writer.
-	 * @param {Array} bones 
+	 * @param {Array} bones - Without a default_value of their scale, this is the first of the first animation.
 	 */
 	setBonesArray(bones) {
 		const { space } = this;
@@ -250,7 +251,7 @@ class ModelWriter {
 			pivot: space.position(bone.pivot),
 			translation: convert(bone.translation, value => space.position(value)),
 			rotation: convert(bone.rotation, value => space.rotation(value)),
-			scale: convert(bone.scale, value => space.axis_scale(value))
+			scale: { ...convert(bone.scale, value => space.axis_scale(value)), default_value: bone.scale.default_value && space.axis_scale(bone.scale.default_value) }
 		}));
 	}
 
@@ -296,7 +297,7 @@ class ModelWriter {
 
 	/**
 	 * Set the animations array for this writer.
-	 * @param {Array} animations
+	 * @param {Array} animations - Those with an export_name are called this instead of their own name.
 	 */
 	setAnimations(animations) {
 		const { space } = this;
@@ -380,7 +381,7 @@ class ModelWriter {
 		if (timestamps?.length > 0)
 			return { timestamps, values: track.values[animation_index] };
 
-		const fallback = name === 'scale' ? track.values[0]?.[0] : undefined;
+		const fallback = name === 'scale' ? track.default_value ?? track.values[0]?.[0] : undefined;
 		if (fallback === undefined || fallback.every(v => v === 1))
 			return { timestamps: [], values: [] };
 
@@ -443,6 +444,18 @@ class ModelWriter {
 			(has_loops && (flags & 0x20) !== 0 && (flags & 0x40) === 0) ||
 			this.bones.some(bone => TRACKS.some(track => !is_looping(bone[track]) && bone[track].timestamps[i]?.length > 0))
 		);
+	}
+
+	/**
+	 * Get the animations which change nothing, neither bones nor surfaces.
+	 * @returns {number[]} their indices
+	 */
+	get_empty_animations() {
+		const is_moving = this._get_moving_animations();
+
+		// simple materials do not change.
+		const tracks = core.config.exportSimpleMaterials ? [] : this.surface_tracks;
+		return [...this.animations.keys()].filter(i => !is_moving[i] && !tracks.some(track => track.animations?.[i]));
 	}
 
 	/**

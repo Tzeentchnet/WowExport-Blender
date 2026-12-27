@@ -187,6 +187,22 @@ test('only options which make a difference for a format are reported', () => {
 	assert.equal(obj.ignored_options, undefined);
 });
 
+test('animations can be chosen by name', async () => {
+	const { call } = require_source('api');
+	const { get_export_options } = require_source('api/export-session');
+
+	const animations = ['Run', { name: 'Stand', as: 'idle' }];
+	const { options } = get_export_options({ format: 'GLB', options: { animations } });
+	assert.deepEqual(options.animations, animations);
+	assert.equal(core.config.modelsExportAnimationList, undefined);
+
+	const run = animations => call('export_models', { models: [{ model: 1 }], format: 'GLB', options: { animations } });
+	for (const list of [[], [''], [{ as: 'idle' }], [{ name: 'Stand', to: 'idle' }], 'Run'])
+		await assert.rejects(run(list), { code: 'INVALID' }, JSON.stringify(list));
+
+	await assert.rejects(run(animations), { code: 'NO_GAME' });
+});
+
 test('units and front are those of the files, which not all formats can change', () => {
 	const { get_export_options } = require_source('api/export-session');
 	const get = params => {

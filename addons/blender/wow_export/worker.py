@@ -143,7 +143,7 @@ def _convert(job, files):
 
     os.makedirs(os.path.dirname(job['out']), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=job['out'], compress=True, check_existing=False)
-    return importer.warnings
+    return importer
 
 
 def main():
@@ -165,12 +165,12 @@ def main():
             continue
 
         try:
-            warnings = _convert(job, files)
+            importer = _convert(job, files)
         except Exception as error:  # noqa: BLE001 - reported to wow.export
             traceback.print_exc()
             _send(id=job['id'], error=f'{type(error).__name__}: {error}')
         else:
-            _send(id=job['id'], warnings=warnings)
+            _send(id=job['id'], warnings=importer.warnings, left_out=+importer.left_out)
 
 
 if __name__ == '__main__':

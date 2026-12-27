@@ -99,6 +99,15 @@ module.exports = {
 				</ul>
 			</div>
 			<div>
+				<h1>Simple Materials</h1>
+				<p>If enabled, each surface only has what other software such as game engines understands: a single texture and UV map, and no vertex colors.</p>
+				<p>Reflections, moving textures, glows and other effects are left out. This is for GLTF, GLB and BLEND files. For map tiles, also use baked or minimap textures.</p>
+				<label class="ui-checkbox">
+					<input type="checkbox" v-model="$core.view.configEdit.exportSimpleMaterials"/>
+					<span>Enable</span>
+				</label>
+			</div>
+			<div>
 				<h1>Include Bone Prefixes</h1>
 				<p>If enabled, WowExport-Blender will Include _p Bone prefixes in model skeleton/armature.</p>
 				<p>Disabling this will break backwards compatibility with previous glTF model and animation exports.</p>

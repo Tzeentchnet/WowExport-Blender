@@ -698,6 +698,15 @@ WMO_FLAG_NIGHT_GLOW = 0x10
 # pixel shaders of WMOs which are opaque regardless of the blend mode, see wmo_material.inc.glsl.
 _WMO_OPAQUE_SHADERS = {3, 4, 5, 12, 14}
 
+# the one with four layers, see create_wmo_blend_material().
+LAYERED_SHADER = 20
+LAYER_SLOTS = ('texture2', 'texture3', 'color3', 'flags3')
+
+
+def is_building_opaque(shader):
+    return shader in _WMO_OPAQUE_SHADERS
+
+
 NIGHT_GLOW = 'WoW Night Glow'
 BAKED_LIGHT = 'WoW Baked Light'
 
@@ -782,7 +791,7 @@ def create_wmo_material(name, images, surface, settings):
         lights.append(b.scale(b.modulate(color, linear_color(night_color)), _night_glow(b)))
 
     try:
-        blend = Blend.OPAQUE if shader in _WMO_OPAQUE_SHADERS else Blend(surface.blend)
+        blend = Blend.OPAQUE if is_building_opaque(shader) else Blend(surface.blend)
     except ValueError:
         blend = Blend.ALPHA
 

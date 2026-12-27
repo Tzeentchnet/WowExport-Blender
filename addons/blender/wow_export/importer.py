@@ -7,6 +7,7 @@ import io
 import json
 import os
 from base64 import b64decode
+from collections import Counter
 from dataclasses import dataclass, field, fields, replace
 from math import radians
 
@@ -14,7 +15,7 @@ import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Quaternion
 
-from . import foliage, materials, rig, skins
+from . import foliage, materials, rig, simple, skins
 from .files import DiskFiles, mark_source
 from .geometry import add_vertex_groups, build_mesh, to_z_up
 from .gltf_reader import Gltf
@@ -26,8 +27,12 @@ from .space import Space
 MAP_HALF = 51200 / 3
 LIQUID_UNIT = 33.33333 / 8
 TERRAIN_UNIT = 1600 / 3 / 256  # half of the distance between vertices
+LIQUID_TEXTURE_SCALE = 0.06  # how often textures of liquids repeat for each yard, see LiquidRenderer.js
 
 _WORLD_YAW = Matrix.Rotation(radians(-90), 4, 'Z')
+
+# in place of the material of a surface which is not imported
+_LEFT_OUT = object()
 
 
 @dataclass
@@ -39,6 +44,7 @@ class ImportSettings:
     uv_animations: bool = True
     vertex_colors: bool = True
     terrain_blending: bool = True
+    simple_materials: bool = False
     import_animations: bool = True
     import_events: bool = True
     import_attachments: bool = True
@@ -64,6 +70,10 @@ class ImportSettings:
 
     # also only for those, if they are for a part of a map rather than its tiles.
     join_tiles: bool = False
+
+    def __post_init__(self):
+        if self.simple_materials:
+            self.emissive_materials = self.uv_animations = self.vertex_colors = False
 
     @classmethod
     def from_operator(cls, operator):
@@ -128,6 +138,8 @@ class Importer:
         self.map_collections = {}
         self.placed_ids = set()
         self.warnings = []
+        self.left_out = Counter()  # by simple materials
+        self.counted = set()
         self.objects = []
 
         render = bpy.context.scene.render
@@ -136,6 +148,10 @@ class Importer:
     def warn(self, message):
         print(f'[wow.export] {message}')
         self.warnings.append(message)
+
+    def _warn_once(self, message):
+        if message not in self.warnings:
+            self.warn(message)
 
     def import_file(self, path):
         extension = os.path.splitext(path)[1].lower()
@@ -297,7 +313,11 @@ class Importer:
                     self.warn(f'material library not found: {obj.mtllib}')
 
             textures = {k: _join(base_dir, v) for k, v in textures.items()}
-            group_materials = self._group_materials(name, obj.groups, meta, textures, base_dir, len(uvs) > 1, attributes)
+            if self.settings.simple_materials and meta.get('fileType') == 'wmo':
+                obj, group_materials = self._simplify_building(obj, meta, textures, base_dir)
+                uvs = obj.uvs
+            else:
+                group_materials = self._group_materials(name, obj.groups, meta, textures, base_dir, len(uvs) > 1, attributes)
 
         positions = self.space.positions(to_z_up(obj.positions))
         normals = None if obj.normals is None else self.space.directions(to_z_up(obj.normals))
@@ -305,7 +325,10 @@ class Importer:
         has_doodads = not name.startswith('adt_') and self.files.exists(csv_path)
 
         # the groups of WMOs are not geosets, those are for each material.
-        batches = {name: list(zip(obj.groups, group_materials))}
+        batches = {name: [entry for entry in zip(obj.groups, group_materials) if entry[1] is not _LEFT_OUT]}
+        if obj.groups and not batches[name] and not has_doodads:
+            raise EmptyObjError('everything in it is an effect')
+
         if separate_geosets and not has_doodads and meta.get('fileType') != 'wmo':
             geosets = {}
             for group, material in batches[name]:
@@ -338,6 +361,12 @@ class Importer:
         OBJ files only have the first UV layer by default, so the second is part of the metadata.
         """
         uvs, attributes = obj.uvs, {}
+        if self.settings.simple_materials:
+            data = meta.get('vertexData') or {}
+            self.left_out['uv_maps'] += max(len(uvs), 2 if data.get('uv') else 0, 1) - 1
+            self.left_out['vertex_colors'] += (obj.colors is not None) + bool(data.get('strength')) + bool(data.get('light'))
+            return uvs[:1], attributes
+
         if obj.colors is not None:
             attributes[materials.BLEND_ATTRIBUTE] = obj.colors
 
@@ -388,8 +417,13 @@ class Importer:
                 fallback = textures.get(group.material)
                 if found is None:
                     result.append(self._textured_material(group.material, fallback))
+                    continue
+
+                layers = [self._m2_layer_from_meta(meta, unit, fallback if i == 0 else None, base_dir) for i, unit in enumerate(found)]
+                if self._is_left_out(simple.is_model_effect(layers[0].blend), layers[0].opacity, group.triangles):
+                    result.append(_LEFT_OUT)
                 else:
-                    result.append(self._m2_material_from_meta(group.material or model_name, meta, found, fallback, base_dir))
+                    result.append(self._m2_material(group.material or model_name, self._image, layers))
 
             return result
 
@@ -401,6 +435,65 @@ class Importer:
             ]
 
         return [self._textured_material(group.material, textures.get(group.material)) for group in groups]
+
+    def _is_left_out(self, is_effect, opacity, triangles):
+        """Whether simple materials can not show a surface, or it is hidden. opacity has the Tracks for it."""
+        if not self.settings.simple_materials or not (is_effect or simple.still_opacity(opacity) == 0):
+            return False
+
+        self.left_out['effect_triangles' if is_effect else 'hidden_triangles'] += len(triangles)
+        return True
+
+    def _count_left_out(self, kind, key):
+        """Count something about a material, which are used by any number of surfaces."""
+        if (kind, key) not in self.counted:
+            self.counted.add((kind, key))
+            self.left_out[kind] += 1
+
+    def _simplify_building(self, obj, meta, textures, base_dir):
+        """The groups of a building and their materials, with a single texture for each triangle."""
+        vertices = simple.LayeredVertices(obj)
+        groups, result = [], []
+        names = {_join(base_dir, t['fileNameExternal']): t.get('mtlName') for t in meta.get('textures', ()) if t.get('fileNameExternal')}
+
+        def add(group, triangles, name, path, surface):
+            groups.append(replace(group, material=name, triangles=triangles))
+            result.append(None if name is None else self._cached(('simple', name, path, surface), lambda: materials.create_wmo_material(
+                _display_name(name), [self._image(path)], surface, self.settings)))
+
+        for group, index in zip(obj.groups, _wmo_material_indexes(meta, obj.groups)):
+            info = meta['materials'][index] if index is not None and index < len(meta.get('materials', ())) else {}
+            shader, blend = info.get('pixelShader', 0), info.get('blendMode', 0)
+            if self._is_left_out(simple.is_building_effect(shader, blend), (), group.triangles):
+                continue
+
+            surface = simple.simplify_building_surface(materials.WMOSurface(shader, blend))
+            if shader != materials.LAYERED_SHADER or obj.colors is None:
+                add(group, group.triangles, group.material, textures.get(group.material), surface)
+                if simple.has_extras(shader):
+                    self._count_left_out('material_layers', (group.material, shader))
+
+                continue
+
+            # walls and floors which are painted with up to four materials.
+            paths = [path if index < len(obj.uvs) else None for index, path in enumerate(self._layer_paths(info, meta, base_dir))]
+            if not any(paths):
+                add(group, group.triangles, group.material, textures.get(group.material), surface)
+                continue
+
+            weights = simple.layer_weights(obj.colors, [path is not None for path in paths])
+            for layer, triangles in simple.split_layers(group.triangles, weights):
+                path = paths[layer]
+                add(group, vertices.use_layer(triangles, layer), names.get(path) or group.material or 'WMO', path, surface)
+
+            self._count_left_out('material_layers', tuple(paths))
+
+        return vertices.apply(groups), result
+
+    def _layer_paths(self, info, meta, base_dir):
+        files = {t['fileDataID']: t.get('fileNameExternal') for t in meta.get('textures', ())}
+        external = [files.get(info.get(slot, 0)) for slot in materials.LAYER_SLOTS]
+        return [path and _join(base_dir, path) for path in external]
 
     def _cached(self, key, create):
         if key not in self.materials:
@@ -417,10 +510,6 @@ class Importer:
             lambda: materials.create_textured_material(
                 _display_name(name), self._image(path), self.settings, blend, extension, threshold),
         )
-
-    def _m2_material_from_meta(self, name, meta, units, fallback, base_dir):
-        layers = [self._m2_layer_from_meta(meta, unit, fallback if index == 0 else None, base_dir) for index, unit in enumerate(units)]
-        return self._m2_material(name, self._image, layers)
 
     def _m2_layer_from_meta(self, meta, unit, fallback, base_dir):
         render = meta['materials'][unit['materialIndex']]
@@ -452,6 +541,17 @@ class Importer:
 
     def _m2_material(self, name, load, layers):
         """layers have whatever identifies their textures, which load turns into images."""
+        if self.settings.simple_materials:
+            surface = simple.simplify_model_surface(layers[0])
+            key = name, tuple(surface.textures)
+            if len(layers) > 1 or layers[0].texture_count > 1:
+                self._count_left_out('material_layers', key)
+
+            if simple.is_model_surface_animated(layers[0]):
+                self._count_left_out('material_animations', key)
+
+            layers = [surface]
+
         # without its texture, a layer would cover the one below.
         layers = [replace(e, textures=e.textures[:4 if e.fades else 3]) for i, e in enumerate(layers) if i == 0 or (e.textures and e.textures[0] is not None)]
         key = ('m2', name, *(
@@ -475,13 +575,13 @@ class Importer:
             external = files.get(file_id)
             return self._image(_join(base_dir, external)) if external else None
 
-        if info.get('pixelShader') == 20:
+        if info.get('pixelShader') == materials.LAYERED_SHADER:
             def create():
-                diffuse = [image(info.get(slot, 0)) for slot in ('texture2', 'texture3', 'color3', 'flags3')]
+                diffuse = [image(info.get(slot, 0)) for slot in materials.LAYER_SLOTS]
                 heights = [image(file_id) for file_id in (list(info.get('runtimeData', ())) + [0] * 4)[:4]]
                 return materials.create_wmo_blend_material(_display_name(name or 'WMO'), diffuse, heights, has_light, self.settings)
 
-            slots = tuple(info.get(slot, 0) for slot in ('texture2', 'texture3', 'color3', 'flags3'))
+            slots = tuple(info.get(slot, 0) for slot in materials.LAYER_SLOTS)
             return self._cached(('wmo20', slots, tuple(info.get('runtimeData', ())), has_light), create)
 
         if name is None:
@@ -647,6 +747,9 @@ class Importer:
             if not layers:
                 return materials.create_textured_material(name, self._image(path), self.settings, extension=extension)
 
+            if self.settings.simple_materials:
+                self._warn_once('the ground has several textures, which simple materials can not have. Export it with baked textures instead')
+
             stem, suffix = os.path.splitext(path)
             alpha_maps = []
             for index in range((len(layers) - 1 + 3) // 4):
@@ -695,7 +798,7 @@ class Importer:
             for instance in (chunk or {}).get('instances') or ():
                 if instance and instance['width'] > 0 and instance['height'] > 0 and instance.get('worldPosition'):
                     positions, triangles = _liquid_surface(instance)
-                    surface = self.space.from_map(positions), triangles
+                    surface = self.space.from_map(positions), triangles, _liquid_uv(positions)
                     key = instance.get('liquidType', 2), instance.get('category')
                     surfaces.setdefault(key, []).append(surface)
 
@@ -718,7 +821,7 @@ class Importer:
 
             positions, triangles = _wmo_liquid_surface(liquid)
             if len(triangles):
-                surface = self.space.positions(positions), triangles
+                surface = self.space.positions(positions), triangles, _liquid_uv(positions)
                 surfaces.setdefault((liquid.get('typeID', 13), liquid.get('category')), []).append(surface)
 
         placements = []
@@ -730,13 +833,17 @@ class Importer:
         return placements
 
     def _liquid_mesh(self, name, liquid_type, category, pieces):
-        """Join surfaces, given as (positions, triangles), of the same type of liquid."""
-        offsets = np.cumsum([0] + [len(positions) for positions, _ in pieces[:-1]])
-        positions = np.concatenate([p for p, _ in pieces])
-        triangles = np.concatenate([t + offset for (_, t), offset in zip(pieces, offsets)])
+        """Join surfaces, given as (positions, triangles, uvs), of the same type of liquid."""
+        offsets = np.cumsum([0] + [len(positions) for positions, _, _ in pieces[:-1]])
+        positions = np.concatenate([p for p, _, _ in pieces])
+        triangles = np.concatenate([t + offset for (_, t, _), offset in zip(pieces, offsets)])
+
+        # textures repeat, so they still fit to those of other tiles without the whole part of the numbers.
+        uvs = np.concatenate([uv for _, _, uv in pieces])
+        uvs -= np.floor(uvs.min(axis=0))
         material = materials.liquid_material(liquid_type, category) if self.settings.import_textures else None
 
-        mesh, used = build_mesh(name, positions, None, (), [(triangles, material)])
+        mesh, used = build_mesh(name, positions, None, [uvs], [(triangles, material)])
         mesh.shade_smooth()
         return mesh, used
 
@@ -756,7 +863,7 @@ class Importer:
         collection = self._child_collection(self.collection, name)
         skeleton = rig.create_rig(scene.bones, name, collection) if scene.bones else None
         with_animations = skeleton is not None and settings.import_animations
-        tracks = _surface_tracks(scene.tracks, skeleton if with_animations else None)
+        tracks = _surface_tracks(scene.tracks, skeleton if with_animations and not settings.simple_materials else None)
 
         images = {}
 
@@ -770,13 +877,22 @@ class Importer:
 
         # geosets which share their vertices can be joined; equipment brings its own.
         batches = {}
-        for mesh in scene.meshes:
+        meshes = [mesh for mesh in scene.meshes if not self._is_mesh_left_out(mesh, tracks)]
+        if scene.meshes and not meshes:
+            self.warn('everything in this model is an effect, so nothing is left of it with simple materials')
+
+        for mesh in meshes:
             name_key = mesh.name if settings.separate_geosets and not scene.skins else None
             batches.setdefault((name_key, mesh.vertices), []).append(mesh)
 
         root = skeleton.object if skeleton else None
         for (_, index), meshes in batches.items():
             vertices = scene.vertices[index]
+            if settings.simple_materials:
+                self.left_out['uv_maps'] += max(len(vertices.uvs), 1) - 1
+                self.left_out['vertex_colors'] += (vertices.glow is not None) + (vertices.light is not None)
+                vertices = replace(vertices, uvs=vertices.uvs[:1], glow=None, light=None)
+
             if scene.skins:
                 obj, used = self._skins_object(scene, path, name, vertices, meshes, collection, load, tracks)
             else:
@@ -877,6 +993,14 @@ class Importer:
 
         return obj, used
 
+    def _is_mesh_left_out(self, mesh, tracks):
+        if mesh.state:
+            opacity = [tracks[index] for index in mesh.state.get('opacity', ())]
+            return self._is_left_out(simple.is_model_effect(mesh.state['blend']), opacity, mesh.triangles)
+
+        state = mesh.building_state
+        return bool(state) and self._is_left_out(simple.is_building_effect(state['shader'], state['blend']), (), mesh.triangles)
+
     def _model_material(self, scene, path, mesh, load, tracks, skin=None):
         """skin is the index of one, if there are several."""
         if not self.settings.import_textures or not scene.materials:
@@ -899,12 +1023,18 @@ class Importer:
             return self._m2_material(name, load, layers)
 
         state = mesh.building_state
-        if state and state['images'][0] >= 0 and state['shader'] != 20:
+        if state and state['images'][0] >= 0 and state['shader'] != materials.LAYERED_SHADER:
             sources = _sources(state['images'])
             vertices = scene.vertices[mesh.vertices]
             surface = materials.WMOSurface(
                 state['shader'], state['blend'], state['flags'], state['nightColor'],
                 len(vertices.uvs) > 1, vertices.glow is not None, vertices.light is not None and self.settings.vertex_colors)
+            if self.settings.simple_materials:
+                if simple.has_extras(surface.shader):
+                    self._count_left_out('material_layers', (base.name, surface.shader))
+
+                surface = simple.simplify_building_surface(surface)
+
             return self._cached(('wmo', base.name, tuple(sources), surface), lambda: materials.create_wmo_material(
                 base.name, [None if i is None else load(i) for i in sources], surface, self.settings))
 
@@ -1105,6 +1235,10 @@ def _wmo_liquid_surface(liquid):
     tiles = np.array(liquid['tiles'], dtype=np.uint8)
     corner = (y[:-1, :-1] * columns + x[:-1, :-1]).ravel()
     return positions, _grid_triangles(corner[(tiles & 0xF) != 0xF], columns)
+
+
+def _liquid_uv(positions):
+    return positions[:, :2] * LIQUID_TEXTURE_SCALE
 
 
 def _grid_triangles(corner, row):

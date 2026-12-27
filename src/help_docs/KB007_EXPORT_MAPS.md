@@ -79,6 +79,8 @@ WowExport-Blender offers a number of different quality options for terrain expor
 ### Terrain Baking
 `Low (1k)`, `Medium (4k)`, `High (8k)` and `Ultra (16k)` use a pre-baking method where the terrain textures are blended together to produce a finalized PNG for your terrain tile.
 
+Use one of these if you enabled `Simple Materials` in the settings, as the ground can then have only one texture. See [KB012](::KB012).
+
 For the `Low` and `Medium` options, these are produced as a single texture file. For the `High` and `Ultra` settings, this produces multiple texture files which are mapped together via the UV map in the `.obj` file. To get a single file instead, disable `Split Large Terrain Maps` in the settings.
 
 In contrast to the appealing quality names, such as `Ultra`, terrain baking has two major flaws. First, the quality will never match the in-game quality, and secondly the file sizes are considerably large.

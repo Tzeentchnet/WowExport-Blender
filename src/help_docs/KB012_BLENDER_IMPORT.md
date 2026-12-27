@@ -1,4 +1,4 @@
-! blender extension import animations events sky skies time day night glow emission windows night light dark rooms interior vertex colors billboards flares cameras particles foliage geosets collision materials units metres front origin custom properties scripts file id
+! blender extension import animations events sky skies time day night glow emission windows night light dark rooms interior vertex colors billboards flares cameras particles foliage geosets collision materials units metres front origin custom properties scripts file id simple game engine unity unreal godot bevy uv
 # KB012: Importing into Blender
 This article is about our extension for Blender 5.0 and newer. If you do not have it yet, see [KB011](::KB011).
 
@@ -34,6 +34,7 @@ The import dialog has these sections. The most useful options are:
 - `Pack Into .blend`: Stores textures inside your `.blend` file. Otherwise, do not move or delete the exported images.
 - `Emissive Blend Modes`: Makes glowing surfaces emit light. Disable this if you are going to export to other software.
 - `Vertex Colors`: Lights rooms like in the game, and adds the shading of terrain. See below.
+- `Simple Materials`: Only uses what other software understands, see below.
 
 **Maps and WMOs**
 - `WMOs`, `Doodads`, `Game Objects`, `Liquids` and `Foliage`: Choose what is placed on map tiles.
@@ -123,6 +124,15 @@ Objects on map tiles and in buildings have these `Custom Properties`, for use in
 - `wow_game_object_id`: For game objects, their ID in the `GameObjects` table.
 
 Export files of version 0.3.3 or older again to get all of them.
+
+## Using Models in Other Software
+The materials in Blender look like the game, but game engines and most other software only understand simple ones. Enable `Simple Materials` when you import a model, or in the settings of WowExport-Blender for `.blend` files. Each surface then has:
+
+- A single texture and UV map, and no vertex colors.
+- The color and opacity that it has while standing.
+- No reflections, moving textures or glows. Surfaces which are nothing but an effect are left out, and so are those which are only visible in some animations.
+
+Walls and rocks which blend several textures have the one that covers most of each triangle. The ground of maps needs to be exported with baked or minimap textures, as `Alpha Maps` blend them in the material.
 
 ## Changing the Foliage
 Select the terrain or one of its plants, and open the `wow.export` tab in the sidebar.

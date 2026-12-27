@@ -1,4 +1,4 @@
-! characters creatures npc mounts pets looks models animations size scale cameras portrait particles geosets equipment armor weapons empty expert gltf obj stl attachments pose units metres yards front direction
+! characters creatures npc mounts pets looks models animations size scale cameras portrait particles geosets equipment armor weapons empty expert gltf obj stl attachments pose units metres yards front direction simple materials game engine
 # KB014: Exporting Characters and Creatures
 Characters are created in the `Characters` tab, and NPCs and monsters are in the `Creatures` tab. What players can collect is in the `Mounts & Pets` tab. The `Models` tab has all models in the game, which includes both, but without their equipment.
 
@@ -50,6 +50,11 @@ These options are next to `Export attachment points`, and are for glTF, GLB and 
 The game is in yards, and its models face +X in Blender. Blender and most game engines use metres, and models for them usually face -Y. To not have to scale and turn everything yourself, change `Units of Exports` and `Front of Exports` in the settings.
 
 They apply to all glTF, GLB and Blend files of models, including their animations, attachment points, cameras and particle emitters. OBJ and STL files stay as they are. -Y in Blender is +Z in glTF files, which is what the format has as the front.
+
+## Simple Materials
+Many surfaces have reflections, glows or several textures, which most software can't show. Some game engines do not accept models with several UV maps or vertex colors at all. Enable `Simple Materials` in the settings to give each surface a single texture and UV map in glTF, GLB and Blend files, and to leave out everything else. See [KB012](::KB012) for what this includes.
+
+Without it, these files have everything that the Blender extension needs to look like the game.
 
 ## Geosets
 The parts of a model that can be switched on and off are called geosets, such as hairstyles, beards, gloves and capes. Only the enabled ones are exported.

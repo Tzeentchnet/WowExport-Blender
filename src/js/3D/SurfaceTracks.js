@@ -74,17 +74,18 @@ class SurfaceTracks {
 	 * @param {M2Loader} model.m2
 	 * @param {Array} model.animations
 	 * @param {function} model.get_source - Maps the index of an animation to { colors, weights, index } with its tracks.
+	 * @param {object} [model.still_source] - The same for how surfaces look when they are not animated, which is Stand if left out.
 	 * @param {boolean} is_animated - Without this, everything is as it is during Stand.
 	 * @returns {function} Gets { tint, opacity, glow, fades } for a texture unit, which are indices of
 	 * this.tracks. Fades are for the second and third texture, null if these are at full strength.
 	 */
-	addModel({ m2, animations, get_source }, is_animated) {
-		const stand_index = Math.max(animations.findIndex(e => e.id === 0 && e.variationIndex === 0), 0);
+	addModel({ m2, animations, get_source, still_source }, is_animated) {
+		still_source ??= get_source(Math.max(animations.findIndex(e => e.id === 0 && e.variationIndex === 0), 0));
 		const known = new Map();
 
 		const add = (key, get_track, kind) => {
 			if (!known.has(key)) {
-				const track = this._describe(animations, stand_index, get_source, get_track, kind, is_animated);
+				const track = this._describe(animations, still_source, get_source, get_track, kind, is_animated);
 				known.set(key, track === null ? undefined : this._addTrack(track));
 			}
 
@@ -125,9 +126,8 @@ class SurfaceTracks {
 	 * @private
 	 * @returns {object|null} null if the track has no effect.
 	 */
-	_describe(animations, stand_index, get_source, get_track, { convert, neutral, get_still_value }, is_animated) {
-		const stand_source = get_source(stand_index);
-		const track = get_track(stand_source);
+	_describe(animations, still_source, get_source, get_track, { convert, neutral, get_still_value }, is_animated) {
+		const track = get_track(still_source);
 		const interpolation = track?.interpolation === 0 ? 'STEP' : 'LINEAR';
 
 		// this loops on its own, no matter which animation is playing
@@ -140,7 +140,7 @@ class SurfaceTracks {
 			return is_equal(value, neutral) ? null : { value };
 		}
 
-		const value = get_still_value(get_keyframes(track, stand_source.index, convert)?.values) ?? neutral;
+		const value = get_still_value(get_keyframes(track, still_source.index, convert)?.values) ?? neutral;
 		if (is_animated) {
 			const keyframes = animations.map((_, i) => {
 				const source = get_source(i);

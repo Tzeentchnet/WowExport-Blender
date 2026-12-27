@@ -112,6 +112,7 @@ class ImportOptions:
     emissive_materials: BoolProperty(name='Emissive Blend Modes', description='Recreate additive and unlit materials with emission shaders. Disable if exporting to other software', default=True)
     uv_animations: BoolProperty(name='Texture Animations', description='Animate scrolling and rotating textures', default=True)
     vertex_colors: BoolProperty(name='Vertex Colors', description='Light rooms like in the game with the light which is baked into buildings, and add the shading of terrain', default=True)
+    simple_materials: BoolProperty(name='Simple Materials', description='Only have what other software understands: one texture and UV map for each surface, and no reflections, vertex colors or animated materials. Glows and other effects are left out', default=False)
     terrain_blending: BoolProperty(name='Blend Terrain Layers', description='Blend terrain textures using exported alpha maps', default=True)
     import_animations: BoolProperty(name='Animations', description='Create an Action for every exported animation (glTF/GLB)', default=True)
     import_events: BoolProperty(name='Animation Events', description='Mark footsteps, attack hits and other events with pose markers in each Action (glTF/GLB)', default=True)
@@ -137,7 +138,7 @@ _SECTIONS = (
         'import_animations', 'import_events', 'import_attachments', 'import_billboards', 'import_particles', 'import_cameras',
         'import_collision', 'separate_geosets', 'geoset_groups',
     )),
-    ('Materials', ('import_textures', 'pack_textures', 'use_alpha', 'emissive_materials', 'uv_animations', 'vertex_colors')),
+    ('Materials', ('import_textures', 'pack_textures', 'simple_materials', 'use_alpha', 'emissive_materials', 'uv_animations', 'vertex_colors')),
     ('Maps and WMOs', (
         'import_wmo', 'import_wmo_sets', 'set_collections', 'import_m2', 'import_gobj', 'import_liquid',
         'import_foliage', 'terrain_blending', 'allow_duplicates',

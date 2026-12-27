@@ -41,12 +41,14 @@ Models, creatures, mounts, pets, decor, characters and maps can be exported stra
 
 Models are built in Blender directly, without a glTF file in between. A detailed human with all of its 424 animations takes about 4 seconds this way, instead of 7.5 seconds. This was measured in Blender 5.3 on a Ryzen 7 9800X3D, and does not include starting Blender, which is done once for each export.
 
+For game engines, the settings can change units to metres, turn models to another front, and give each surface a single texture and UV map with **Simple Materials**. This also applies to glTF and GLB files.
+
 **Batch Blends** puts every skin of a model in one file. A menu in Blender switches between them, changing geosets and textures like the skin list in the app does.
 
 ### AI assistants
 AI assistants such as Claude can use the app for you, with an [MCP](https://modelcontextprotocol.io) server that is included. Ask for something like "export a murloc with all of its skins as a .blend file", and the app opens in the background and does it.
 
-They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. To choose between several of them, they look at a picture with up to 16 at once. They can also export a part of a map, such as a town, as a single `.blend` file. Everything stays on your computer: files are only created in your export directory, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
+They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. To choose between several of them, they look at a picture with up to 16 at once. They can also export a part of a map, such as a town, as a single `.blend` file, and models for games with only the animations you need. Everything stays on your computer: files are only created in your export directory, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
 
 ### Previews and map viewer
 - Previews of models show their shine, glows and moving textures, such as lanterns and the glowing eyes of blood elves.

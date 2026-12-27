@@ -24,6 +24,7 @@ const GLTFWriter = require('../writers/GLTFWriter');
 const JSONWriter = require('../writers/JSONWriter');
 const { ExportSpace } = require('../ExportSpace');
 const ExportHelper = require('../../casc/export-helper');
+const SimpleMaterials = require('../SimpleMaterials');
 const M2Exporter = require('./M2Exporter');
 const M3Exporter = require('./M3Exporter');
 const constants = require('../../constants');
@@ -521,6 +522,26 @@ class WMOExporter {
 		const group_lights = groups.map(group => get_baked_light(this.wmo, group));
 		const baked_light = group_lights.some(light => light !== null) ? new Float32Array(nInd * 3) : null;
 
+		// With simple materials, everything has the first UV map. Where one of the others is needed, copies
+		// of the vertices have it instead.
+		const use_layer = (group, triangles, layer, ofs) => {
+			if (layer === 0)
+				return triangles.map(index => index + ofs);
+
+			const copies = new Map();
+			return triangles.map(index => {
+				if (!copies.has(index)) {
+					const start = (index + ofs) * 3;
+					copies.set(index, vertices.length / 3);
+					vertices.push(...vertices.slice(start, start + 3));
+					normals.push(...normals.slice(start, start + 3));
+					uv_maps[0].push(...group.uvs[layer].slice(index * 2, index * 2 + 2));
+				}
+
+				return copies.get(index);
+			});
+		};
+
 		// Iterate over groups again and fill the allocated arrays.
 		let indOfs = 0;
 		for (const [group_index, group] of groups.entries()) {
@@ -563,13 +584,26 @@ class WMOExporter {
 			// Load all render batches into the mesh.
 			for (let bI = 0, bC = group.renderBatches.length; bI < bC; bI++) {
 				const batch = group.renderBatches[bI];
-				const indices = new Array(batch.numFaces);
+				const matID = ((batch.flags & 2) === 2) ? batch.possibleBox2[2] : batch.materialID;
+				const material = this.wmo.materials[matID];
 
+				if (core.config.exportSimpleMaterials && get_pixel_shader(material) === WMOShaderMapper.WMOPixelShader.MapObjDFShader && group.colors2) {
+					const layers = [material.texture2, material.texture3, material.color3, material.flags3]
+						.map((id, layer) => group.uvs?.[layer] && texMaps.textureMap.get(id)?.matName);
+
+					if (layers.some(name => name)) {
+						const triangles = Array.from(group.indices.slice(batch.firstFace, batch.firstFace + batch.numFaces));
+						for (const [layer, indices] of SimpleMaterials.split_layers(triangles, group.colors2, layers.map(name => name !== undefined)))
+							gltf.addMesh(groupName + bI + '_' + layer, use_layer(group, indices, layer, indOfs), layers[layer], undefined, get_gltf_surface(material), undefined, get_render_state(material, texMaps.textureMap));
+
+						continue;
+					}
+				}
+
+				const indices = new Array(batch.numFaces);
 				for (let i = 0; i < batch.numFaces; i++)
 					indices[i] = group.indices[batch.firstFace + i] + indOfs;
 
-				const matID = ((batch.flags & 2) === 2) ? batch.possibleBox2[2] : batch.materialID;
-				const material = this.wmo.materials[matID];
 				gltf.addMesh(groupName + bI, indices, texMaps.materialMap.get(matID), undefined, get_gltf_surface(material), undefined, get_render_state(material, texMaps.textureMap));
 			}
 

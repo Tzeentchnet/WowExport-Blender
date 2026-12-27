@@ -12,11 +12,14 @@ const listfile = require('../casc/listfile');
 const ExportHelper = require('../casc/export-helper');
 const model_utils = require('../ui/model-viewer-utils');
 const AnimMapper = require('../3D/AnimMapper');
+const AnimationSelection = require('../3D/AnimationSelection');
+const AttachmentMapper = require('../3D/AttachmentMapper');
+const BoneMapper = require('../3D/BoneMapper');
+const EventMapper = require('../3D/EventMapper');
 const GeosetMapper = require('../3D/GeosetMapper');
 const { get_display_texture_index } = require('../3D/ReplaceableTextures');
-const M2Loader = require('../3D/loaders/M2Loader');
 const M3Loader = require('../3D/loaders/M3Loader');
-const SKELLoader = require('../3D/loaders/SKELLoader');
+const { NO_GLOBAL_SEQUENCE } = require('../3D/loaders/M2Generics');
 const WMOLoader = require('../3D/loaders/WMOLoader');
 const M2Exporter = require('../3D/exporters/M2Exporter');
 const M2RendererGL = require('../3D/renderers/M2RendererGL');
@@ -30,7 +33,7 @@ const { get_page_params } = require('./params');
 const { get_page, format_float } = require('./search');
 const { get_game } = require('./game');
 const { find_file, search_files } = require('./files');
-const { MODEL_EXPORT_PARAMS, export_items, get_export_options } = require('./export-session');
+const { RIGGED_FORMATS, MODEL_EXPORT_PARAMS, export_items, get_export_options } = require('./export-session');
 const pictures = require('./pictures');
 
 const { MODEL_TYPE_M2, MODEL_TYPE_M3, MODEL_TYPE_WMO, EXPORT_EXTENSIONS } = model_utils;
@@ -127,6 +130,8 @@ const read_model = async (reference) => {
 
 const get_file_name = (file_data_id) => listfile.getByID(file_data_id) ?? listfile.formatUnknownFile(file_data_id);
 
+const round = value => Math.round(value * 1000) / 1000 + 0;
+
 const format_bounds = (min, max) => ({ min: min.map(format_float), max: max.map(format_float) });
 
 const get_displays = (file_data_id) => {
@@ -162,39 +167,123 @@ const find_skin = (model, reference) => {
 };
 
 /**
- * Get the animations of an M2, which can also be in its skeleton.
- * @param {M2Loader} m2
+ * Get the animations that exports of an M2 have.
+ * @param {M2Exporter} exporter
  * @returns {Promise<object[]>}
  */
-const get_animations = async (m2) => {
-	const sources = [];
-	let skeleton_id = m2.skeletonFileID;
+const get_animations = async (exporter) => {
+	const { animations } = await exporter.loadRig();
+	const own = exporter.child_rig.animations;
 
-	while (skeleton_id > 0) {
-		const skeleton = new SKELLoader(await get_game().getFile(skeleton_id));
-		await skeleton.load();
+	const result = new Map();
+	for (const { id, variationIndex, duration } of animations ?? []) {
+		const animation = result.get(id);
+		if (animation !== undefined) {
+			animation.variations++;
+			continue;
+		}
 
-		sources.push(skeleton.animations ?? []);
-		skeleton_id = skeleton.parent_skel_file_id;
+		// some races have their own version of an animation, which can be longer or shorter.
+		const own_animation = own.find(e => e.id === id && e.variationIndex === variationIndex);
+		result.set(id, { name: AnimMapper.get_anim_name(id), id, milliseconds: own_animation?.duration ?? duration, variations: 1 });
 	}
 
-	if (sources.length === 0)
-		sources.push(m2.animations ?? []);
+	return [...result.values()].sort((a, b) => a.id - b.id);
+};
 
-	const animations = new Map();
-	for (const { id, variationIndex, duration } of sources.flat()) {
-		const animation = animations.get(id);
-		if (animation === undefined)
-			animations.set(id, { name: AnimMapper.get_anim_name(id), id, milliseconds: duration, variations: new Set([variationIndex]) });
-		else
-			animation.variations.add(variationIndex);
+/**
+ * Get the times of each event of an animation, by its name.
+ * @param {Array<{ id: string, time: number }>} events
+ * @returns {object|undefined} undefined if there are none
+ */
+const describe_events = (events) => {
+	const times = {};
+	for (const { id, time } of events)
+		(times[EventMapper.get_event_name(id)] ??= []).push(time);
+
+	return events.length > 0 ? times : undefined;
+};
+
+/**
+ * Get where a point of a model is at the start of an animation. At rest, points for a rider or
+ * a shield are often far from where they are in the game.
+ * @param {object[]} bones
+ * @param {number} index - Bone that it belongs to
+ * @param {number[]} position - Position at rest, with Y pointing up
+ * @param {number} animation - Index of the animation
+ * @returns {number[]} in yards, with Z pointing up like in the game
+ */
+const get_posed_position = (bones, index, position, animation) => {
+	const get_value = (track, fallback) => (track.globalSeq === NO_GLOBAL_SEQUENCE ? track.values[animation] : track.values[0])?.[0] ?? fallback;
+
+	for (let bone = bones[index]; bone !== undefined; bone = bones[bone.parentBone]) {
+		const { pivot, translation, rotation, scale } = bone;
+		const offset = get_value(translation, [0, 0, 0]);
+		const factor = get_value(scale, scale.values[0]?.[0] ?? [1, 1, 1]);
+		const [x, y, z, w] = get_value(rotation, [0, 0, 0, 1]);
+
+		const [px, py, pz] = position.map((value, i) => (value - pivot[i]) * factor[i]);
+		const [tx, ty, tz] = [2 * (y * pz - z * py), 2 * (z * px - x * pz), 2 * (x * py - y * px)];
+		const rotated = [
+			px + w * tx + y * tz - z * ty,
+			py + w * ty + z * tx - x * tz,
+			pz + w * tz + x * ty - y * tx
+		];
+
+		position = rotated.map((value, i) => value + pivot[i] + offset[i]);
 	}
 
-	return [...animations.values()].sort((a, b) => a.id - b.id).map(animation => ({ ...animation, variations: animation.variations.size }));
+	const [x, y, z] = position;
+	return [x, -z, y];
+};
+
+/**
+ * Get what else exports of an M2 have for games.
+ * @param {M2Exporter} exporter
+ * @param {{ limit: number, offset?: number }} page
+ * @returns {Promise<{ animations: object, bones: object, attachments: object }>}
+ */
+const describe_rig = async (exporter, page) => {
+	const rig = await exporter.loadRig();
+
+	// only the animations on this page are loaded, as there can be hundreds.
+	const sorted = [...rig.animations].sort((a, b) => a.id - b.id || a.variationIndex - b.variationIndex);
+	const { total, items } = get_page(sorted, page, animation => ({ name: AnimationSelection.get_animation_name(animation) }));
+	const selection = new AnimationSelection(rig.animations, items);
+	await exporter.loadAnimations(selection);
+
+	const { animations, events } = exporter.getAnimations(selection);
+	const get_bone_name = index => BoneMapper.get_bone_name(rig.bones[index].boneID, index, rig.bones[index].boneNameCRC);
+	const bone_names = [...rig.bones.keys()].map(get_bone_name);
+
+	return {
+		animations: {
+			total,
+			items: animations.map((animation, index) => ({
+				name: selection.chosen[index].name,
+				id: animation.id,
+				milliseconds: animation.duration,
+				blend_in: animation.blendTimeIn,
+				blend_out: animation.blendTimeOut || undefined,
+				speed: round(animation.movespeed) || undefined,
+				events: describe_events(events[index])
+			}))
+		},
+		bones: {
+			total: bone_names.length,
+			named: get_page(bone_names.filter((name, index) => name !== 'bone_' + index), page)
+		},
+		attachments: get_page(exporter.getAttachments(), page, ({ id, bone, position }) => ({
+			name: AttachmentMapper.get_attachment_name(id),
+			bone: bone_names[bone],
+			position: get_posed_position(rig.bones, bone, position, selection.stand).map(round)
+		}))
+	};
 };
 
 const describe_m2 = async (model, page) => {
-	const m2 = new M2Loader(model.data);
+	const exporter = new M2Exporter(model.data, [], model.file_data_id);
+	const { m2 } = exporter;
 	await m2.load();
 
 	const skin = await m2.getSkin(0);
@@ -217,8 +306,8 @@ const describe_m2 = async (model, page) => {
 		bounds: format_bounds(m2.boundingBox.min, m2.boundingBox.max),
 		skins: get_page(model_utils.get_skins(model.file_data_id, get_displays(model.file_data_id)), page, describe_skin),
 		geosets: get_page([...geosets.values()], page),
-		animations: get_page(await get_animations(m2), page),
-		textures: get_page([...new Set(textures.map(texture => get_file_name(texture.fileDataID)))], page)
+		textures: get_page([...new Set(textures.map(texture => get_file_name(texture.fileDataID)))], page),
+		...(page.details ? await describe_rig(exporter, page) : { animations: get_page(await get_animations(exporter), page) })
 	};
 };
 
@@ -387,6 +476,9 @@ const export_model = async (session, model, choice) => {
 			options.wmo_group_mask = masks.groups?.map(group => ({ ...group, groupIndex: group.id }));
 			options.wmo_set_mask = masks.doodad_sets;
 		}
+
+		if (model.type !== MODEL_TYPE_M2 && RIGGED_FORMATS.includes(format) && core.config.modelsExportAnimationList)
+			recorder.warn('Models of the type %s have no animations.', TYPE_NAMES.get(model.type));
 	} else if (model.type === MODEL_TYPE_M2) {
 		options.variant_textures = choice.skin?.display.textures;
 	}
@@ -511,11 +603,12 @@ const search_models = {
 
 const describe_model = {
 	title: 'Describe a model',
-	description: 'Get details about a model: the skins to choose from, geosets (parts that can be hidden), animations, and for buildings the groups and doodad sets. Bounds are in yards, with Z pointing up.',
+	description: 'Get details about a model: the skins to choose from, geosets (parts that can be hidden), animations, and for buildings the groups and doodad sets. Bounds are in yards, with Z pointing up. With details, also attachment points, bones and events, for use in a game.',
 	params: {
 		type: 'object',
 		properties: {
 			model: MODEL_PARAM,
+			details: { type: 'boolean', description: 'For M2 models, also get the names of bones, attachment points with their bone and their position when standing (attach_Shield is where the rider of a mount sits), and for animations the speed in yards per second, and blend times and events in milliseconds, without those which are 0. This lists each variation of an animation, with the name that options.animations has for it.' },
 			...get_page_params(50, 1000)
 		},
 		required: ['model']
@@ -527,6 +620,8 @@ const describe_model = {
 
 		const model = await read_model(params.model);
 		const describe = { M2: describe_m2, M3: describe_m3, WMO: describe_wmo }[TYPE_NAMES.get(model.type)];
+		if (model.type !== MODEL_TYPE_M2)
+			reject_params(model, params, ['details']);
 
 		return {
 			file: model.file,

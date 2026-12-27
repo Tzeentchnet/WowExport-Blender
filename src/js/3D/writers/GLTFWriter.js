@@ -17,6 +17,7 @@ const BufferWrapper = require('../../buffer');
 const BoneMapper = require('../BoneMapper');
 const AttachmentMapper = require('../AttachmentMapper');
 const AnimMapper = require('../AnimMapper');
+const SimpleMaterials = require('../SimpleMaterials');
 const { ModelWriter, MAX_INTERPOLATION, is_looping, get_loop_keyframes, get_billboard, look_at } = require('./ModelWriter');
 const log = require('../../log');
 
@@ -155,6 +156,9 @@ class GLTFWriter extends ModelWriter {
 
 		if (!overwrite && format === 'gltf' && await generics.fileExists(outBIN))
 			return;
+
+		if (core.config.exportSimpleMaterials)
+			SimpleMaterials.simplify(this);
 
 		// only files which differ from those of earlier versions say so.
 		const space = this.space.is_default ? undefined : { units: this.space.units, front: this.space.front };
@@ -345,9 +349,12 @@ class GLTFWriter extends ModelWriter {
 						{
 							"samplers" : [],
 							"channels" : [],
-							"name" : AnimMapper.get_anim_name(animation.id) + " (ID " + animation.id + " variation " + animation.variationIndex + ")",
+							"name" : animation.export_name ?? AnimMapper.get_anim_name(animation.id) + " (ID " + animation.id + " variation " + animation.variationIndex + ")",
 							// what glTF has no place for, for use by the Blender extension
-							"extras": { wow_export: this._get_animation_info(index) }
+							"extras": { wow_export: {
+								...this._get_animation_info(index),
+								...(animation.export_name && { id: animation.id, variation: animation.variationIndex })
+							} }
 						}
 					);
 				}
@@ -611,9 +618,11 @@ class GLTFWriter extends ModelWriter {
 					baseColorTexture: {
 						index: texture
 					},
+					baseColorFactor: surface?.color,
 					metallicFactor: 0
 				},
-				...surface
+				...surface,
+				color: undefined
 			}));
 		}
 
@@ -1161,6 +1170,10 @@ class GLTFWriter extends ModelWriter {
 				}
 			}
 		}
+
+		// lists of glTF files must not be empty, for models which are only effects or have no surfaces at all.
+		if (root.meshes.length === 0)
+			root.meshes = undefined;
 
 		const bin_combined = BufferWrapper.concat(bins);
 		root.buffers[0].byteLength = bin_combined.byteLength;

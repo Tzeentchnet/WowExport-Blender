@@ -69,6 +69,7 @@ const MAP_OPTIONS = {
 	holes: { settings: ['mapsIncludeHoles'], formats: CONVERTED_FORMATS, description: 'Leave out terrain where caves and cellars have their entrance. Not for RAW.' },
 	textures: { ...MODEL_OPTIONS.textures, formats: MAP_FORMATS, description: 'Include textures of buildings and objects.' },
 	alpha: MODEL_OPTIONS.alpha,
+	simple_materials: { ...MODEL_OPTIONS.simple_materials, formats: ['BLEND'], description: 'Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. The terrain needs baked or minimap textures for this.' },
 	collision: { ...MODEL_OPTIONS.collision, formats: CONVERTED_FORMATS, description: 'Include collision of buildings and objects, which is in a hidden collection of BLEND files.' },
 	related_files: { ...MODEL_OPTIONS.related_files, description: 'Include the files which buildings and objects consist of, such as their textures and skeletons, if the format is RAW.' }
 };

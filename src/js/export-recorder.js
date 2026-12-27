@@ -13,6 +13,7 @@ const log = require('./log');
  * @typedef {object} ExportRecord
  * @property {Set<string>} files - Paths of everything that was written.
  * @property {string[]} warnings - Problems which did not stop the export.
+ * @property {Object<string, number>} left_out - How much simple materials left out, by what it is.
  */
 
 /** @type {ExportRecord|null} */
@@ -27,7 +28,7 @@ const record = async (callback) => {
 	if (active !== null)
 		throw new Error('Another export is already being recorded');
 
-	active = { files: new Set(), warnings: [] };
+	active = { files: new Set(), warnings: [], left_out: {} };
 
 	try {
 		return await callback(active);
@@ -53,4 +54,19 @@ const warn = (...parameters) => {
 	active?.warnings.push(util.format(...parameters));
 };
 
-module.exports = { record, add_file, warn };
+/**
+ * Log what simple materials left out, which is what the user or caller asked for.
+ * @param {string} name - Of the file
+ * @param {Object<string, number>} counts
+ */
+const leave_out = (name, counts) => {
+	const entries = Object.entries(counts).filter(([, count]) => count > 0);
+	if (entries.length === 0)
+		return;
+
+	log.write('Simple materials left out of %s: %s', name, entries.map(([key, count]) => count + ' ' + key.replaceAll('_', ' ')).join(', '));
+	for (const [key, count] of active === null ? [] : entries)
+		active.left_out[key] = (active.left_out[key] ?? 0) + count;
+};
+
+module.exports = { record, add_file, warn, leave_out };

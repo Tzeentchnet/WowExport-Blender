@@ -3,6 +3,10 @@
 - Added `Units of Exports` and `Front of Exports` to the settings, to export in metres instead of yards, and with models facing +Y or -Y instead of +X. They are for models in .blend, glTF and GLB files, and for map tiles in .blend files. AI assistants can choose them for each export.
 - Added a choice of the origin for map tiles which AI assistants export as .blend files. Without it, they can be thousands of yards away from the center of the scene.
 - Added parts of maps to what AI assistants can export. They get everything around a position, such as a town, as a single .blend file, no matter which map tiles it is on.
+- Added `Simple Materials` to the settings, for game engines and other software that can't show everything the game does. Each surface has a single texture and UV map, and reflections, glows and other effects are left out. It is for .blend, glTF and GLB files, and is also in the import options of the Blender extension. AI assistants can choose it for each export, and are told what was left out.
+- Added a choice of animations to what AI assistants can export, instead of all or none. They can also give them new names, and these files are often much smaller.
+- Added more details about models for AI assistants: the names of bones, attachment points such as where riders sit, and the speed, blend times and events of animations.
+- Added a UV map to water and other liquids in Blender, for using your own textures.
 - Added which file of the game each object is to buildings and map tiles in Blender, as custom properties. Scripts can use them to find or replace objects.
 - Fixed previews in other tabs not working until the app is restarted, after choosing certain races in the Characters tab such as Dracthyr.
 - Fixed terrain being lit from the wrong side in exports of maps, which made some mountains black in renders. Maps have to be exported again for this.
@@ -10,6 +14,7 @@
 - Fixed buildings and objects at the edge of map tiles being in several .blend files if these tiles are exported together. They are now only in one of them.
 - Fixed terrain in .blend files having the wrong textures if `Split Alpha Maps` is disabled.
 - Fixed the original Blender add-on importing only one of the game objects on each map tile. Export the tiles again for this.
+- Fixed GLB and glTF files of models without any surfaces being rejected by some software.
 - Fixed STL files being mirrored, with weapons in the other hand and text the wrong way around. Models which you already made from them are mirrored as well.
 
 ## 0.3.3 (26-12-2026)

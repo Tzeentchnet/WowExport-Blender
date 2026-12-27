@@ -21,6 +21,12 @@ const FARM = 'world/wmo/azeroth/buildings/human_farm/farm.wmo';
 const OLD_FARM = 'world/wmo/azeroth/buildings/duskwood_human_farm/humanfarm_ab.wmo';
 const ICON = 'interface/icons/inv_sword_39.blp';
 
+// has reflections, effects around it and a surface which is only visible in some animations
+const VOIDWALKER = 'creature/voidwalkeroutland/voidwalker_outland.m2';
+
+// its rocks blend several textures
+const BRIDGE = 'world/wmo/expansion09/exterior/10xt_exterior_rockbridge08.wmo';
+
 // a mount which has several looks
 const MECHANOCAT = 'mount:1239';
 
@@ -53,6 +59,19 @@ for file in files:
 bpy.ops.wm.read_factory_settings(use_empty=True)
 ui._append_blend(bpy.context, files[0])
 list_objects()
+`;
+
+// lists what the meshes and materials of .blend files consist of.
+const LIST_MESHES = `
+import json, sys
+import bpy
+
+for file in sys.argv[sys.argv.index('--') + 1:]:
+    bpy.ops.wm.open_mainfile(filepath=file, load_ui=False)
+    print('MESHES ' + json.dumps({
+        'meshes': [{'name': mesh.name, 'uvs': len(mesh.uv_layers), 'colors': len(mesh.color_attributes), 'triangles': len(mesh.polygons)} for mesh in bpy.data.meshes],
+        'textures': [sum(node.type == 'TEX_IMAGE' for node in material.node_tree.nodes) for material in bpy.data.materials if material.node_tree],
+    }), flush=True)
 `;
 
 describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' }, () => {
@@ -181,6 +200,109 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.equal(read_glb(plain.results[0].output).animations, undefined);
 		assert.equal(read_glb(plain.results[0].output).images, undefined);
 		assert.equal(core.view.config.modelsExportTextures, true);
+	});
+
+	test('models have only the animations which were chosen', async () => {
+		const run = (models, animations) => call('export_models', { models: models.map(model => ({ model })), format: 'GLB', folder: 'chosen', overwrite: true, options: { animations, textures: false } });
+		const get_id = animation => Number(animation.name.match(/ID (\d+)/)?.[1] ?? animation.extras.wow_export.id);
+
+		const report = await run([MURLOC, FARM], ['run', { name: 'Stand', as: 'idle' }, 'Stand_1', 'Jumping']);
+		assert.equal(report.exported, 2);
+		assert.match(report.results[0].warnings.join(), /no animation Jumping, but it has .*Jump/);
+		assert.match(report.results[1].warnings.join(), /WMO have no animations/);
+		assert.deepEqual(report.options.animations, ['run', { name: 'Stand', as: 'idle' }, 'Stand_1', 'Jumping']);
+
+		const chosen = read_glb(report.results[0].output).animations;
+		assert.deepEqual(chosen.map(animation => animation.name), ['Run (ID 5 variation 0)', 'idle', 'Stand (ID 0 variation 1)']);
+
+		const all = read_glb((await run([MURLOC], true)).results[0].output).animations;
+		const others = [5, 0].map(id => all.find(animation => get_id(animation) === id));
+		assert.deepEqual(chosen.slice(0, 2).map(animation => animation.channels), others.map(animation => animation.channels));
+		assert.equal(core.config.modelsExportAnimationList, undefined);
+
+		await assert.rejects(run([MURLOC], ['Run', 'run']), { code: 'INVALID' });
+		await assert.rejects(run([MURLOC], [{ name: 'Run', as: 'a' }, { name: 'Walk', as: 'A' }]), { code: 'INVALID' });
+	});
+
+	test('models are described with what a game needs', async () => {
+		const get_details = (model, params) => call('describe_model', { model, details: true, ...params });
+		const { animations, bones, attachments } = await get_details('character/human/female/humanfemale_hd.m2', { limit: 60 });
+
+		const run = animations.items.find(({ name }) => name === 'Run');
+		assert.deepEqual([run.id, run.speed, run.blend_in], [5, 7, 150]);
+		assert.equal(run.events['Footstep $FSD'].length, 2);
+		assert.ok(run.events['Footstep $FSD'].every(time => time > 0 && time < run.milliseconds));
+		assert.ok(animations.items.some(({ name }) => name === 'Stand_1'));
+
+		assert.ok(bones.named.total > 10 && bones.named.total < bones.total);
+		assert.ok(bones.named.items.includes('bone_Head'));
+
+		// Z is up, and the right hand is on the right of who looks along X.
+		const get_position = name => attachments.items.find(attachment => attachment.name === name).position;
+		const [head, right, left] = ['attach_Helm', 'attach_HandRight', 'attach_HandLeft'].map(get_position);
+		assert.ok(head[2] > 1.5 && right[2] < head[2] && right[1] < 0 && left[1] > 0);
+		assert.ok(attachments.items.every(({ bone }) => bone.startsWith('bone_')));
+
+		// the next page continues with the same names, which can be used for exports.
+		const [first, second] = [await get_details(MURLOC, { limit: 3 }), await get_details(MURLOC, { limit: 3, offset: 3 })];
+		assert.deepEqual([...first.animations.items, ...second.animations.items].map(({ name }) => name), ['Stand', 'Stand_1', 'Stand_2', 'Stand_3', 'Death', 'Death_1']);
+
+		await assert.rejects(get_details(FARM), { code: 'INVALID' });
+	});
+
+	test('simple materials have a single texture and UV map', async t => {
+		const models = [VOIDWALKER, FARM, BRIDGE].map(model => ({ model }));
+		const run = (format, simple_materials) => call('export_models', { models, format, folder: simple_materials ? 'simple' : 'normal', options: { simple_materials, animations: false, collision: false } });
+		const count_triangles = ({ meshes, accessors }) => meshes.flatMap(mesh => mesh.primitives).reduce((count, { indices }) => count + accessors[indices].count / 3, 0);
+
+		const [simple, normal] = [await run('GLB', true), await run('GLB', false)];
+		assert.deepEqual(normal.results.map(result => result.left_out), [undefined, undefined, undefined]);
+
+		for (const [index, { output, left_out }] of simple.results.entries()) {
+			const root = read_glb(output);
+			const attributes = new Set(root.meshes.flatMap(mesh => mesh.primitives).flatMap(primitive => Object.keys(primitive.attributes)));
+			assert.deepEqual([...attributes].filter(name => !['POSITION', 'NORMAL', 'JOINTS_0', 'WEIGHTS_0'].includes(name)), ['TEXCOORD_0']);
+			assert.ok(root.materials.length > 0 && root.images.length <= root.materials.length);
+
+			const { effect_triangles = 0, hidden_triangles = 0 } = left_out;
+			assert.equal(count_triangles(root) + effect_triangles + hidden_triangles, count_triangles(read_glb(normal.results[index].output)));
+		}
+
+		const [voidwalker, farm, bridge] = simple.results.map(result => result.left_out);
+		assert.ok(voidwalker.effect_triangles > 0 && voidwalker.hidden_triangles > 0 && voidwalker.material_layers > 0);
+		assert.equal(farm.vertex_colors, 1);
+		assert.equal(bridge.material_layers, 1);
+
+		// the rocks were a single surface.
+		assert.ok(read_glb(simple.results[2].output).meshes.length > read_glb(normal.results[2].output).meshes.length);
+
+		const [install] = await require_source('blender').find_supported_installations();
+		if (install === undefined)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		const blend = await run('BLEND', true);
+		const get_counts = ({ left_out }) => [left_out.effect_triangles, left_out.hidden_triangles, left_out.uv_maps, left_out.material_layers];
+		assert.deepEqual(blend.results.map(get_counts), simple.results.map(get_counts));
+
+		// the water of this tile has no UV map in the game.
+		const tile = await call('export_map_tiles', { map: 'azeroth', tiles: [TILE], format: 'BLEND', terrain_textures: 'LOD', folder: 'simple', options: { simple_materials: true, doodads: false, foliage: false, building_doodads: false, collision: false, liquids: true } });
+		assert.equal(tile.exported, 1);
+
+		const script = path.join(directory, 'list_meshes.py');
+		fs.writeFileSync(script, LIST_MESHES);
+		const files = [...blend.results, ...tile.results].map(({ output }) => output);
+		const { stdout } = await promisify(execFile)(install.executable, ['--background', '--factory-startup', '--python-exit-code', '1', '--python', script, '--', ...files], { maxBuffer: 1 << 28 });
+		const contents = [...stdout.matchAll(/^MESHES (.*)$/gm)].map(match => JSON.parse(match[1]));
+
+		assert.equal(contents.length, 4);
+		for (const { meshes, textures } of contents) {
+			assert.deepEqual(meshes.filter(({ uvs, colors }) => uvs !== 1 || colors > 0), []);
+			assert.ok(meshes.length > 0 && textures.every(count => count <= 1));
+		}
+
+		assert.ok(contents[3].meshes.some(({ name }) => name.includes('Liquid')));
+		for (const [index, { output }] of simple.results.entries())
+			assert.equal(contents[index].meshes.reduce((count, { triangles }) => count + triangles, 0), count_triangles(read_glb(output)));
 	});
 
 	test('models which fail do not stop the others', async () => {

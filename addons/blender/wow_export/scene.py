@@ -91,6 +91,7 @@ class Animation:
     variation: int
     moves_bones: bool
     info: dict  # its duration, speed and events, with times in seconds
+    is_renamed: bool = False  # someone chose this name, instead of it being that of the game
 
 
 @dataclass

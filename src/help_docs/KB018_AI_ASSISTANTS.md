@@ -1,4 +1,4 @@
-! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets units metres front origin town area
+! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets units metres front origin town area game engine animations simple materials attachment points bones events
 # KB018: AI Assistants
 AI assistants such as Claude can use WowExport-Blender for you. Describe what you want, for example:
 
@@ -9,6 +9,7 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Export Goldshire as a .blend file, with the best looking terrain."
 - "Export everything within 200 yards of Gadgetzan to one .blend file."
 - "Export three wolves for my game, in metres and facing -Y."
+- "Export the riding horse with only Run and Stand, and call them run and idle."
 - "Export the icons of all swords as PNG files."
 - "Find a texture for a muddy road that fits Hyjal."
 - "Export the names of all maps to a CSV file."
@@ -71,6 +72,14 @@ Map tiles are often far away from the origin of the file, as this is where they 
 
 ## Units and Front
 Your assistant can export in metres instead of yards, and choose which way models face. If you do not mention this, `Units of Exports` and `Front of Exports` in the settings are used. OBJ, STL and raw files always have those of the game. See [KB014](::KB014) for models, and [KB007](::KB007) for which way is north on maps.
+
+## Models for Games
+Your assistant can export models so that a game can use them right away:
+
+- **Only some animations**: Most creatures have many, and characters have hundreds. Ask for those you need, and for new names if your game expects them. The file is much smaller this way.
+- **Simple materials**: Each surface has a single texture and UV map, for game engines which do not understand more. Your assistant is told what was left out. If you do not mention this, `Simple Materials` in the settings is used. See [KB012](::KB012).
+- **Where things go**: It can look up the attachment points of a model and where they are while it stands, such as where the rider of a mount sits, and the names of its bones.
+- **When things happen**: It can look up how fast the model moves in each animation, and when its feet touch the ground or an attack hits.
 
 ## Common Problems
 - **A creature can't be found**: The game only knows some of its creatures by name, as the others are only known to its servers. Ask for its model instead.

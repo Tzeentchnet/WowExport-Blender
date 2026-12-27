@@ -400,15 +400,19 @@ class SKELLoader {
 		}
 	}
 
-	async loadAnims(load_all = true) {
-		if (!load_all)
-			return;
-
+	/**
+	 * Load the .anim files of this skeleton.
+	 * @param {Set<number>|null} [indices] - Only load those of these animations, null for all.
+	 */
+	async loadAnims(indices = null) {
 		// some items list the animations of whoever wears them, but have no data for them
 		if (!this.animFileIDs)
 			return;
 
 		for (let i = 0; i < this.animations.length; i++) {
+			if (indices !== null && !indices.has(i))
+				continue;
+
 			const animation = this.animations[M2Generics.resolve_animation_alias(this.animations, i)];
 
 			if ((animation.flags & 0x20) === 0x20) {

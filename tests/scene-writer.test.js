@@ -193,11 +193,11 @@ test('Blender creates the same from this as from a GLB file', async t => {
 	const files = [];
 
 	try {
-		for (const has_animations of [true, false]) {
+		for (const [name, settings] of [['moving', { modelsExportAnimations: true }], ['still', { modelsExportAnimations: false }], ['simple', { exportSimpleMaterials: true }]]) {
 			for (const [Writer, format] of [[GLTFWriter, 'glb'], [SceneWriter, 'scene']]) {
-				const file = path.join(directory, format, has_animations ? 'moving.blend' : 'still.blend');
+				const file = path.join(directory, format, name + '.blend');
 				files.push(file);
-				await core.with_config({ modelsExportAnimations: has_animations }, () => exporter.export(file, '.' + format, helper, staged => {
+				await core.with_config(settings, () => exporter.export(file, '.' + format, helper, staged => {
 					const writer = create_model(Writer, path.basename(file, '.blend'));
 					writer.out = staged;
 					return writer.write(true, format);
@@ -210,7 +210,13 @@ test('Blender creates the same from this as from a GLB file', async t => {
 
 	const script = path.join(__dirname, 'compare_blend.py');
 	const { stdout } = await promisify(execFile)(install.executable, ['--background', '--factory-startup', '--python-exit-code', '1', '--python', script, '--', path.dirname(files[0]), path.dirname(files[1])]);
-	assert.match(stdout, /SAME 2 of 2/, stdout);
+	assert.match(stdout, /same moving.blend/, stdout);
+	assert.match(stdout, /same still.blend/, stdout);
+
+	// simple ones are made by the application in one of them, and by the extension in the other. The names of
+	// these materials are not the same, but everything that they are used for is.
+	const [, differences] = stdout.match(/DIFFERENT simple.blend: .*\r?\n((?: {4}.*\r?\n)*)/) ?? [];
+	assert.deepEqual(differences?.trim().split(/\r?\n/).filter(line => !/^ *(material|object .*: materials$)/.test(line)), [], stdout);
 	assert.match(stdout, /4 actions/, stdout);
 });
 

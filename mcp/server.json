@@ -107,7 +107,7 @@
 		{
 			"name": "describe_model",
 			"title": "Describe a model",
-			"description": "Get details about a model: the skins to choose from, geosets (parts that can be hidden), animations, and for buildings the groups and doodad sets. Bounds are in yards, with Z pointing up.",
+			"description": "Get details about a model: the skins to choose from, geosets (parts that can be hidden), animations, and for buildings the groups and doodad sets. Bounds are in yards, with Z pointing up. With details, also attachment points, bones and events, for use in a game.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -117,6 +117,10 @@
 							"integer"
 						],
 						"description": "File name of a model in the game, such as creature/murloc/murloc.m2, or its file data ID. See search_models."
+					},
+					"details": {
+						"type": "boolean",
+						"description": "For M2 models, also get the names of bones, attachment points with their bone and their position when standing (attach_Shield is where the rider of a mount sits), and for animations the speed in yards per second, and blend times and events in milliseconds, without those which are 0. This lists each variation of an animation, with the name that options.animations has for it."
 					},
 					"limit": {
 						"type": "integer",
@@ -333,8 +337,34 @@
 								"description": "Include the alpha channel of textures."
 							},
 							"animations": {
-								"type": "boolean",
-								"description": "Include animations, in GLTF, GLB and BLEND files."
+								"type": [
+									"boolean",
+									"array"
+								],
+								"minItems": 1,
+								"items": {
+									"type": [
+										"string",
+										"object"
+									],
+									"minLength": 1,
+									"properties": {
+										"name": {
+											"type": "string",
+											"minLength": 1,
+											"description": "Name of the animation."
+										},
+										"as": {
+											"type": "string",
+											"minLength": 1,
+											"description": "Name to give it, which is used exactly like this."
+										}
+									},
+									"required": [
+										"name"
+									]
+								},
+								"description": "Include animations, in GLTF, GLB and BLEND files. Either all of them, or a list of names from describe_model, such as [\"Run\", { \"name\": \"Stand\", \"as\": \"idle\" }]. If there are several with the same name, this is the first, and Stand_1 is the next."
 							},
 							"attachments": {
 								"type": "boolean",
@@ -347,6 +377,10 @@
 							"particles": {
 								"type": "boolean",
 								"description": "Include points with the settings of particle effects, in GLTF, GLB and BLEND files."
+							},
+							"simple_materials": {
+								"type": "boolean",
+								"description": "Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. For GLTF, GLB and BLEND files."
 							},
 							"collision": {
 								"type": "boolean",
@@ -556,8 +590,34 @@
 								"description": "Include the alpha channel of textures."
 							},
 							"animations": {
-								"type": "boolean",
-								"description": "Include animations, in GLTF, GLB and BLEND files."
+								"type": [
+									"boolean",
+									"array"
+								],
+								"minItems": 1,
+								"items": {
+									"type": [
+										"string",
+										"object"
+									],
+									"minLength": 1,
+									"properties": {
+										"name": {
+											"type": "string",
+											"minLength": 1,
+											"description": "Name of the animation."
+										},
+										"as": {
+											"type": "string",
+											"minLength": 1,
+											"description": "Name to give it, which is used exactly like this."
+										}
+									},
+									"required": [
+										"name"
+									]
+								},
+								"description": "Include animations, in GLTF, GLB and BLEND files. Either all of them, or a list of names from describe_model, such as [\"Run\", { \"name\": \"Stand\", \"as\": \"idle\" }]. If there are several with the same name, this is the first, and Stand_1 is the next."
 							},
 							"attachments": {
 								"type": "boolean",
@@ -570,6 +630,10 @@
 							"particles": {
 								"type": "boolean",
 								"description": "Include points with the settings of particle effects, in GLTF, GLB and BLEND files."
+							},
+							"simple_materials": {
+								"type": "boolean",
+								"description": "Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. For GLTF, GLB and BLEND files."
 							},
 							"collision": {
 								"type": "boolean",
@@ -1077,6 +1141,10 @@
 								"type": "boolean",
 								"description": "Include the alpha channel of textures."
 							},
+							"simple_materials": {
+								"type": "boolean",
+								"description": "Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. The terrain needs baked or minimap textures for this."
+							},
 							"collision": {
 								"type": "boolean",
 								"description": "Include collision of buildings and objects, which is in a hidden collection of BLEND files."
@@ -1216,6 +1284,10 @@
 							"alpha": {
 								"type": "boolean",
 								"description": "Include the alpha channel of textures."
+							},
+							"simple_materials": {
+								"type": "boolean",
+								"description": "Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. The terrain needs baked or minimap textures for this."
 							},
 							"collision": {
 								"type": "boolean",

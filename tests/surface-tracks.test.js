@@ -51,6 +51,21 @@ test('surfaces with weights for their textures do not fade as a whole', () => {
 	assert.deepEqual(get(clouds), { tint: undefined, opacity: undefined, glow: undefined, fades: [[0, 1], null] });
 });
 
+test('without Stand, surfaces still look like in it', () => {
+	const fade = { globalSeq: 0xFFFF, interpolation: 1, timestamps: [[0], [0]], values: [[16384], [32767]] };
+	const m2 = { colors: [], textureWeights: [fade], textureTransforms: [], transparencyLookup: [0], textureTransformsLookup: [] };
+	const get_source = index => ({ colors: [], weights: [fade], index });
+
+	const get_opacity = still_source => {
+		const surfaces = new SurfaceTracks();
+		surfaces.addModel({ m2, animations: [{ id: 5, variationIndex: 0, flags: 0 }], get_source: () => get_source(1), still_source }, true)({ flags: 0, shaderID: 0x10, textureCount: 1, colorIndex: 0xFFFF, textureWeightComboIndex: 0 });
+		return surfaces.tracks[0]?.value;
+	};
+
+	assert.ok(Math.abs(get_opacity(get_source(0)) - 0.5) < 1e-3);
+	assert.equal(get_opacity(undefined), undefined);
+});
+
 test('without animations, textures are as they are at first and surfaces as visible as they get', () => {
 	const get = get_tracks(false);
 	assert.equal(get({ flags: KEEP_OPACITY, shaderID: DUAL_CROSSFADE, textureCount: 3 }).fades[0], 0);

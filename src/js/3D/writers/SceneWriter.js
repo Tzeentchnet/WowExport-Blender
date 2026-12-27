@@ -256,10 +256,11 @@ class SceneWriter extends ModelWriter {
 		}
 
 		return {
-			animations: this.animations.map(({ id, variationIndex }, i) => ({
+			animations: this.animations.map(({ id, variationIndex, export_name }, i) => ({
 				id,
 				variation: variationIndex,
-				name: AnimMapper.get_anim_name(id),
+				name: export_name ?? AnimMapper.get_anim_name(id),
+				is_renamed: export_name !== undefined,
 				moves_bones: is_moving[i] && (animated.has(i) || loops.length > 0),
 				info: this._get_animation_info(i)
 			})),

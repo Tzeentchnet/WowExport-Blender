@@ -28,8 +28,9 @@ const get_animation = id => ({ id, variationIndex: 0, duration: 1000, movespeed:
  * @param {string} name
  * @param {Array<Array<Array<number>>>} positions - Of the bone, for each keyframe of each animation
  * @param {Array<object>} surfaces
+ * @param {string[]} names - To give the animations
  */
-const export_model = async (name, positions, surfaces = []) => {
+const export_model = async (name, positions, surfaces = [], names = []) => {
 	const writer = new GLTFWriter(path.join(directory, name), name);
 	const translation = get_track(positions.map(list => list.map((_, i) => i * 1000)), positions);
 	writer.setBonesArray([{ boneID: -1, flags: 0, parentBone: -1, boneNameCRC: 0, pivot: [0, 0, 0], translation, rotation: get_track(), scale: get_track() }]);
@@ -37,7 +38,7 @@ const export_model = async (name, positions, surfaces = []) => {
 	writer.setNormalArray([0, 0, 1, 0, 0, 1, 0, 0, 1]);
 	writer.setBoneIndexArray(Array(12).fill(0));
 	writer.setBoneWeightArray(Array(3).fill([255, 0, 0, 0]).flat());
-	writer.setAnimations(positions.map((_, i) => get_animation(i)));
+	writer.setAnimations(positions.map((_, i) => ({ ...get_animation(i), export_name: names[i] })));
 	writer.setAnimationEvents(positions.map(() => []));
 	writer.setSurfaceTracks(surfaces);
 	writer.addMesh('mesh', [0, 1, 2], '');
@@ -53,6 +54,12 @@ test('animations without keyframes are left out', async () => {
 	const root = await export_model('some', [[], MOVING, [], MOVING]);
 	assert.deepEqual(root.animations.map(get_id), [1, 3]);
 	assert.ok(root.animations.every(({ channels, samplers }) => channels.length === 1 && samplers.length === 1));
+});
+
+test('animations can have a name of their own, and then say what they are', async () => {
+	const root = await export_model('names', [MOVING, MOVING], [], ['idle']);
+	assert.deepEqual(root.animations.map(({ name }) => name), ['idle', 'Death (ID 1 variation 0)']);
+	assert.deepEqual(root.animations.map(({ extras }) => [extras.wow_export.id, extras.wow_export.variation]), [[0, 0], [undefined, undefined]]);
 });
 
 test('empty animations are only kept with the option for it in expert mode', async () => {
