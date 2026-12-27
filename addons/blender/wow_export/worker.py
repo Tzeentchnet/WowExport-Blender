@@ -22,7 +22,7 @@ if sys.platform == 'win32':
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from wow_export import compat, skins  # noqa: E402
+from wow_export import compat, contents, skins  # noqa: E402
 from wow_export.files import MemoryFiles  # noqa: E402
 from wow_export.importer import Importer, ImportSettings  # noqa: E402
 
@@ -36,24 +36,11 @@ def _send(**message):
     sys.stdout.flush()
 
 
-def _bounds():
-    points = [
-        obj.matrix_world @ corner
-        for obj in bpy.context.scene.objects if obj.type == 'MESH'
-        for corner in map(Vector, obj.bound_box)
-    ]
-    if not points:
-        return None, 0.0
-
-    low = Vector([min(p[axis] for p in points) for axis in range(3)])
-    high = Vector([max(p[axis] for p in points) for axis in range(3)])
-    return (low + high) / 2, (high - low).length
-
-
-def _set_up_views():
+def _set_up_views(bounds):
     """Have the file open with everything in view, showing the materials."""
-    bpy.context.view_layer.update()
-    center, size = _bounds()
+    if bounds is not None:
+        low, high = Vector(bounds['min']), Vector(bounds['max'])
+        center, size = (low + high) / 2, (high - low).length
 
     for screen in bpy.data.screens:
         for area in screen.areas:
@@ -62,7 +49,7 @@ def _set_up_views():
 
             space = area.spaces.active
             space.shading.type = 'MATERIAL'
-            if center is not None:
+            if bounds is not None:
                 space.region_3d.view_location = center
                 space.region_3d.view_distance = max(size * 1.2, 0.1)
                 space.clip_end = max(space.clip_end, size * 10)
@@ -137,13 +124,15 @@ def _convert(job, files):
 
     scene.camera = next((obj for obj in scene.collection.all_objects if obj.type == 'CAMERA'), None)
     _set_frame_range(root)
-    _set_up_views()
+    bpy.context.view_layer.update()
+    counted = contents.count(scene, bpy.context.evaluated_depsgraph_get())
+    _set_up_views(counted['bounds'])
     _show_skins(root)
     _show_events()
 
     os.makedirs(os.path.dirname(job['out']), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=job['out'], compress=True, check_existing=False)
-    return importer
+    return {'warnings': importer.warnings, 'left_out': +importer.left_out, 'contents': counted}
 
 
 def main():
@@ -165,12 +154,12 @@ def main():
             continue
 
         try:
-            importer = _convert(job, files)
+            result = _convert(job, files)
         except Exception as error:  # noqa: BLE001 - reported to wow.export
             traceback.print_exc()
             _send(id=job['id'], error=f'{type(error).__name__}: {error}')
         else:
-            _send(id=job['id'], warnings=importer.warnings, left_out=+importer.left_out)
+            _send(id=job['id'], **result)
 
 
 if __name__ == '__main__':

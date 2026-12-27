@@ -1201,6 +1201,11 @@ class GLTFWriter extends ModelWriter {
 				await animationBuffer.writeToFile(animationPath);
 			}
 		}
+
+		recorder.add_contents(outGLTF, () => {
+			const materials = (root.meshes ?? []).flatMap(mesh => mesh.primitives.map(({ material }) => material));
+			return { ...this._count_triangles(), objects: materials.length, materials: new Set(materials.filter(material => material !== undefined)).size };
+		});
 	}
 }
 

@@ -220,6 +220,56 @@ test('Blender creates the same from this as from a GLB file', async t => {
 	assert.match(stdout, /4 actions/, stdout);
 });
 
+test('the numbers about a model are the same as in Blender', async t => {
+	const recorder = require_source('export-recorder');
+	const write = async (Writer, out) => {
+		// Blender turns what faces the camera, unlike any other software.
+		const writer = create_model(Writer, 'numbers', 0);
+		writer.out = out;
+		await writer.write(true, path.extname(out).substring(1));
+	};
+	const get_contents = async settings => await recorder.record(async ({ contents }) => {
+		const file = path.join(directory, 'numbers.gltf');
+		await core.with_config(settings, () => write(GLTFWriter, file));
+		return contents.get(file);
+	});
+
+	const moving = await get_contents({ modelsExportAnimations: true });
+	const still = await get_contents({ modelsExportAnimations: false });
+
+	// the first bone is twice as large when standing, and everything is 1.5 times as large.
+	assert.deepEqual(still, { triangles: 4, objects: 4, materials: 3, bounds: { min: [0, 0, 0], max: [7.5, 0, 3.75] } });
+	assert.deepEqual(moving, { triangles: 4, objects: 4, materials: 3, bounds: { min: [0, 0, 0], max: [15, 0, 7.5] } });
+
+	const [install] = await require_source('blender').find_supported_installations();
+	if (install === undefined)
+		return t.skip('Blender 5.0 or newer is not installed');
+
+	const BlendExporter = require_source('3D/exporters/BlendExporter');
+	const helper = { clearCurrentTask: () => {}, setCurrentTaskName: () => {} };
+	const exporter = await BlendExporter.start();
+
+	try {
+		for (const [name, settings] of [['moving', { exportUnits: 'metres', exportFront: '-Y' }], ['still', { modelsExportAnimations: false }]]) {
+			const expected = await get_contents(settings);
+			const file = path.join(directory, 'numbers', name + '.blend');
+			const actual = await recorder.record(async ({ contents }) => {
+				await core.with_config(settings, () => exporter.export(file, '.scene', helper, staged => write(SceneWriter, staged)));
+				return contents.get(file);
+			});
+
+			assert.equal(actual.collision_triangles, 0);
+
+			// triangles with the same vertices are only once in Blender, no matter which way they face.
+			assert.equal(actual.triangles, expected.triangles - 1);
+			for (const [i, value] of [...actual.bounds.min, ...actual.bounds.max].entries())
+				assert.ok(Math.abs(value - [...expected.bounds.min, ...expected.bounds.max][i]) < 1e-5, JSON.stringify([actual, expected]));
+		}
+	} finally {
+		await exporter.close();
+	}
+});
+
 test('models have the units and front which were chosen', async () => {
 	const write = settings => core.with_config(settings, async () => {
 		await create_model(SceneWriter, 'space', 0x10).write();

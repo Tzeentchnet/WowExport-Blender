@@ -14,6 +14,7 @@ const model_utils = require('../ui/model-viewer-utils');
 const AnimMapper = require('../3D/AnimMapper');
 const AnimationSelection = require('../3D/AnimationSelection');
 const AttachmentMapper = require('../3D/AttachmentMapper');
+const BonePose = require('../3D/BonePose');
 const BoneMapper = require('../3D/BoneMapper');
 const EventMapper = require('../3D/EventMapper');
 const GeosetMapper = require('../3D/GeosetMapper');
@@ -30,10 +31,10 @@ const DBCreatures = require('../db/caches/DBCreatures');
 const DBItemDisplays = require('../db/caches/DBItemDisplays');
 const ApiError = require('./api-error');
 const { get_page_params } = require('./params');
-const { get_page, format_float } = require('./search');
+const { get_page, format_float, round } = require('./search');
 const { get_game } = require('./game');
 const { find_file, search_files } = require('./files');
-const { RIGGED_FORMATS, MODEL_EXPORT_PARAMS, export_items, get_export_options } = require('./export-session');
+const { RIGGED_FORMATS, MODEL_EXPORT_PARAMS, CONTENTS_DESCRIPTION, export_items, get_export_options } = require('./export-session');
 const pictures = require('./pictures');
 
 const { MODEL_TYPE_M2, MODEL_TYPE_M3, MODEL_TYPE_WMO, EXPORT_EXTENSIONS } = model_utils;
@@ -130,8 +131,6 @@ const read_model = async (reference) => {
 
 const get_file_name = (file_data_id) => listfile.getByID(file_data_id) ?? listfile.formatUnknownFile(file_data_id);
 
-const round = value => Math.round(value * 1000) / 1000 + 0;
-
 const format_bounds = (min, max) => ({ min: min.map(format_float), max: max.map(format_float) });
 
 const get_displays = (file_data_id) => {
@@ -205,36 +204,19 @@ const describe_events = (events) => {
 };
 
 /**
- * Get where a point of a model is at the start of an animation. At rest, points for a rider or
+ * Get where the bones of a model are at the start of an animation. At rest, points for a rider or
  * a shield are often far from where they are in the game.
  * @param {object[]} bones
- * @param {number} index - Bone that it belongs to
- * @param {number[]} position - Position at rest, with Y pointing up
  * @param {number} animation - Index of the animation
- * @returns {number[]} in yards, with Z pointing up like in the game
+ * @returns {BonePose}
  */
-const get_posed_position = (bones, index, position, animation) => {
-	const get_value = (track, fallback) => (track.globalSeq === NO_GLOBAL_SEQUENCE ? track.values[animation] : track.values[0])?.[0] ?? fallback;
-
-	for (let bone = bones[index]; bone !== undefined; bone = bones[bone.parentBone]) {
-		const { pivot, translation, rotation, scale } = bone;
-		const offset = get_value(translation, [0, 0, 0]);
-		const factor = get_value(scale, scale.values[0]?.[0] ?? [1, 1, 1]);
-		const [x, y, z, w] = get_value(rotation, [0, 0, 0, 1]);
-
-		const [px, py, pz] = position.map((value, i) => (value - pivot[i]) * factor[i]);
-		const [tx, ty, tz] = [2 * (y * pz - z * py), 2 * (z * px - x * pz), 2 * (x * py - y * px)];
-		const rotated = [
-			px + w * tx + y * tz - z * ty,
-			py + w * ty + z * tx - x * tz,
-			pz + w * tz + x * ty - y * tx
-		];
-
-		position = rotated.map((value, i) => value + pivot[i] + offset[i]);
-	}
-
-	const [x, y, z] = position;
-	return [x, -z, y];
+const get_pose = (bones, animation) => {
+	const get_value = track => (track.globalSeq === NO_GLOBAL_SEQUENCE ? track.values[animation] : track.values[0])?.[0];
+	return new BonePose(bones, ({ translation, rotation, scale }) => ({
+		translation: get_value(translation),
+		rotation: get_value(rotation),
+		scale: get_value(scale) ?? scale.values[0]?.[0]
+	}));
 };
 
 /**
@@ -255,6 +237,10 @@ const describe_rig = async (exporter, page) => {
 	const { animations, events } = exporter.getAnimations(selection);
 	const get_bone_name = index => BoneMapper.get_bone_name(rig.bones[index].boneID, index, rig.bones[index].boneNameCRC);
 	const bone_names = [...rig.bones.keys()].map(get_bone_name);
+	const pose = get_pose(rig.bones, selection.stand);
+
+	// Z points up in the game and in Blender.
+	const to_z_up = ([x, y, z]) => [x, -z, y];
 
 	return {
 		animations: {
@@ -276,7 +262,7 @@ const describe_rig = async (exporter, page) => {
 		attachments: get_page(exporter.getAttachments(), page, ({ id, bone, position }) => ({
 			name: AttachmentMapper.get_attachment_name(id),
 			bone: bone_names[bone],
-			position: get_posed_position(rig.bones, bone, position, selection.stand).map(round)
+			position: to_z_up(pose.get_position(bone, position)).map(round)
 		}))
 	};
 };
@@ -683,7 +669,7 @@ const preview_models = {
 const export_models = {
 	title: 'Export models',
 	changes: 'files',
-	description: 'Export models to files. Each one is reported separately, so check which of them are ok and whether there are warnings.',
+	description: 'Export models to files. Each one is reported separately, so check which of them are ok and whether there are warnings. ' + CONTENTS_DESCRIPTION,
 	params: {
 		type: 'object',
 		properties: {

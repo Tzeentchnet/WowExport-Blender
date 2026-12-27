@@ -387,10 +387,12 @@ class ADTExporter {
 	}
 
 	/**
-	 * Read which models and buildings are on the tile, without exporting it.
-	 * @returns {Promise<ADTLoader>}
+	 * Read one of the files of the tile, without exporting it.
+	 * @param {string} key - What the WDT has its file data ID as.
+	 * @param {string} suffix - End of its name.
+	 * @returns {Promise<{ adt: ADTLoader, wdt: WDTLoader }>}
 	 */
-	async loadObjects() {
+	async _openFile(key, suffix) {
 		const casc = core.view.casc;
 		const prefix = util.format('world/maps/%s/%s', this.mapDir, this.mapDir);
 
@@ -401,10 +403,31 @@ class ADTExporter {
 			wdtCache.set(this.mapDir, wdt);
 		}
 
-		const fileDataID = wdt.entries[this.tileIndex].obj0ADT || listfile.getByFilename(prefix + '_' + this.tileID + '_obj0.adt');
-		const adt = new ADTLoader(await casc.getFile(fileDataID));
+		const fileDataID = wdt.entries[this.tileIndex][key] || listfile.getByFilename(prefix + '_' + this.tileID + suffix + '.adt');
+		return { adt: new ADTLoader(await casc.getFile(fileDataID)), wdt };
+	}
+
+	/**
+	 * Read which models and buildings are on the tile, without exporting it.
+	 * @returns {Promise<ADTLoader>}
+	 */
+	async loadObjects() {
+		const { adt } = await this._openFile('obj0ADT', '_obj0');
 		adt.loadObj();
 		return adt;
+	}
+
+	/**
+	 * Read the terrain of the tile and what it is painted with, without exporting it.
+	 * @returns {Promise<{ root: ADTLoader, tex: ADTLoader }>}
+	 */
+	async loadTerrain() {
+		const { adt: root } = await this._openFile('rootADT', '');
+		root.loadRoot();
+
+		const { adt: tex, wdt } = await this._openFile('tex0ADT', '_tex0');
+		tex.loadTex(wdt);
+		return { root, tex };
 	}
 
 	/**
@@ -1605,6 +1628,7 @@ class ADTExporter {
 				}
 
 				await csv.write();
+				recorder.add_contents(csv.out, () => ({ placed_objects: csv.rows.length }));
 			} else {
 				log.write('Skipping model placement export %s (file exists, overwrite disabled)', csvPath);
 			}

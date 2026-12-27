@@ -14,12 +14,14 @@ const WDTLoader = require('../3D/loaders/WDTLoader');
 const ADTExporter = require('../3D/exporters/ADTExporter');
 const WMOExporter = require('../3D/exporters/WMOExporter');
 const { select_unique_objects, select_area } = require('../3D/exporters/TileSelection');
+const TerrainSummary = require('../3D/TerrainSummary');
 const { get_maps, get_tile_game_objects } = require('../db/caches/DBMaps');
+const { get_liquid_category } = require('../wow/LiquidTypes');
 const ApiError = require('./api-error');
 const { get_page_params } = require('./params');
-const { search, suggest, get_page, format_float } = require('./search');
+const { search, suggest, get_page, format_float, round } = require('./search');
 const { get_game } = require('./game');
-const { FOLDER_PARAM, OVERWRITE_PARAM, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, get_options_param, export_items, get_export_options } = require('./export-session');
+const { FOLDER_PARAM, OVERWRITE_PARAM, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, CONTENTS_DESCRIPTION, get_options_param, export_items, get_export_options } = require('./export-session');
 
 const { MAP_SIZE, TILE_SIZE } = constants.GAME;
 
@@ -31,6 +33,7 @@ const ZONE_TYPES = new Set([3, 6]);
 // zones have a list of their tiles, which is very long for some.
 const MAX_ZONE_TILES = 100;
 const MAX_TILES = 100;
+const MAX_DESCRIBED_TILES = 20;
 
 // this is on up to nine tiles, which all have to be read.
 const MAX_AREA_RADIUS = 500;
@@ -77,6 +80,8 @@ const MAP_OPTIONS = {
 // everything that BLEND files can have.
 const MAP_AREA_OPTIONS = Object.fromEntries(Object.entries(MAP_OPTIONS).filter(([, { formats }]) => formats.includes('BLEND')));
 
+const POSITION_PARAM = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 3 };
+const RADIUS_PARAM = { type: 'number', minimum: 1, maximum: MAX_AREA_RADIUS };
 const MAP_PARAM = { type: ['string', 'integer'], description: 'Directory of a map, such as azeroth, its ID, or its name if there is only one with this name. See search_maps.' };
 
 let loaded_game = null;
@@ -137,6 +142,79 @@ const get_terrain_tiles = async (map) => {
 		throw new ApiError('INVALID', map.name + ' has no terrain.' + (building ? ' It is a building, which can be exported with export_models.' : ''), building ? { building } : {});
 
 	return tiles;
+};
+
+/**
+ * Get the tiles that a caller has chosen, along with what they can choose from.
+ * @param {object} map
+ * @param {string[]} wanted - Names
+ * @returns {Promise<{ names: string[], tiles: Map<string, number>, get_error: function(string): ApiError }>}
+ */
+const get_wanted_tiles = async (map, wanted) => {
+	const tiles = new Map((await get_terrain_tiles(map)).map(index => [get_tile_name(index), index]));
+	return {
+		names: [...new Set(wanted.map(tile => tile.trim()))],
+		tiles,
+		get_error: tile => new ApiError('NOT_FOUND', map.name + ' has no tile ' + tile + '. Tiles are named like ' + tiles.keys().next().value + ', see describe_map.')
+	};
+};
+
+/**
+ * Get which parts of tiles are around a position.
+ * @param {object} map
+ * @param {number[]} position
+ * @param {number} radius
+ * @returns {Promise<Map<ADTExporter, TileSelection>>}
+ */
+const get_area = async (map, [x, y], radius) => {
+	const area = select_area([x, y], radius);
+	const tiles = (await get_terrain_tiles(map)).filter(index => area.has(index));
+	if (tiles.length === 0)
+		throw new ApiError('NOT_FOUND', map.name + ' has no terrain there. X increases towards the north and Y towards the west, see search_maps for positions of places.');
+
+	const exporters = tiles.map(index => new ADTExporter(map.id, map.directory, index));
+
+	// the extension skips copies as well, but large buildings take a while to export for every tile they are on.
+	const unique = await select_unique_objects(exporters);
+	return new Map(exporters.map(adt => {
+		const { chunks, has_object } = area.get(adt.tileIndex);
+		return [adt, { chunks, has_object: object => has_object(object) && unique.get(adt).has_object(object) }];
+	}));
+};
+
+/**
+ * Get what is on tiles, or on parts of them, without exporting it.
+ * @param {Map<ADTExporter, TileSelection>} selections
+ * @returns {Promise<object>}
+ */
+const describe_tiles = async (selections) => {
+	const terrain = new TerrainSummary();
+	const counts = { buildings: 0, doodads: 0, game_objects: 0 };
+
+	for (const [adt, { chunks, has_object }] of selections) {
+		const { root, tex } = await adt.loadTerrain();
+		terrain.add(root, tex, chunks);
+
+		const { worldModels = [], models = [] } = await adt.loadObjects();
+		counts.buildings += worldModels.filter(has_object).length;
+		counts.doodads += models.filter(has_object).length;
+		counts.game_objects += [...await get_tile_game_objects(adt.mapID, adt.tileX, adt.tileY)].filter(has_object).length;
+	}
+
+	const liquids = {};
+	for (const { id, coverage } of terrain.get_liquids()) {
+		const type = await get_liquid_category(id) ?? 'other';
+		liquids[type] = round((liquids[type] ?? 0) + coverage);
+	}
+
+	return {
+		...counts,
+		heights: { min: round(terrain.min_height), max: round(terrain.max_height) },
+		liquids,
+		textures: terrain.get_textures()
+			.map(({ id, coverage }) => ({ file: listfile.getByIDOrUnknown(id, '.blp'), file_data_id: id, coverage: round(coverage) }))
+			.filter(({ coverage }) => coverage > 0)
+	};
 };
 
 /**
@@ -388,11 +466,14 @@ const search_maps = {
 
 const describe_map = {
 	title: 'Describe a map',
-	description: 'Get details about a map: which tiles of terrain it has, for export_map_tiles. Many dungeons are a single building instead, which can be exported with export_models, using its file and doodad_set.',
+	description: 'Get details about a map: which tiles of terrain it has, for export_map_tiles. Many dungeons are a single building instead, which can be exported with export_models, using its file and doodad_set. With tiles, or a position and radius, get what is there instead: the number of buildings, doodads and game objects, the heights of the ground, and how much of it is below water and covered by each texture, where 1 is all of it. Some ground has no texture, mostly in instances such as scenarios and dungeons. Use preview_textures to see these textures.',
 	params: {
 		type: 'object',
 		properties: {
 			map: MAP_PARAM,
+			tiles: { type: 'array', minItems: 1, maxItems: MAX_DESCRIBED_TILES, items: { type: 'string', minLength: 1 }, description: 'Names of tiles to describe, such as 32_48. Objects at the edge of several tiles only count for one of them, like in exports.' },
+			position: { ...POSITION_PARAM, description: 'Position in the game to describe the surroundings of, such as that of a place from search_maps. These are the same as with export_map_area.' },
+			radius: { ...RADIUS_PARAM, default: 100, description: 'How far to go from the position, in yards. With a small one, this tells what the ground is made of at a certain place, such as a street.' },
 			...get_page_params(1000, constants.GAME.MAP_SIZE_SQ)
 		},
 		required: ['map']
@@ -402,8 +483,36 @@ const describe_map = {
 		await load_data(context);
 
 		const map = find_map(params.map);
-		const { tiles, building } = await read_map(map);
-		return { ...describe_map_entry(map), tiles: get_page(tiles, params, get_tile_name), building };
+		if (params.tiles === undefined && params.position === undefined) {
+			const { tiles, building } = await read_map(map);
+			return { ...describe_map_entry(map), tiles: get_page(tiles, params, get_tile_name), building };
+		}
+
+		if (params.tiles !== undefined && params.position !== undefined)
+			throw new ApiError('INVALID', 'Use either tiles or a position, not both.');
+
+		try {
+			if (params.position !== undefined) {
+				const area = await get_area(map, params.position, params.radius);
+				return { ...describe_map_entry(map), area: { tiles: [...area.keys()].map(adt => adt.tileID), ...await describe_tiles(area) } };
+			}
+
+			const { names, tiles, get_error } = await get_wanted_tiles(map, params.tiles);
+			const missing = names.find(name => !tiles.has(name));
+			if (missing !== undefined)
+				throw get_error(missing);
+
+			const selections = await select_unique_objects(names.map(name => new ADTExporter(map.id, map.directory, tiles.get(name))));
+			const items = [];
+			for (const [i, [adt, selection]] of [...selections].entries()) {
+				context.on_progress({ message: 'Tile ' + adt.tileID, current: i + 1, total: selections.size });
+				items.push({ tile: adt.tileID, ...await describe_tiles(new Map([[adt, selection]])) });
+			}
+
+			return { ...describe_map_entry(map), tiles: { total: items.length, items } };
+		} finally {
+			ADTExporter.clearCache();
+		}
 	}
 };
 
@@ -418,7 +527,7 @@ const FRONT_PARAM = { ...MODEL_EXPORT_PARAMS.front, description: 'Turns BLEND fi
 const export_map_tiles = {
 	title: 'Export tiles of a map',
 	changes: 'files',
-	description: 'Export tiles of a map to files, with the terrain, buildings, plants and everything else on it. A tile usually takes 5 to 30 seconds, but over a minute in recent maps, and can be more than 100 MB, so only export those that are needed. Each one is reported separately, so check which of them are ok and whether there are warnings. The tiles fit together if several are imported. For a town or another place, use export_map_area instead.',
+	description: 'Export tiles of a map to files, with the terrain, buildings, plants and everything else on it. A tile usually takes 5 to 30 seconds, but over a minute in recent maps, and can be more than 100 MB, so only export those that are needed. Each one is reported separately, so check which of them are ok and whether there are warnings. The tiles fit together if several are imported. For a town or another place, use export_map_area instead. ' + CONTENTS_DESCRIPTION + ' Foliage does not count, and OBJ files only have the terrain.',
 	params: {
 		type: 'object',
 		properties: {
@@ -461,10 +570,8 @@ const export_map_tiles = {
 			throw new ApiError('INVALID', 'terrain_textures cannot be used for RAW, which always has the original textures.');
 
 		const map = find_map(params.map);
-		const tiles = new Map((await get_terrain_tiles(map)).map(index => [get_tile_name(index), index]));
+		const { names: wanted, tiles, get_error } = await get_wanted_tiles(map, params.tiles);
 		const quality = format === 'RAW' ? 0 : get_terrain_quality(params.terrain_textures);
-
-		const wanted = [...new Set(params.tiles.map(tile => tile.trim()))];
 		const exporters = new Map(wanted.filter(tile => tiles.has(tile)).map(tile => [tile, new ADTExporter(map.id, map.directory, tiles.get(tile))]));
 
 		const asked_origin = get_origin(params.origin, exporters.keys().next().value);
@@ -480,7 +587,7 @@ const export_map_tiles = {
 			const report = await export_items(params, wanted, tile => ({ tile }), context, async (tile, session) => {
 				const adt = exporters.get(tile);
 				if (adt === undefined)
-					throw new ApiError('NOT_FOUND', map.name + ' has no tile ' + tile + '. Tiles are named like ' + tiles.keys().next().value + ', see describe_map.');
+					throw get_error(tile);
 
 				const base = path.join('maps', map.directory, format === 'RAW' ? map.directory + '_' + tile : 'adt_' + tile);
 				const out = session.claim(base + { BLEND: '.blend', OBJ: '.obj', RAW: '.adt' }[format]);
@@ -527,19 +634,16 @@ const export_map_tiles = {
 const export_map_area = {
 	title: 'Export a part of a map',
 	changes: 'files',
-	description: 'Export everything around a position on a map to a single .blend file, such as a town, no matter which tiles it is on. The position is at the origin of the file. Requires Blender 5.0 or newer. The terrain consists of squares of 33 yards, and has all that are at least partly inside of the radius, along with everything on them. Buildings are complete if a part of them is inside, and some cities are a single building. Usually takes 5 to 60 seconds.',
+	description: 'Export everything around a position on a map to a single .blend file, such as a town, no matter which tiles it is on. The position is at the origin of the file. Requires Blender 5.0 or newer. The terrain consists of squares of 33 yards, and has all that are at least partly inside of the radius, along with everything on them. Buildings are complete if a part of them is inside, and some cities are a single building. Usually takes 5 to 60 seconds. ' + CONTENTS_DESCRIPTION + ' Foliage does not count.',
 	params: {
 		type: 'object',
 		properties: {
 			map: MAP_PARAM,
 			position: {
-				type: 'array',
-				items: { type: 'number' },
-				minItems: 2,
-				maxItems: 3,
+				...POSITION_PARAM,
 				description: 'Position in the game, such as that of a place from search_maps. The third number is the height, which is 0 if left out. Files which are exported with the same position fit together, and so do tiles of export_map_tiles which have it as their origin.'
 			},
-			radius: { type: 'number', minimum: 1, maximum: MAX_AREA_RADIUS, description: 'How far to go from the position, in yards. Small towns need about 100 to 150, large ones 200 to 300.' },
+			radius: { ...RADIUS_PARAM, description: 'How far to go from the position, in yards. Small towns need about 100 to 150, large ones 200 to 300.' },
 			name: { type: 'string', minLength: 1, description: 'Name of the file, such as goldshire. It is named after the position if left out.' },
 			terrain_textures: TERRAIN_TEXTURES_PARAM,
 			units: { ...MODEL_EXPORT_PARAMS.units, description: 'Units of the file. The radius and position are always in yards, like in the game. The setting of the user if left out.' },
@@ -563,22 +667,14 @@ const export_map_area = {
 		if (/^\.*$/.test(name))
 			throw new ApiError('INVALID', 'name can not be used for a file.');
 
-		const area = select_area([x, y], params.radius);
-		const tiles = (await get_terrain_tiles(map)).filter(index => area.has(index));
-		if (tiles.length === 0)
-			throw new ApiError('NOT_FOUND', map.name + ' has no terrain there. X increases towards the north and Y towards the west, see search_maps for positions of places.');
-
 		const origin = [x, y, height];
 		WMOExporter.clearCache();
 
 		try {
-			const exporters = tiles.map(index => new ADTExporter(map.id, map.directory, index));
-
-			// the extension skips copies as well, but large buildings take a while to export for every tile they are on.
-			const unique = await select_unique_objects(exporters);
-			for (const adt of exporters) {
-				const { chunks, has_object } = area.get(adt.tileIndex);
-				adt.setSelection({ chunks, has_object: object => has_object(object) && unique.get(adt).has_object(object) });
+			const area = await get_area(map, params.position, params.radius);
+			const exporters = [...area.keys()];
+			for (const [adt, selection] of area) {
+				adt.setSelection(selection);
 				adt.setOrigin(origin);
 			}
 
@@ -613,7 +709,7 @@ const export_map_area = {
 				map: map.directory,
 				...report,
 				...result,
-				tiles: tiles.map(get_tile_name),
+				tiles: exporters.map(adt => adt.tileID),
 				radius: params.radius,
 				terrain_textures: get_terrain_texture_name(quality),
 				...get_export_options({ ...params, format }, MAP_AREA_OPTIONS, PLACED_FORMATS),

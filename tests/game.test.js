@@ -137,13 +137,30 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 	});
 
 	test('models are exported in all formats, with everything they need', async () => {
+		const triangles = [];
 		for (const format of ['GLB', 'GLTF', 'OBJ', 'STL', 'RAW']) {
-			const report = await call('export_models', { models: [{ model: MURLOC }, { model: FARM, doodad_sets: ['Set_A'] }], format, folder: format, options: { related_files: true } });
+			const report = await call('export_models', { models: [{ model: MURLOC }, { model: FARM, doodad_sets: ['Set_A'] }], format, folder: format, options: { related_files: true, collision: true } });
 			assert.equal(report.exported, 2, format);
 			assert.deepEqual(get_missing_files(report), []);
 
-			for (const { output, files } of report.results)
+			for (const { output, files, file_size } of report.results) {
 				assert.ok(files.items.includes(path.relative(report.directory, output).replaceAll('\\', '/')));
+				assert.equal(file_size, fs.statSync(output).size);
+				assert.ok(files.total > files.items.length || files.size === files.items.reduce((sum, file) => sum + fs.statSync(path.join(report.directory, file)).size, 0));
+			}
+
+			const [murloc, farm] = report.results.map(({ contents }) => contents);
+			if (format === 'RAW') {
+				assert.deepEqual([murloc, farm], [undefined, undefined]);
+			} else {
+				triangles.push([murloc.triangles, farm.triangles]);
+				assert.equal(farm.placed_objects > 0, format === 'OBJ');
+				assert.ok(farm.collision_triangles > 100);
+				assert.ok(murloc.bounds.max[2] > 1 && murloc.bounds.max[2] < 2 && Math.abs(murloc.bounds.min[2]) < 0.1);
+			}
+
+			if (format === 'STL')
+				assert.deepEqual(report.results.map(({ output }) => fs.readFileSync(output).readUInt32LE(80)), triangles[0]);
 
 			const names = report.results[0].files.items.map(file => path.extname(file));
 			if (format === 'OBJ')
@@ -153,6 +170,9 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 			else if (format === 'RAW')
 				assert.ok(names.includes('.skin') && names.includes('.blp'));
 		}
+
+		// all formats have the same.
+		assert.deepEqual(triangles, Array(4).fill(triangles[0]));
 	});
 
 	test('glTF files have what Blender needs to light buildings and turn billboards', async () => {
@@ -348,6 +368,25 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.deepEqual(get_missing_files(report), []);
 	});
 
+	test('the numbers of .blend files are those of .glb files', async t => {
+		const installs = await require_source('blender').find_supported_installations();
+		if (installs.length === 0)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		// a mount with its size in the game, and a building without furniture. Cameras would turn what faces them.
+		const options = { animations: true, cameras: false, collision: true };
+		for (const [operation, params] of [['export_creatures', { creatures: [{ creature: MECHANOCAT }] }], ['export_models', { models: [{ model: BRIDGE }], units: 'metres', front: '-Y' }]]) {
+			const [glb, blend] = await Promise.all(['GLB', 'BLEND'].map(format => call(operation, { ...params, format, folder: 'numbers', options })));
+			const [expected, actual] = [glb, blend].map(({ results }) => results[0].contents);
+
+			assert.equal(actual.triangles, expected.triangles);
+			assert.equal(actual.collision_triangles, expected.collision_triangles);
+			assert.equal(blend.results[0].file_size, fs.statSync(blend.results[0].output).size);
+			for (const corner of ['min', 'max'])
+				actual.bounds[corner].forEach((value, axis) => assert.ok(Math.abs(value - expected.bounds[corner][axis]) < 2e-3, JSON.stringify([actual, expected])));
+		}
+	});
+
 	test('buildings are sent to Blender without metadata which it does not use', async t => {
 		const installs = await require_source('blender').find_supported_installations();
 		if (installs.length === 0)
@@ -473,6 +512,37 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		await assert.rejects(call('export_map_tiles', { map: 'stormwindjail', tiles: [TILE], format: 'OBJ' }), { code: 'INVALID' });
 	});
 
+	test('what is on a map can be described without exporting it', async () => {
+		const describe = async params => await call('describe_map', { map: 'kalimdor', ...params });
+
+		const { tiles } = await describe({ tiles: ['39_45', '38_45'] });
+		assert.deepEqual([tiles.total, ...tiles.items.map(({ tile }) => tile)], [2, '39_45', '38_45']);
+
+		// one is at the coast, and the other further inland.
+		const [coast, inland] = tiles.items;
+		assert.ok(coast.liquids.ocean > 0.3 && coast.liquids.ocean < 0.8 && coast.heights.min < 0);
+		assert.deepEqual(inland.liquids, {});
+		assert.ok(inland.heights.min > 0 && inland.heights.max < 200);
+
+		for (const { textures } of tiles.items) {
+			const covered = textures.reduce((sum, { coverage }) => sum + coverage, 0);
+			assert.ok(Math.abs(covered - 1) < 0.01);
+			assert.ok(textures.every(({ coverage }, i) => coverage > 0 && coverage <= (textures[i - 1]?.coverage ?? 1)));
+			assert.equal((await call('describe_texture', { texture: textures[0].file })).file_data_id, textures[0].file_data_id);
+		}
+
+		// this is what the streets of Gadgetzan are made of, which is only a small part of the tile.
+		const get_cracks = ({ textures }) => textures.find(({ file }) => file.includes('crackedground')).coverage;
+		const { area } = await describe({ position: [-7177, -3785, 8.4], radius: 1 });
+		assert.ok(area.tiles.length < 4 && area.doodads < coast.doodads / 10);
+		assert.ok(get_cracks(area) > 4 * get_cracks(coast));
+
+		await assert.rejects(describe({ tiles: ['39_45', '1_1'] }), error => error.code === 'NOT_FOUND' && error.message.includes('1_1'));
+		await assert.rejects(describe({ tiles: ['39_45'], position: [-7177, -3785] }), { code: 'INVALID' });
+		await assert.rejects(describe({ position: [16000, 16000] }), { code: 'NOT_FOUND' });
+		await assert.rejects(call('describe_map', { map: 'stormwindjail', tiles: ['39_45'] }), { code: 'INVALID' });
+	});
+
 	test('map tiles are exported with what was asked for', async () => {
 		const nothing = { buildings: false, doodads: false, game_objects: false, foliage: false, liquids: false };
 		const export_tiles = params => call('export_map_tiles', { map: 'azeroth', tiles: [TILE], ...params });
@@ -596,6 +666,11 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.deepEqual([area.tiles, area.origin, area.north], [['38_45', '39_45'], position, '-Y']);
 		assert.match(area.output, /Gadgetzan ?Center\.blend$/);
 
+		// these are known without exporting them.
+		const count_objects = ({ buildings, doodads, game_objects }) => buildings + doodads + game_objects;
+		const described = (await call('describe_map', { map: 'kalimdor', tiles: ['39_45', '38_45'] })).tiles.items.map(count_objects);
+		const described_area = count_objects((await call('describe_map', { map: 'kalimdor', position, radius: 100 })).area);
+
 		const args = ['--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', LIST_OBJECTS, '--', path.join(ROOT, 'addons', 'blender'), area.output, ...results.map(result => result.output)];
 		const { stdout } = await promisify(execFile)(install.executable, args, { maxBuffer: 64 * 1024 * 1024 });
 		const [area_objects, ...tile_objects] = stdout.split('\n').filter(line => line.startsWith('OBJECTS ')).map(line => JSON.parse(line.substring(8)));
@@ -621,7 +696,15 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		// furniture has no place on the map of its own, and neither have plants.
 		assert.ok(all_objects.some(({ source }) => source.wow_file && get_key({ source }) === undefined));
 
+		assert.deepEqual(tile_objects.map(objects => objects.filter(get_key).length), described);
+
 		const area_placed = get_placed(area_objects);
+		assert.equal(area_placed.size, described_area);
+
+		// plants are not part of these numbers, and collision has its own.
+		const is_counted = ({ name, collections, mesh }) => mesh !== null && !name.startsWith('Foliage_') && !collections.includes('Collision');
+		assert.equal(area.contents.objects, area_objects.filter(is_counted).length);
+		assert.ok(area.contents.triangles > area.contents.collision_triangles && area.contents.collision_triangles > 1000);
 		const get_distance = object => Math.hypot(object.position[0] - position[1], object.position[1] + position[0]);
 		assert.ok(area_placed.size > 300 && area_placed.size < placed.size / 2);
 		for (const [key, object] of placed) {

@@ -9,8 +9,10 @@
 const path = require('path');
 const constants = require('../../constants');
 const generics = require('../../generics');
+const recorder = require('../../export-recorder');
 const staging = require('../../staging');
 const FileWriter = require('../../file-writer');
+const MeshCounter = require('../MeshCounter');
 
 const PACKED_MAGIC = Buffer.from('WOWMESH1', 'latin1');
 
@@ -331,6 +333,15 @@ class OBJWriter {
 		}
 
 		await writer.close();
+
+		recorder.add_contents(this.out, () => {
+			const counter = new MeshCounter();
+			for (const { triangles, vertexOffset } of this.meshes)
+				counter.add(this.verts, triangles, vertexOffset);
+
+			const materials = new Set(this.meshes.flatMap(({ matName }) => matName || []));
+			return { triangles: counter.triangles, bounds: counter.get_bounds(), materials: materials.size };
+		});
 	}
 }
 

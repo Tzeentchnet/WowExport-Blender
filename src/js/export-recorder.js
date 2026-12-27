@@ -14,6 +14,7 @@ const log = require('./log');
  * @property {Set<string>} files - Paths of everything that was written.
  * @property {string[]} warnings - Problems which did not stop the export.
  * @property {Object<string, number>} left_out - How much simple materials left out, by what it is.
+ * @property {Map<string, object>} contents - Numbers about what is in files, such as their triangles.
  */
 
 /** @type {ExportRecord|null} */
@@ -28,7 +29,7 @@ const record = async (callback) => {
 	if (active !== null)
 		throw new Error('Another export is already being recorded');
 
-	active = { files: new Set(), warnings: [], left_out: {} };
+	active = { files: new Set(), warnings: [], left_out: {}, contents: new Map() };
 
 	try {
 		return await callback(active);
@@ -43,6 +44,15 @@ const record = async (callback) => {
  */
 const add_file = (file) => {
 	active?.files.add(path.normalize(file));
+};
+
+/**
+ * Add numbers about what is in a file.
+ * @param {string} file
+ * @param {function(): object} get_contents - Only called if they are needed, as it can take a moment to count everything
+ */
+const add_contents = (file, get_contents) => {
+	active?.contents.set(path.normalize(file), get_contents());
 };
 
 /**
@@ -69,4 +79,4 @@ const leave_out = (name, counts) => {
 		active.left_out[key] = (active.left_out[key] ?? 0) + count;
 };
 
-module.exports = { record, add_file, warn, leave_out };
+module.exports = { record, add_file, add_contents, warn, leave_out };

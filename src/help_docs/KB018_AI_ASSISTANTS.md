@@ -1,4 +1,4 @@
-! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets units metres front origin town area game engine animations simple materials attachment points bones events
+! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets units metres front origin town area game engine animations simple materials attachment points bones events triangles polygons file size ground street
 # KB018: AI Assistants
 AI assistants such as Claude can use WowExport-Blender for you. Describe what you want, for example:
 
@@ -12,6 +12,7 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Export the riding horse with only Run and Stand, and call them run and idle."
 - "Export the icons of all swords as PNG files."
 - "Find a texture for a muddy road that fits Hyjal."
+- "Which textures are the streets of Gadgetzan made of?"
 - "Export the names of all maps to a CSV file."
 
 They can search, look at and export models, creatures, NPCs, mounts, pets and textures. They can also search and export maps and data tables. If you have the ID of a file, ask for its name, or the other way around. Characters and items are not available to them yet.
@@ -68,6 +69,8 @@ It can choose everything that you can in the `Maps` tab, see [KB007](::KB007), b
 
 To get a town or another place without the rest of its map tiles, ask for everything around it, up to 500 yards away. This is a single `.blend` file with the place at its origin, no matter which tiles it is on. Terrain consists of squares of 33 yards, so its edge is not perfectly round, and buildings are always complete.
 
+Before exporting anything, it can look up what is on map tiles or around a place: which textures the ground has and how much of it they cover, how many buildings and objects there are, how high the ground is, and how much of it is below water. Around a place, a small radius such as 5 yards is best to find the texture of a street.
+
 Map tiles are often far away from the origin of the file, as this is where they are in the world. Ask for the origin to be at the tile or at a position in the game instead, which is only possible for `.blend` files. If you need more tiles later, ask for the same origin, so that they fit.
 
 ## Units and Front
@@ -80,6 +83,14 @@ Your assistant can export models so that a game can use them right away:
 - **Simple materials**: Each surface has a single texture and UV map, for game engines which do not understand more. Your assistant is told what was left out. If you do not mention this, `Simple Materials` in the settings is used. See [KB012](::KB012).
 - **Where things go**: It can look up the attachment points of a model and where they are while it stands, such as where the rider of a mount sits, and the names of its bones.
 - **When things happen**: It can look up how fast the model moves in each animation, and when its feet touch the ground or an attack hits.
+
+## Size of Exports
+For each file it exports, your assistant is told how many triangles, objects and materials it has, how large it is in space, and how much disk space it needs. Ask for this if there is a limit to what you can use, such as in a game.
+
+- The numbers are those of the file. For `.blend` files, they are what Blender shows, where parts of a model are joined and duplicate triangles are removed. Other formats can have a few more for the same model.
+- Grass and other small plants on maps are not counted, and collision is listed on its own.
+- For maps as OBJ files, only the terrain is counted, along with how many models are placed on it.
+- With animations, the size in space is that of the model at the start of standing.
 
 ## Common Problems
 - **A creature can't be found**: The game only knows some of its creatures by name, as the others are only known to its servers. Ask for its model instead.

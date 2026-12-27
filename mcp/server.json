@@ -222,7 +222,7 @@
 		{
 			"name": "export_models",
 			"title": "Export models",
-			"description": "Export models to files. Each one is reported separately, so check which of them are ok and whether there are warnings.",
+			"description": "Export models to files. Each one is reported separately, so check which of them are ok and whether there are warnings. Results have the size of the files in bytes, and how many triangles, objects and materials they contain, with bounds in the units of the file and Z pointing up.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -509,7 +509,7 @@
 		{
 			"name": "export_creatures",
 			"title": "Export creatures",
-			"description": "Export creatures, NPCs, mounts and pets to files, the way they look in the game. Each one is reported separately, so check which of them are ok and whether there are warnings. The files are named after them.",
+			"description": "Export creatures, NPCs, mounts and pets to files, the way they look in the game. Each one is reported separately, so check which of them are ok and whether there are warnings. The files are named after them. Results have the size of the files in bytes, and how many triangles, objects and materials they contain, with bounds in the units of the file and Z pointing up.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -980,7 +980,7 @@
 		{
 			"name": "describe_map",
 			"title": "Describe a map",
-			"description": "Get details about a map: which tiles of terrain it has, for export_map_tiles. Many dungeons are a single building instead, which can be exported with export_models, using its file and doodad_set.",
+			"description": "Get details about a map: which tiles of terrain it has, for export_map_tiles. Many dungeons are a single building instead, which can be exported with export_models, using its file and doodad_set. With tiles, or a position and radius, get what is there instead: the number of buildings, doodads and game objects, the heights of the ground, and how much of it is below water and covered by each texture, where 1 is all of it. Some ground has no texture, mostly in instances such as scenarios and dungeons. Use preview_textures to see these textures.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -990,6 +990,32 @@
 							"integer"
 						],
 						"description": "Directory of a map, such as azeroth, its ID, or its name if there is only one with this name. See search_maps."
+					},
+					"tiles": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 20,
+						"items": {
+							"type": "string",
+							"minLength": 1
+						},
+						"description": "Names of tiles to describe, such as 32_48. Objects at the edge of several tiles only count for one of them, like in exports."
+					},
+					"position": {
+						"type": "array",
+						"items": {
+							"type": "number"
+						},
+						"minItems": 2,
+						"maxItems": 3,
+						"description": "Position in the game to describe the surroundings of, such as that of a place from search_maps. These are the same as with export_map_area."
+					},
+					"radius": {
+						"type": "number",
+						"minimum": 1,
+						"maximum": 500,
+						"default": 100,
+						"description": "How far to go from the position, in yards. With a small one, this tells what the ground is made of at a certain place, such as a street."
 					},
 					"limit": {
 						"type": "integer",
@@ -1018,7 +1044,7 @@
 		{
 			"name": "export_map_tiles",
 			"title": "Export tiles of a map",
-			"description": "Export tiles of a map to files, with the terrain, buildings, plants and everything else on it. A tile usually takes 5 to 30 seconds, but over a minute in recent maps, and can be more than 100 MB, so only export those that are needed. Each one is reported separately, so check which of them are ok and whether there are warnings. The tiles fit together if several are imported. For a town or another place, use export_map_area instead.",
+			"description": "Export tiles of a map to files, with the terrain, buildings, plants and everything else on it. A tile usually takes 5 to 30 seconds, but over a minute in recent maps, and can be more than 100 MB, so only export those that are needed. Each one is reported separately, so check which of them are ok and whether there are warnings. The tiles fit together if several are imported. For a town or another place, use export_map_area instead. Results have the size of the files in bytes, and how many triangles, objects and materials they contain, with bounds in the units of the file and Z pointing up. Foliage does not count, and OBJ files only have the terrain.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1174,7 +1200,7 @@
 		{
 			"name": "export_map_area",
 			"title": "Export a part of a map",
-			"description": "Export everything around a position on a map to a single .blend file, such as a town, no matter which tiles it is on. The position is at the origin of the file. Requires Blender 5.0 or newer. The terrain consists of squares of 33 yards, and has all that are at least partly inside of the radius, along with everything on them. Buildings are complete if a part of them is inside, and some cities are a single building. Usually takes 5 to 60 seconds.",
+			"description": "Export everything around a position on a map to a single .blend file, such as a town, no matter which tiles it is on. The position is at the origin of the file. Requires Blender 5.0 or newer. The terrain consists of squares of 33 yards, and has all that are at least partly inside of the radius, along with everything on them. Buildings are complete if a part of them is inside, and some cities are a single building. Usually takes 5 to 60 seconds. Results have the size of the files in bytes, and how many triangles, objects and materials they contain, with bounds in the units of the file and Z pointing up. Foliage does not count.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {

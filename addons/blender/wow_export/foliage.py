@@ -107,6 +107,11 @@ def scatter(tile, info, load_source, collection, space):
     return objects
 
 
+def is_foliage(obj):
+    """Whether an object places plants, instead of being something itself."""
+    return GROUP_NAME in obj.modifiers
+
+
 def find_group(obj):
     """The node group of a foliage object, or else that of any foliage in the file."""
     for modifier in obj.modifiers if obj else ():

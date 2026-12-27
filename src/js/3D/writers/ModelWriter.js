@@ -8,7 +8,9 @@
  */
 const path = require('path');
 const core = require('../../core');
+const BonePose = require('../BonePose');
 const EventMapper = require('../EventMapper');
+const MeshCounter = require('../MeshCounter');
 const { ExportSpace } = require('../ExportSpace');
 const { NO_GLOBAL_SEQUENCE } = require('../loaders/M2Generics');
 
@@ -431,6 +433,63 @@ class ModelWriter {
 		const [translation, rotation, scale] = TRACKS.map(track => this._get_keyframes(bone, track, index).values[0]);
 		const length = rotation && Math.hypot(...rotation);
 		return { translation, rotation: rotation && Array.from(rotation, v => v / length), scale: scale && Array.from(scale) };
+	}
+
+	/**
+	 * Get the vertices of the model or something that it wears, in the pose that it has at first.
+	 * @private
+	 * @param {ModelWriter|object} source
+	 * @param {BonePose} pose
+	 * @returns {ArrayLike<number>}
+	 */
+	_get_posed_vertices({ vertices, boneIndices, boneWeights, attachment }, pose) {
+		const is_skinned = this.bones.length > 0 && boneIndices?.length > 0;
+		if (!is_skinned && this.bones[attachment?.bone] === undefined)
+			return vertices;
+
+		const result = new Float32Array(vertices.length);
+		for (let vertex = 0; vertex * 3 < vertices.length; vertex++) {
+			const position = Array.from({ length: 3 }, (_, axis) => vertices[vertex * 3 + axis]);
+			if (!is_skinned) {
+				result.set(pose.get_position(attachment.bone, position.map((value, axis) => value + attachment.position[axis])), vertex * 3);
+				continue;
+			}
+
+			const sum = [0, 0, 0];
+			let total = 0;
+			for (let i = vertex * 4; i < vertex * 4 + 4; i++) {
+				const weight = boneWeights[i];
+				if (weight === 0 || this.bones[boneIndices[i]] === undefined)
+					continue;
+
+				total += weight;
+				for (const [axis, value] of pose.get_position(boneIndices[i], position).entries())
+					sum[axis] += value * weight;
+			}
+
+			result.set(total === 0 ? position : sum.map(value => value / total), vertex * 3);
+		}
+
+		return result;
+	}
+
+	/**
+	 * Count the triangles, and how much space they take in the pose that the model has at first. This is the start
+	 * of Stand if there are animations, as it is in Blender.
+	 * @returns {{ triangles: number, bounds: object|undefined }}
+	 */
+	_count_triangles() {
+		const posed_bones = core.config.modelsExportAnimations ? undefined : this._get_posed_bones();
+		const pose = new BonePose(this.bones, (bone, i) => posed_bones === undefined || posed_bones.has(i) ? this._get_pose(bone) : {});
+
+		const counter = new MeshCounter();
+		for (const source of [this, ...this.equipment_models]) {
+			const vertices = this._get_posed_vertices(source, pose);
+			for (const { triangles } of source.meshes)
+				counter.add(vertices, triangles);
+		}
+
+		return { triangles: counter.triangles, bounds: counter.get_bounds(this.scale) };
 	}
 
 	/**

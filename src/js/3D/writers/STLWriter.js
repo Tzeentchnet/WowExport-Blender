@@ -9,7 +9,9 @@
 const path = require('path');
 const constants = require('../../constants');
 const generics = require('../../generics');
+const recorder = require('../../export-recorder');
 const BufferWrapper = require('../../buffer');
+const MeshCounter = require('../MeshCounter');
 
 class STLWriter {
 	/**
@@ -249,6 +251,14 @@ class STLWriter {
 		}
 
 		await buffer.writeToFile(this.out);
+
+		recorder.add_contents(this.out, () => {
+			const counter = new MeshCounter();
+			for (const { triangles, vertexOffset } of this.meshes)
+				counter.add(this.verts, triangles, vertexOffset);
+
+			return { triangles: counter.triangles, bounds: counter.get_bounds() };
+		});
 	}
 }
 

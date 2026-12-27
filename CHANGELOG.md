@@ -6,6 +6,8 @@
 - Added `Simple Materials` to the settings, for game engines and other software that can't show everything the game does. Each surface has a single texture and UV map, and reflections, glows and other effects are left out. It is for .blend, glTF and GLB files, and is also in the import options of the Blender extension. AI assistants can choose it for each export, and are told what was left out.
 - Added a choice of animations to what AI assistants can export, instead of all or none. They can also give them new names, and these files are often much smaller.
 - Added more details about models for AI assistants: the names of bones, attachment points such as where riders sit, and the speed, blend times and events of animations.
+- Added numbers to what AI assistants know about exports: triangles, objects and materials, the size in space, and the size of the files.
+- Added more details about maps for AI assistants. For map tiles or the surroundings of a place, they can look up which textures the ground has, how many buildings and objects there are, how high it is, and how much is below water, without exporting anything.
 - Added a UV map to water and other liquids in Blender, for using your own textures.
 - Added which file of the game each object is to buildings and map tiles in Blender, as custom properties. Scripts can use them to find or replace objects.
 - Fixed previews in other tabs not working until the app is restarted, after choosing certain races in the Characters tab such as Dracthyr.

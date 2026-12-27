@@ -5,6 +5,7 @@
 	License: MIT
  */
 const path = require('path');
+const fsp = require('fs').promises;
 const core = require('../core');
 const log = require('../log');
 const generics = require('../generics');
@@ -13,7 +14,7 @@ const ExportHelper = require('../casc/export-helper');
 const BlendExporter = require('../3D/exporters/BlendExporter');
 const { UNITS, FRONTS, GAME_UNITS, GAME_FRONT } = require('../3D/ExportSpace');
 const ApiError = require('./api-error');
-const { get_page } = require('./search');
+const { get_page, round } = require('./search');
 
 // models can consist of hundreds of files, for example if animations are exported as they are.
 const MAX_LISTED_FILES = 100;
@@ -83,6 +84,9 @@ const MODEL_EXPORT_PARAMS = {
 	overwrite: OVERWRITE_PARAM,
 	options: get_options_param(MODEL_OPTIONS)
 };
+
+// this is what get_contents() adds to each result, for descriptions of operations.
+const CONTENTS_DESCRIPTION = 'Results have the size of the files in bytes, and how many triangles, objects and materials they contain, with bounds in the units of the file and Z pointing up.';
 
 /**
  * Get the directory for a folder of the user's export directory, which nothing is written outside of.
@@ -230,6 +234,40 @@ const start_blender = async () => {
 };
 
 /**
+ * Get how large files are, in bytes.
+ * @param {Iterable<string>} files
+ * @returns {Promise<number>}
+ */
+const get_file_size = async (files) => {
+	const stats = await Promise.all([...files].map(file => fsp.stat(file).catch(() => null)));
+	return stats.reduce((sum, stat) => sum + (stat?.size ?? 0), 0);
+};
+
+/**
+ * Get numbers about what has been exported, from the files that belong together.
+ * @param {ExportRecord} record
+ * @param {string} output - The main one
+ * @returns {object|undefined} undefined if nothing is known, as for files of the game
+ */
+const get_contents = ({ contents }, output) => {
+	if (!contents.has(output))
+		return undefined;
+
+	const { triangles, objects, materials, collision_triangles, bounds } = contents.get(output);
+	const get_other = ending => contents.get(ExportHelper.replaceExtension(output, ending));
+	const collision = get_other('.phys.obj') ?? get_other('.phys.stl');
+
+	return {
+		triangles,
+		objects,
+		materials,
+		collision_triangles: collision_triangles || collision?.triangles,
+		placed_objects: get_other('_ModelPlacementInformation.csv')?.placed_objects || undefined,
+		bounds: bounds ? { min: bounds.min.map(round), max: bounds.max.map(round) } : undefined
+	};
+};
+
+/**
  * What is needed to export an item.
  * @typedef {object} ExportSession
  * @property {string} format
@@ -294,7 +332,7 @@ const export_items = async (params, items, get_reference, context, export_item, 
 					throw new ApiError('FAILED', 'Nothing was exported.');
 
 				outputs.add(output.toLowerCase());
-				Object.assign(result, details, { output });
+				Object.assign(result, details, { output, file_size: await get_file_size([output]), contents: get_contents(record, output) });
 				if (!is_written)
 					result.already_existed = true;
 			} catch (e) {
@@ -308,8 +346,10 @@ const export_items = async (params, items, get_reference, context, export_item, 
 				result.error = ApiError.from(e);
 			}
 
-			if (record.files.size > 0)
-				result.files = get_page([...record.files], { limit: MAX_LISTED_FILES }, file => ExportHelper.win32ToPosix(path.relative(settings.exportDirectory, file)));
+			if (record.files.size > 0) {
+				const { total, items } = get_page([...record.files], { limit: MAX_LISTED_FILES }, file => ExportHelper.win32ToPosix(path.relative(settings.exportDirectory, file)));
+				result.files = { total, size: await get_file_size(record.files), items };
+			}
 
 			if (Object.keys(record.left_out).length > 0)
 				result.left_out = record.left_out;
@@ -391,4 +431,4 @@ const get_export_options = ({ format, options = {}, ...params }, available_optio
 	return { ...space, options: used, ...(ignored.length > 0 && { ignored_options: ignored }) };
 };
 
-module.exports = { FOLDER_PARAM, OVERWRITE_PARAM, RIGGED_FORMATS, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, get_options_param, export_items, get_export_options, get_directory };
+module.exports = { FOLDER_PARAM, OVERWRITE_PARAM, RIGGED_FORMATS, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, CONTENTS_DESCRIPTION, get_options_param, export_items, get_export_options, get_directory };

@@ -17,7 +17,7 @@ const ApiError = require('./api-error');
 const { get_page_params } = require('./params');
 const { search, suggest, get_page, format_float } = require('./search');
 const { get_game } = require('./game');
-const { RIGGED_FORMATS, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, get_options_param, export_items, get_export_options } = require('./export-session');
+const { RIGGED_FORMATS, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, CONTENTS_DESCRIPTION, get_options_param, export_items, get_export_options } = require('./export-session');
 const pictures = require('./pictures');
 const { MODEL_TYPE_M2, TYPE_NAMES, read_model, describe_skin, export_model, draw_model } = require('./models');
 const { find_mount_or_pet, describe_mount_or_pet, describe_looks } = require('./mounts-and-pets');
@@ -276,7 +276,7 @@ const preview_creatures = {
 const export_creatures = {
 	title: 'Export creatures',
 	changes: 'files',
-	description: 'Export creatures, NPCs, mounts and pets to files, the way they look in the game. Each one is reported separately, so check which of them are ok and whether there are warnings. The files are named after them.',
+	description: 'Export creatures, NPCs, mounts and pets to files, the way they look in the game. Each one is reported separately, so check which of them are ok and whether there are warnings. The files are named after them. ' + CONTENTS_DESCRIPTION,
 	params: {
 		type: 'object',
 		properties: {

@@ -909,6 +909,7 @@ class WMOExporter {
 			}
 
 			await csv.write();
+			recorder.add_contents(csv.out, () => ({ placed_objects: csv.rows.length }));
 			fileManifest?.push({ type: 'PLACEMENT', fileDataID: this.wmo.fileDataID, file: csv.out });
 		} else {
 			log.write('Skipping model placement export %s (file exists, overwrite disabled)', csvPath);

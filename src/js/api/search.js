@@ -106,4 +106,11 @@ const format_float = (value) => {
 	return value;
 };
 
-module.exports = { search, suggest, get_page, format_float };
+/**
+ * Get a number with at most three decimals, which are millimetres if it is a length.
+ * @param {number} value
+ * @returns {number}
+ */
+const round = value => Math.round(value * 1000) / 1000 + 0;
+
+module.exports = { search, suggest, get_page, format_float, round };
