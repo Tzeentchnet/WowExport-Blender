@@ -14,13 +14,14 @@ const ExportHelper = require('../casc/export-helper');
 const BlendExporter = require('../3D/exporters/BlendExporter');
 const { UNITS, FRONTS, GAME_UNITS, GAME_FRONT } = require('../3D/ExportSpace');
 const ApiError = require('./api-error');
+const { get_directory } = require('./export-folders');
 const { get_page, round } = require('./search');
 
 // models can consist of hundreds of files, for example if animations are exported as they are.
 const MAX_LISTED_FILES = 100;
 const MAX_LISTED_MATERIALS = 100;
 
-const FOLDER_PARAM = { type: 'string', minLength: 1, description: 'Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out.' };
+const FOLDER_PARAM = { type: 'string', minLength: 1, description: 'Folder to export to: one inside of the export directory, such as my_project/creatures, or the full path of one inside of other_export_folders from get_status. The export directory itself if left out.' };
 const OVERWRITE_PARAM = { type: 'boolean', description: 'Whether to replace files which already exist. The setting of the user if left out.' };
 
 const RIGGED_FORMATS = ['BLEND', 'GLB', 'GLTF'];
@@ -88,25 +89,6 @@ const MODEL_EXPORT_PARAMS = {
 
 // this is what get_contents() adds to each result, for descriptions of operations.
 const CONTENTS_DESCRIPTION = 'Results have the size of the files in bytes, and how many triangles, objects and materials they contain, with bounds in the units of the file and Z pointing up.';
-
-/**
- * Get the directory for a folder of the user's export directory, which nothing is written outside of.
- * @param {string} [folder]
- * @returns {string}
- */
-const get_directory = (folder) => {
-	const root = path.resolve(core.view.config.exportDirectory);
-	if (folder === undefined)
-		return root;
-
-	const directory = path.resolve(root, folder);
-	const relative = path.relative(root, directory);
-
-	if (path.isAbsolute(folder) || path.isAbsolute(relative) || relative.split(path.sep)[0] === '..' || /[<>:"|?*]/.test(folder))
-		throw new ApiError('INVALID', 'folder has to be inside of the export directory, such as my_project/creatures');
-
-	return directory;
-};
 
 /**
  * Get the animations to include, and what to call them.
@@ -448,4 +430,4 @@ const get_export_options = ({ format, options = {}, ...params }, available_optio
 	return { ...space, options: used, ...(ignored.length > 0 && { ignored_options: ignored }) };
 };
 
-module.exports = { FOLDER_PARAM, OVERWRITE_PARAM, RIGGED_FORMATS, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, CONTENTS_DESCRIPTION, get_options_param, export_items, get_export_options, get_directory };
+module.exports = { FOLDER_PARAM, OVERWRITE_PARAM, RIGGED_FORMATS, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, CONTENTS_DESCRIPTION, get_options_param, export_items, get_export_options };

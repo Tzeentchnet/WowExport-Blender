@@ -3,9 +3,11 @@
 - Added characters from `My Characters` to what AI assistants can export.
 - Added items and sets of armor to what AI assistants can find, for characters to wear.
 - Added music and sounds to what AI assistants can find and export. They know which ones the game uses for a zone, building, creature, mount or object, when it plays them, and in which animations.
+- Added `Export Folders for AI Assistants` to the settings. AI assistants can export directly to the folders that you add there, such as the one of your game, and not only to your export directory.
 - Added which materials are still see-through or cut out to what AI assistants know about exports with `Simple Materials`, as game engines often need to treat them differently.
 - Fixed furniture being in exports twice in the same place, for the few buildings which have it in two of their sets, such as the inn of Gadgetzan. This made it flicker.
 - Fixed animations in .blend files missing their last frame when Blender exports them as glTF. Many of them ended just before a whole frame, such as at 69.99 instead of 70.
+- Fixed `Discard` in the settings not undoing changes if you have already applied others since starting the app.
 - Fixed some MP3 files without a known name not being recognized in the `Audio` tab and in `Browse Raw Client Files`, which exported them without the right extension.
 - Fixed NPCs missing parts such as horns, blindfolds and the beards of Earthen in previews and exports.
 - Fixed armor and helmets of another race floating around characters and NPCs of some races, such as void elves, mechagnomes and Earthen. They now wear what they do in the game, and nothing if it does not fit, such as helmets on dracthyr.

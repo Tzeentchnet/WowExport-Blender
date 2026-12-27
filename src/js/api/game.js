@@ -11,6 +11,7 @@ const constants = require('../constants');
 const InstallType = require('../install-type');
 const CASCLocal = require('../casc/casc-source-local');
 const ApiError = require('./api-error');
+const { get_other_folders } = require('./export-folders');
 
 const PATH_PARAM = { type: 'string', minLength: 1, description: 'Folder of the installation, such as C:\\World of Warcraft. The one which was opened last if left out.' };
 
@@ -82,6 +83,7 @@ const get_status = {
 		game: describe_game(),
 		is_busy: core.view.isBusy > 0,
 		export_directory: core.view.config.exportDirectory,
+		other_export_folders: get_other_folders(),
 		recent_installations: core.view.config.recentLocal.map(entry => ({ path: entry.path, product: entry.product }))
 	})
 };

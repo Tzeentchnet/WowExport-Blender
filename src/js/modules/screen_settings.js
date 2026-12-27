@@ -52,6 +52,15 @@ module.exports = {
 				<input type="button" class="spaced" value="Copy Configuration" @click="copy_mcp_configuration"/>
 			</div>
 			<div>
+				<h1>Export Folders for AI Assistants</h1>
+				<p>AI assistants can only create and replace files in your export directory. Add other folders to allow them too, such as the one of your game. This includes everything inside of them.</p>
+				<div v-for="(folder, index) in $core.view.configEdit.assistantExportFolders" class="folder-entry">
+					<component :is="$components.FileField" :modelValue="folder" @update:modelValue="set_assistant_folder(index, $event)"></component>
+					<input type="button" value="Remove" @click="set_assistant_folder(index)"/>
+				</div>
+				<component :is="$components.FileField" ref="new_folder" modelValue="" placeholder="Add a folder" @update:modelValue="set_assistant_folder(folder_count, $event)"></component>
+			</div>
+			<div>
 				<h1>Scroll Speed</h1>
 				<p>How many lines at a time you scroll down in the results view (leave at 0 for default scroll amount)</p>
 				<input type="number" v-model.number="$core.view.configEdit.scrollSpeed"/>
@@ -440,6 +449,10 @@ module.exports = {
 			return tab_characters.get_default_characters_dir();
 		},
 
+		folder_count() {
+			return this.$core.view.configEdit.assistantExportFolders?.length ?? 0;
+		},
+
 		cache_size_formatted() {
 			return generics.filesize(this.$core.view.cacheSize);
 		},
@@ -468,6 +481,20 @@ module.exports = {
 			const configuration = { mcpServers: { 'wowexport-blender': { command: constants.MCP_SERVER } } };
 			nw.Clipboard.get().set(JSON.stringify(configuration, null, '\t'), 'text');
 			this.$core.setToast('success', 'Copied the configuration for AI assistants to the clipboard.');
+		},
+
+		/**
+		 * Change, add or remove a folder that AI assistants can export to.
+		 * @param {number} index
+		 * @param {string} [folder] - Removes it if empty
+		 */
+		set_assistant_folder(index, folder) {
+			const { configEdit: config } = this.$core.view;
+			const others = config.assistantExportFolders.filter((other, i) => i !== index && other !== folder);
+
+			// the list is shared with the current settings until they are saved, so it has to be replaced.
+			config.assistantExportFolders = folder ? others.toSpliced(index, 0, folder) : others;
+			this.$refs.new_folder.$el.value = '';
 		},
 
 		handle_tact_key() {
@@ -530,7 +557,8 @@ module.exports = {
 		}
 	},
 
-	mounted() {
+	// this screen stays mounted, but the settings can have changed since it was open the last time.
+	activated() {
 		this.$core.view.configEdit = Object.assign({}, this.$core.view.config);
 	}
 };

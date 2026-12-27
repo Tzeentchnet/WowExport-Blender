@@ -27,6 +27,7 @@
 	"realmListURL": "https://marlam.in/we/cached-realms.json",
 	"armoryURL": "https://marlam.in/we/api.php?region=%s&realm=%s&character=%s",
 	"allowAssistants": true,
+	"assistantExportFolders": [],
 	"expertMode": false,
 	"exportDirectory": "",
 	"characterExportPath": "",

@@ -49,13 +49,13 @@ Assistants can't listen to sounds. They choose by the name, the length and what 
 
 - **Furniture only once.** A few buildings have the same furniture in two of their sets, such as the inn of Gadgetzan. Exports had each piece twice in the same place, which flickered.
 - **Animations with their last frame.** Many animations in .blend files ended just before a whole frame, such as at 69.99 instead of 70. When you exported them from Blender as glTF, it left out the last frame.
+- **More folders to export to.** AI assistants can export directly to other folders, such as the one of your game, but only to those that you add in the settings. Until now, they could only use your export directory.
 - **A list of see-through surfaces.** With `Simple Materials`, AI assistants are told which materials are still see-through or cut out, as game engines often need to treat them differently.
 
 ## Later
 
 These are planned too, but not necessarily for the next version:
 
-- **More folders to export to.** AI assistants can only export to your export directory. They could also use others, such as the folder of your game, but only those that you add in the settings.
 - **Map tiles as GLB files.** Terrain, buildings and objects in one file for any 3D software, without needing Blender. Objects which appear several times would share their mesh.
 
 ## Known problems
@@ -72,7 +72,6 @@ These are not fixed yet:
 ## Notes for developers
 
 **Later**
-- `get_directory()` in `src/js/api/export-session.js` is the only place that decides where assistants can export to. It only compares paths as text, so links have to be resolved first. `get_status` should list the folders.
 - Only Blender puts terrain, buildings and objects together, so GLB files of map tiles need a new writer.
 
 **Known problems**

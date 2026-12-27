@@ -1,4 +1,4 @@
-! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons sounds music audio ogg mp3 ambience voice footsteps mounts pets characters race equipment items armor weapons sets random seed units metres front origin town area game engine animations simple materials attachment points bones events triangles polygons file size ground street
+! ai assistant claude mcp server folder directory path project cursor agent automation script llm chat maps textures icons sounds music audio ogg mp3 ambience voice footsteps mounts pets characters race equipment items armor weapons sets random seed units metres front origin town area game engine animations simple materials attachment points bones events triangles polygons file size ground street
 # KB018: AI Assistants
 AI assistants such as Claude can use WowExport-Blender for you. Describe what you want, for example:
 
@@ -43,12 +43,20 @@ Your assistant opens the game you used last. If you have not opened one yet, tel
 While your assistant is using WowExport-Blender, a message shows what it is doing and lets you cancel exports. You can use the app yourself in between, but not both at the same time.
 
 ## What Assistants Can Do
-- Files are only created inside of your `Export Directory`. Files of earlier exports can be replaced, unless you turned off `Always Overwrite Existing Files`.
+- Files are only created inside of your `Export Directory`, and in other folders that you add yourself, see below. Files with the same name can be replaced, unless you turned off `Always Overwrite Existing Files`.
 - Your settings are not changed. They are used for everything that you do not mention, such as whether to include animations.
 - Nothing is sent to anyone by WowExport-Blender, but your assistant sees the results, including pictures and the paths of exported files.
 - Other computers and websites can't connect to it.
 
 To turn this off, disable `Allow AI Assistants` in the settings.
+
+## Exporting to Other Folders
+Your assistant can export directly to where you need the files, such as the folder of your game. Add this folder under `Export Folders for AI Assistants` in the settings, and tell your assistant to use it. You can add several.
+
+- This includes everything inside of the folder, so add the one for models rather than all of your project if you can.
+- Your assistant can't add folders on its own. If you ask for one that is not in the list, it can tell you to add it.
+- If a folder in it is a link to another place, add this place as well.
+- Everything you do not mention a folder for is still exported to your `Export Directory`.
 
 ## Choosing Between Several
 Names of files often do not say what something looks like. Your assistant can look at a picture of up to 16 models, skins, creatures, NPCs, characters, mounts, pets or textures at once, without exporting any. Ask it to compare them, or describe what you are looking for.

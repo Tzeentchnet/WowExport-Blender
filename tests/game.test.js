@@ -137,6 +137,29 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		await assert.rejects(call('describe_model', { model: 'creature/murloc2/murloc2_green.blp' }), { code: 'INVALID' });
 	});
 
+	test('exports are the same in a folder which the user has allowed', async t => {
+		const other = fs.mkdtempSync(path.join(os.tmpdir(), 'wow_export_other_'));
+		core.view.config.assistantExportFolders = [other];
+
+		t.after(() => {
+			core.view.config.assistantExportFolders = [];
+			fs.rmSync(other, { recursive: true, force: true });
+		});
+
+		const params = { models: [{ model: MURLOC }], format: 'OBJ' };
+		const [expected, actual] = [await call('export_models', { ...params, folder: 'here' }), await call('export_models', { ...params, folder: path.join(other, 'there') })];
+		assert.equal(actual.directory, path.join(other, 'there'));
+		assert.ok(actual.results[0].output.startsWith(actual.directory));
+		assert.deepEqual(actual.results[0].files, expected.results[0].files);
+		assert.ok(actual.results[0].files.total > 2);
+
+		for (const file of actual.results[0].files.items)
+			assert.ok(fs.readFileSync(path.join(actual.directory, file)).equals(fs.readFileSync(path.join(expected.directory, file))), file);
+
+		core.view.config.assistantExportFolders = [];
+		await assert.rejects(call('export_models', { ...params, folder: path.join(other, 'there') }), { code: 'INVALID' });
+	});
+
 	test('models are exported in all formats, with everything they need', async () => {
 		const triangles = [];
 		for (const format of ['GLB', 'GLTF', 'OBJ', 'STL', 'RAW']) {

@@ -250,13 +250,73 @@ test('textures which fail do not stop the others', async () => {
 });
 
 test('nothing is exported outside of the export directory', () => {
-	const { get_directory } = require_source('api/export-session');
+	const { get_directory } = require_source('api/export-folders');
 
 	assert.equal(get_directory(), directory);
 	assert.equal(get_directory('a/b c'), path.join(directory, 'a', 'b c'));
 	assert.equal(get_directory('a/../b'), path.join(directory, 'b'));
 	assert.equal(get_directory('..a'), path.join(directory, '..a'));
 
-	for (const folder of ['..', '../other', 'a/../../b', '/tmp', 'C:/Windows', 'C:other', '\\\\server\\share', 'a:b'])
+	assert.equal(get_directory(path.join(directory, 'a')), path.join(directory, 'a'));
+
+	for (const folder of ['..', '../other', 'a/../../b', '/tmp', 'C:/Windows', 'C:other', '\\\\server\\share', 'a:b', 'a./b', 'a /b', directory + '_2'])
 		assert.throws(() => get_directory(folder), { code: 'INVALID' }, folder);
+});
+
+test('the user can allow other folders to export to', async t => {
+	const { call } = require_source('api');
+	const { get_directory } = require_source('api/export-folders');
+	const other = fs.mkdtempSync(path.join(os.tmpdir(), 'wow_export_other_'));
+	const game = path.join(other, 'my game');
+
+	t.after(() => {
+		core.view.config.assistantExportFolders = [];
+		fs.rmSync(other, { recursive: true, force: true });
+	});
+
+	assert.deepEqual((await call('get_status')).other_export_folders, []);
+	assert.throws(() => get_directory(game), ({ code, details }) => code === 'INVALID' && details.export_directory === directory);
+
+	// what is not a full path could be anywhere.
+	core.view.config.assistantExportFolders = ['', 'relative', game];
+	assert.deepEqual((await call('get_status')).other_export_folders, [game]);
+
+	// it does not have to exist yet.
+	assert.equal(get_directory(game), game);
+	assert.equal(get_directory(path.join(game, 'models', '..', 'creatures')), path.join(game, 'creatures'));
+	assert.equal(get_directory('a'), path.join(directory, 'a'));
+
+	for (const folder of [other, game + '2', path.join(game, '..', 'x'), path.join(game, 'a:b')])
+		assert.throws(() => get_directory(folder), { code: 'INVALID' }, folder);
+});
+
+test('links do not lead out of the folders to export to', t => {
+	const { get_directory } = require_source('api/export-folders');
+	const other = fs.mkdtempSync(path.join(os.tmpdir(), 'wow_export_other_'));
+	const link = path.join(directory, 'link');
+	fs.symlinkSync(other, link, 'junction');
+
+	t.after(() => {
+		core.view.config.assistantExportFolders = [];
+		fs.unlinkSync(link);
+		fs.rmSync(other, { recursive: true, force: true });
+	});
+
+	for (const folder of ['link', 'link/a/b', path.join(link, 'a')])
+		assert.throws(() => get_directory(folder), ({ code, message }) => code === 'INVALID' && message.includes('is a link'), folder);
+
+	assert.equal(get_directory('link/../a'), path.join(directory, 'a'));
+
+	// the link is fine if the user has allowed what it leads to.
+	core.view.config.assistantExportFolders = [other];
+	assert.equal(get_directory('link/a'), path.join(link, 'a'));
+
+	// a folder which is allowed can be a link itself.
+	core.view.config.assistantExportFolders = [link];
+	assert.equal(get_directory(path.join(link, 'a')), path.join(link, 'a'));
+
+	// this does not exist anymore.
+	fs.rmSync(other, { recursive: true, force: true });
+	core.view.config.assistantExportFolders = [];
+	assert.throws(() => get_directory('link/a'));
 });
