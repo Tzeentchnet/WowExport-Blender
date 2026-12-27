@@ -7,7 +7,7 @@
 	"manifest": {
 		"name": "WowExport-Blender",
 		"main": "./src/index.html",
-		"chromium-args": "--disable-devtools --disable-raf-throttling --mixed-context --enable-node-worker --disable-logging --password-store=basic",
+		"chromium-args": "--disable-devtools --disable-raf-throttling --mixed-context --enable-node-worker --disable-logging --password-store=basic --max-active-webgl-contexts=64",
 		"product_string": "WowExport-Blender",
 		"user-agent": "wow.export (%ver); %osinfo",
 		"window": {

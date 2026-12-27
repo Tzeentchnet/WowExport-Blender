@@ -1,4 +1,5 @@
 ## Unreleased
+- Fixed previews in other tabs not working until the app is restarted, after choosing certain races in the Characters tab such as Dracthyr.
 - Fixed terrain being lit from the wrong side in exports of maps, which made some mountains black in renders. Maps have to be exported again for this.
 - Fixed collision of buildings and objects missing from map tiles in Blender, even if `Export Model Collision` is enabled. It is in a hidden collection.
 
