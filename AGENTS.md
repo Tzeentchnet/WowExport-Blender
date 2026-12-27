@@ -106,7 +106,7 @@ To test the extension without installing it, run a script with `blender --backgr
 
 ## Pitfalls
 
-- Tests have no DOM and only a stand-in for `nw`, and `mmap.node` only loads in NW.js. Code in `src/js/api` and everything it uses has to work without them, except for exporting NPCs and baked terrain textures.
+- Tests have no DOM and only a stand-in for `nw`, and `mmap.node` only loads in NW.js. Code in `src/js/api` and everything it uses has to work without them, except for exporting NPCs, baked terrain textures and pictures.
 - `BUILD_RELEASE` is false in debug builds, which load files from `src` instead of the bundle. Test changes to paths, workers and `build.json` with a release build.
 - Chromium only keeps a certain number of WebGL contexts, and drops the oldest ones without an error if there are more. Each tab with a preview has one, and so does each texture of a character, so `build.json` raises this limit. Always release those which are not needed anymore.
 - NW.js calls listeners of `nw.App.on('open')` only once, so they have to be added again each time. They are never called after `chrome.runtime.reload()`, which also keeps the arguments the app was started with.

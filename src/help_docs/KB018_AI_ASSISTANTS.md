@@ -8,9 +8,10 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Export all mounts and pets from Icecrown Citadel as .blend files."
 - "Export Goldshire as a .blend file, with the best looking terrain."
 - "Export the icons of all swords as PNG files."
+- "Find a texture for a muddy road that fits Hyjal."
 - "Export the names of all maps to a CSV file."
 
-They can search and export models, creatures, NPCs, mounts, pets, textures, maps and data tables. If you have the ID of a file, ask for its name, or the other way around. Characters and items are not available to them yet.
+They can search, look at and export models, creatures, NPCs, mounts, pets and textures. They can also search and export maps and data tables. If you have the ID of a file, ask for its name, or the other way around. Characters and items are not available to them yet.
 
 ## Setting It Up
 Your assistant needs to support MCP servers on your own computer, which most of them do. Each assistant has to be set up once.
@@ -36,10 +37,18 @@ While your assistant is using WowExport-Blender, a message shows what it is doin
 ## What Assistants Can Do
 - Files are only created inside of your `Export Directory`. Files of earlier exports can be replaced, unless you turned off `Always Overwrite Existing Files`.
 - Your settings are not changed. They are used for everything that you do not mention, such as whether to include animations.
-- Nothing is sent to anyone by WowExport-Blender, but your assistant sees the results, including the paths of exported files.
+- Nothing is sent to anyone by WowExport-Blender, but your assistant sees the results, including pictures and the paths of exported files.
 - Other computers and websites can't connect to it.
 
 To turn this off, disable `Allow AI Assistants` in the settings.
+
+## Choosing Between Several
+Names of files often do not say what something looks like. Your assistant can look at a picture of up to 16 models, skins, creatures, NPCs, mounts, pets or textures at once, without exporting any. Ask it to compare them, or describe what you are looking for.
+
+- Everything is shown as large as possible, so ask for the size of models if it matters.
+- Particles such as smoke and fire are not part of pictures.
+- Some models are partly light blue, as the game only decides on their textures when it uses them.
+- Your assistant needs an AI model that can see images. Not all of them show you the pictures as well.
 
 ## Exporting Mounts and Pets
 Your assistant can search for them by name, or by where they come from, such as a boss, vendor or zone. If a mount or pet has several looks, ask for the one you want, or for all of them.

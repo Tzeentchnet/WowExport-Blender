@@ -1,5 +1,5 @@
 {
-	"instructions": "Finds and exports 3D models, creatures, NPCs, mounts, pets, textures, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
+	"instructions": "Finds and exports 3D models, creatures, NPCs, mounts, pets, textures, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. If several of them could be what the user wants, compare them with the preview tools. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
 	"tools": [
 		{
 			"name": "get_status",
@@ -143,6 +143,79 @@
 			}
 		},
 		{
+			"name": "preview_models",
+			"title": "Look at models",
+			"description": "Get a picture of up to 16 models, with their number and file name below them, to choose between them without exporting any. To compare the skins of a model, list it once for each of them. All of them are drawn as large as possible, so this does not show which is larger. Particles are not part of it.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"models": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 16,
+						"items": {
+							"type": "object",
+							"properties": {
+								"model": {
+									"type": [
+										"string",
+										"integer"
+									],
+									"description": "File name of a model in the game, such as creature/murloc/murloc.m2, or its file data ID. See search_models."
+								},
+								"skin": {
+									"type": [
+										"string",
+										"integer"
+									],
+									"description": "Name or display ID of a skin from describe_model. The first one if left out."
+								},
+								"geosets": {
+									"type": "array",
+									"items": {
+										"type": "integer"
+									},
+									"description": "IDs of the only geosets to include. Those which belong to the skin if left out."
+								},
+								"groups": {
+									"type": "array",
+									"items": {
+										"type": [
+											"string",
+											"integer"
+										]
+									},
+									"description": "Names or IDs of the only groups of a building to include. All of them if left out."
+								},
+								"doodad_sets": {
+									"type": "array",
+									"items": {
+										"type": [
+											"string",
+											"integer"
+										]
+									},
+									"description": "Names or IDs of the doodad sets to include with a building, which are its furniture and decoration. None of them if left out."
+								}
+							},
+							"required": [
+								"model"
+							],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": [
+					"models"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
 			"name": "export_models",
 			"title": "Export models",
 			"description": "Export models to files. Each one is reported separately, so check which of them are ok and whether there are warnings.",
@@ -180,7 +253,7 @@
 									"items": {
 										"type": "integer"
 									},
-									"description": "IDs of the only geosets to export. Those which belong to the skin if left out."
+									"description": "IDs of the only geosets to include. Those which belong to the skin if left out."
 								},
 								"groups": {
 									"type": "array",
@@ -190,7 +263,7 @@
 											"integer"
 										]
 									},
-									"description": "Names or IDs of the only groups of a building to export. All of them if left out."
+									"description": "Names or IDs of the only groups of a building to include. All of them if left out."
 								},
 								"doodad_sets": {
 									"type": "array",
@@ -200,7 +273,7 @@
 											"integer"
 										]
 									},
-									"description": "Names or IDs of the doodad sets to export with a building, which are its furniture and decoration. None of them if left out."
+									"description": "Names or IDs of the doodad sets to include with a building, which are its furniture and decoration. None of them if left out."
 								}
 							},
 							"required": [
@@ -344,6 +417,36 @@
 				},
 				"required": [
 					"creature"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "preview_creatures",
+			"title": "Look at creatures",
+			"description": "Get a picture of up to 16 creatures, NPCs, mounts and pets the way they look in the game, with their number and name below them, to choose between them without exporting any. All of them are drawn as large as possible, so this does not show which is larger.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"creatures": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 16,
+						"items": {
+							"type": [
+								"string",
+								"integer"
+							],
+							"description": "ID of a creature, or its full name if there is only one with this name, see search_creatures. For mounts and pets, what search_mounts_and_pets returns, such as mount:363."
+						}
+					}
+				},
+				"required": [
+					"creatures"
 				],
 				"additionalProperties": false
 			},
@@ -615,6 +718,42 @@
 				},
 				"required": [
 					"texture"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "preview_textures",
+			"title": "Look at textures",
+			"description": "Get a picture of up to 16 textures, with their number and file name below them, to choose between them without exporting any. All of them are drawn with the same size, their actual one is in the result.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"textures": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 16,
+						"items": {
+							"type": [
+								"string",
+								"integer"
+							],
+							"minLength": 1,
+							"description": "File name of a texture in the game, such as interface/icons/inv_sword_39.blp, or its file data ID. See search_textures."
+						}
+					},
+					"transparency": {
+						"type": "boolean",
+						"default": false,
+						"description": "Use the alpha channel as transparency, which is shown as checkers. This is right for leaves and hair, for example, but wrong for ground and many others which use it for something else."
+					}
+				},
+				"required": [
+					"textures"
 				],
 				"additionalProperties": false
 			},

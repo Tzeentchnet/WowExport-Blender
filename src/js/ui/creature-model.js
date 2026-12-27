@@ -479,6 +479,75 @@ const load_baked_texture = async (extra) => {
 };
 
 /**
+ * Get what an NPC is made of.
+ * @param {{ displayID: number, always_items?: number[] }} creature
+ * @param {number} chr_model_id - model of its race
+ */
+const get_npc_look = (creature, chr_model_id) => {
+	const extra_id = DBCreatures.getDisplayInfo(creature.displayID).extendedDisplayInfoID;
+
+	return {
+		extra: DBCreatureDisplayExtra.get_extra(extra_id),
+		equipment: build_creature_equipment(extra_id, creature),
+		customization_choices: DBCreatureDisplayExtra.get_customization_choices(extra_id),
+		layout_id: DBCharacterCustomization.get_texture_layout_id(chr_model_id)
+	};
+};
+
+/**
+ * Put together the textures of an NPC, such as its skin along with the armor that is drawn on it.
+ * @param {object} look - from get_npc_look()
+ * @param {function(Map<number, CharMaterialRenderer>): Promise} callback - Called with materials by
+ * texture type, which are disposed of afterwards
+ */
+const with_npc_materials = async ({ extra, equipment, customization_choices, layout_id }, callback) => {
+	const materials = new Map();
+
+	try {
+		await character_appearance.apply_customization_textures(null, customization_choices, layout_id, materials, await load_baked_texture(extra));
+
+		if (equipment)
+			await apply_equipment_textures(equipment, extra, layout_id, materials);
+
+		await callback(materials);
+	} finally {
+		character_appearance.dispose_materials(materials);
+	}
+};
+
+/**
+ * Load an NPC so that it can be drawn, but without showing it in a tab.
+ * @param {object} options
+ * @param {GLContext} options.gl_context
+ * @param {number} options.file_data_id - model of its race
+ * @param {number} options.chr_model_id
+ * @param {{ displayID: number, always_items?: number[] }} options.creature
+ * @returns {Promise<{ renderer: M2RendererGL, equipment_renderers: Map, collection_renderers: Map, dispose: function }>}
+ */
+const load_npc = async ({ gl_context, file_data_id, chr_model_id, creature }) => {
+	const look = get_npc_look(creature, chr_model_id);
+	const character = await load_export_character(gl_context, file_data_id, look.extra, look.customization_choices, look.equipment);
+	const dispose = () => dispose_export_character(character);
+	const { renderer } = character;
+
+	try {
+		for (const [index, { checked }] of character.geosets.entries())
+			renderer.draw_calls[index].visible = checked;
+
+		const cloak_texture = get_cloak_texture(look.equipment);
+		if (cloak_texture)
+			await renderer.overrideTextureType(DBItemDisplayInfoModelMatRes.CLOAK_TEXTURE_TYPE, cloak_texture);
+
+		await with_npc_materials(look, materials => character_appearance.upload_textures_to_gpu(renderer, materials));
+	} catch (e) {
+		dispose();
+		throw e;
+	}
+
+	return { ...character, dispose };
+};
+
+/**
  * Create an exporter for an NPC which is not being previewed.
  * @param {object} options
  * @param {GLContext} options.gl_context
@@ -490,32 +559,20 @@ const load_baked_texture = async (extra) => {
  * @returns {Promise<{ exporter: M2Exporter, dispose: function }>} dispose has to be called after exporting
  */
 const create_npc_exporter = async ({ gl_context, data, file_data_id, chr_model_id, creature, format }) => {
-	const extra_id = DBCreatures.getDisplayInfo(creature.displayID).extendedDisplayInfoID;
-	const extra = DBCreatureDisplayExtra.get_extra(extra_id);
-	const equipment = build_creature_equipment(extra_id, creature);
+	const look = get_npc_look(creature, chr_model_id);
+	const { equipment } = look;
 
 	const exporter = new M2Exporter(data, [get_cloak_texture(equipment)], file_data_id);
 	exporter.setScale(get_export_scale(creature.displayID));
 
-	const materials = new Map();
-	const customization_choices = DBCreatureDisplayExtra.get_customization_choices(extra_id);
-	const layout_id = DBCharacterCustomization.get_texture_layout_id(chr_model_id);
-
-	try {
-		await character_appearance.apply_customization_textures(null, customization_choices, layout_id, materials, await load_baked_texture(extra));
-
-		if (equipment)
-			await apply_equipment_textures(equipment, extra, layout_id, materials);
-
+	await with_npc_materials(look, async materials => {
 		for (const [texture_type, chr_material] of materials) {
 			await chr_material.update();
 			exporter.addURITexture(texture_type, chr_material.getURI());
 		}
-	} finally {
-		character_appearance.dispose_materials(materials);
-	}
+	});
 
-	const character = await load_export_character(gl_context, file_data_id, extra, customization_choices, equipment);
+	const character = await load_export_character(gl_context, file_data_id, look.extra, look.customization_choices, equipment);
 	const dispose = () => dispose_export_character(character);
 
 	try {
@@ -638,6 +695,7 @@ module.exports = {
 	add_equipment_to_export,
 	get_export_scale,
 	get_npc_model,
+	load_npc,
 	create_npc_exporter,
 	export_npc
 };

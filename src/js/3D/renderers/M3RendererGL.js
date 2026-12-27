@@ -220,7 +220,7 @@ class M3RendererGL {
 		const gl = this.gl;
 		const ctx = this.ctx;
 		const shader = this.shader;
-		const wireframe = core.view.config.modelViewerWireframe;
+		const wireframe = core.config.modelViewerWireframe;
 
 		shader.use();
 
@@ -323,6 +323,9 @@ class M3RendererGL {
 			this.default_texture.dispose();
 			this.default_texture = null;
 		}
+
+		this.shader?.dispose();
+		this.shader = null;
 	}
 }
 

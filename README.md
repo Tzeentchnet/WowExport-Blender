@@ -45,7 +45,7 @@ Models are built in Blender directly, without a glTF file in between. A detailed
 ### AI assistants
 AI assistants such as Claude can use the app for you, with an [MCP](https://modelcontextprotocol.io) server that is included. Ask for something like "export a murloc with all of its skins as a .blend file", and the app opens in the background and does it.
 
-They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. Everything stays on your computer: files are only created in your export directory, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
+They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. To choose between several of them, they look at a picture with up to 16 at once. Everything stays on your computer: files are only created in your export directory, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
 
 ### Previews and map viewer
 - Previews of models show their shine, glows and moving textures, such as lanterns and the glowing eyes of blood elves.

@@ -31,6 +31,10 @@ const { create_bones_ubo } = require('./renderer_utils');
 // opaque, alpha key and alpha, the modes after these are for effects
 const LAST_SOLID_BLEND_MODE = 2;
 
+// the heads of some characters have a few triangles for jewelry inside of them, even if they wear none
+const TEXTURE_TYPE_JEWELRY = 9;
+const HIDDEN_JEWELRY_INDICES = 12;
+
 const ANIM_STAND = 0;
 
 // names of textures which are composed from the customization of a character
@@ -982,7 +986,7 @@ class M2RendererGL {
 		const gl = this.gl;
 		const ctx = this.ctx;
 		const shader = this.shader;
-		const wireframe = core.view.config.modelViewerWireframe;
+		const wireframe = core.config.modelViewerWireframe;
 
 		shader.use();
 
@@ -1412,6 +1416,50 @@ class M2RendererGL {
 	}
 
 	/**
+	 * Get which vertices are part of the visible geosets
+	 * @returns {Set<number>}
+	 */
+	_get_visible_vertices() {
+		const vertices = new Set();
+
+		// effects such as light beams can be much larger than the model itself
+		const visible_calls = this.draw_calls.filter(call => call.visible);
+		const solid_calls = visible_calls.filter(call => call.blend_mode <= LAST_SOLID_BLEND_MODE);
+
+		for (const { start, count } of solid_calls.length > 0 ? solid_calls : visible_calls) {
+			for (let i = start; i < start + count; i++)
+				vertices.add(this.indices_data[i]);
+		}
+
+		return vertices;
+	}
+
+	/**
+	 * Get the coordinates of the visible geosets
+	 * @param {Float32Array} [vertices] - coordinates of the entire model, those of its current pose if left out
+	 * @returns {number[]}
+	 */
+	getVisiblePositions(vertices = this.getBakedGeometry()?.vertices) {
+		if (!vertices || !this.indices_data)
+			return [];
+
+		return [...this._get_visible_vertices()].flatMap(vertex => [vertices[vertex * 3], vertices[vertex * 3 + 1], vertices[vertex * 3 + 2]]);
+	}
+
+	/**
+	 * Check if anything visible has no texture, and is a plain color instead. This is the case
+	 * for textures which depend on what the model is used for, or which could not be loaded.
+	 * @returns {boolean}
+	 */
+	hasMissingTextures() {
+		const is_hidden = (call, index) => call.count <= HIDDEN_JEWELRY_INDICES && this.m2.textureTypes[index] === TEXTURE_TYPE_JEWELRY;
+		const is_missing = (call, index, i) => index !== null && i !== call.shine_texture && !this.textures.has(index) && !is_hidden(call, index);
+
+		return this.draw_calls.some(call => call.visible && !this.isUnusedEffect(call) && this.effects.get_opacity(call) > 0
+			&& call.tex_indices.slice(0, call.texture_count).some((index, i) => is_missing(call, index, i)));
+	}
+
+	/**
 	 * Get bounding box of the visible geosets, without any animation applied
 	 * @returns {{ min: number[], max: number[] } | null}
 	 */
@@ -1423,21 +1471,14 @@ class M2RendererGL {
 		const min = [Infinity, Infinity, Infinity];
 		const max = [-Infinity, -Infinity, -Infinity];
 
-		// effects such as light beams can be much larger than the model itself
-		const visible_calls = this.draw_calls.filter(call => call.visible);
-		const solid_calls = visible_calls.filter(call => call.blend_mode <= LAST_SOLID_BLEND_MODE);
+		for (const vertex of this._get_visible_vertices()) {
+			for (let axis = 0; axis < 3; axis++) {
+				const value = vertices[vertex * 3 + axis];
+				if (value < min[axis])
+					min[axis] = value;
 
-		for (const { start, count } of solid_calls.length > 0 ? solid_calls : visible_calls) {
-			for (let i = start; i < start + count; i++) {
-				const vertex = this.indices_data[i] * 3;
-				for (let axis = 0; axis < 3; axis++) {
-					const value = vertices[vertex + axis];
-					if (value < min[axis])
-						min[axis] = value;
-
-					if (value > max[axis])
-						max[axis] = value;
-				}
+				if (value > max[axis])
+					max[axis] = value;
 			}
 		}
 
@@ -1505,6 +1546,9 @@ class M2RendererGL {
 
 		this.no_shine_texture?.dispose();
 		this.no_shine_texture = null;
+
+		this.shader?.dispose();
+		this.shader = null;
 	}
 }
 

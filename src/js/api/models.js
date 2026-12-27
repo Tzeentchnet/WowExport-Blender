@@ -4,6 +4,7 @@
 	Copyright (c) 2026 Tzeentchnet
 	License: MIT
  */
+const path = require('path');
 const core = require('../core');
 const constants = require('../constants');
 const recorder = require('../export-recorder');
@@ -18,6 +19,9 @@ const M3Loader = require('../3D/loaders/M3Loader');
 const SKELLoader = require('../3D/loaders/SKELLoader');
 const WMOLoader = require('../3D/loaders/WMOLoader');
 const M2Exporter = require('../3D/exporters/M2Exporter');
+const M2RendererGL = require('../3D/renderers/M2RendererGL');
+const M3RendererGL = require('../3D/renderers/M3RendererGL');
+const WMORendererGL = require('../3D/renderers/WMORendererGL');
 const DBModelFileData = require('../db/caches/DBModelFileData');
 const DBCreatures = require('../db/caches/DBCreatures');
 const DBItemDisplays = require('../db/caches/DBItemDisplays');
@@ -27,6 +31,7 @@ const { get_page, format_float } = require('./search');
 const { get_game } = require('./game');
 const { find_file, search_files } = require('./files');
 const { MODEL_EXPORT_PARAMS, export_items, get_export_options } = require('./export-session');
+const pictures = require('./pictures');
 
 const { MODEL_TYPE_M2, MODEL_TYPE_M3, MODEL_TYPE_WMO, EXPORT_EXTENSIONS } = model_utils;
 
@@ -298,8 +303,36 @@ const reject_params = (model, params, names) => {
 };
 
 /**
- * Choose what an M2 looks like. This is the same as in the preview, where the skin
- * also decides which geosets are visible.
+ * Choose the visible geosets of an M2. This is the same as in the preview, where they depend on
+ * the skin.
+ * @param {M2Exporter} m2_exporter
+ * @param {{ skin?: object, geosets?: number[] }} choice
+ * @returns {Promise<Array<{ id: number, checked: boolean }>>}
+ */
+const get_geoset_mask = async (m2_exporter, { skin, geosets }) => {
+	const mask = await m2_exporter.getDefaultGeosets();
+	if (geosets !== undefined)
+		return get_mask('Geoset', mask.map(({ id }) => ({ id })), geosets);
+
+	if (skin !== undefined)
+		model_utils.apply_skin_geosets(mask, skin.display);
+
+	return mask;
+};
+
+/**
+ * Choose the visible groups and doodad sets of a building.
+ * @param {WMOLoader} wmo
+ * @param {{ groups?: Array<string|number>, doodad_sets?: Array<string|number> }} choice
+ * @returns {Promise<{ groups: object[]|undefined, doodad_sets: object[]|undefined }>} undefined for what was not chosen
+ */
+const get_wmo_masks = async (wmo, { groups, doodad_sets }) => ({
+	groups: groups && get_mask('Group', await get_wmo_groups(wmo), groups),
+	doodad_sets: doodad_sets && get_mask('Doodad set', (wmo.doodadSets ?? []).map((set, index) => ({ id: index, name: set.name })), doodad_sets)
+});
+
+/**
+ * Choose what an M2 looks like.
  * @param {Model} model
  * @param {ExportSession} session
  * @param {{ skin?: object, skins?: object[], geosets?: number[] }} choice
@@ -307,13 +340,8 @@ const reject_params = (model, params, names) => {
  */
 const get_m2_options = async (model, session, { skin, skins, geosets }) => {
 	const m2_exporter = new M2Exporter(model.data, [], model.file_data_id);
-	let geoset_mask = await m2_exporter.getDefaultGeosets();
+	const geoset_mask = await get_geoset_mask(m2_exporter, { skin, geosets });
 	model.data.seek(0);
-
-	if (geosets !== undefined)
-		geoset_mask = get_mask('Geoset', geoset_mask.map(({ id }) => ({ id })), geosets);
-	else if (skin !== undefined)
-		model_utils.apply_skin_geosets(geoset_mask, skin.display);
 
 	if (session.format !== 'STL' && core.config.modelsExportTextures) {
 		const types = m2_exporter.m2.textureTypes.filter(type => type > 0);
@@ -355,13 +383,9 @@ const export_model = async (session, model, choice) => {
 		if (model.type === MODEL_TYPE_M2) {
 			Object.assign(options, await get_m2_options(model, session, choice));
 		} else if (model.type === MODEL_TYPE_WMO && (choice.groups || choice.doodad_sets)) {
-			const wmo = await load_wmo(model);
-
-			if (choice.groups)
-				options.wmo_group_mask = get_mask('Group', await get_wmo_groups(wmo), choice.groups).map(group => ({ ...group, groupIndex: group.id }));
-
-			if (choice.doodad_sets)
-				options.wmo_set_mask = get_mask('Doodad set', (wmo.doodadSets ?? []).map((set, index) => ({ id: index, name: set.name })), choice.doodad_sets);
+			const masks = await get_wmo_masks(await load_wmo(model), choice);
+			options.wmo_group_mask = masks.groups?.map(group => ({ ...group, groupIndex: group.id }));
+			options.wmo_set_mask = masks.doodad_sets;
 		}
 	} else if (model.type === MODEL_TYPE_M2) {
 		options.variant_textures = choice.skin?.display.textures;
@@ -381,6 +405,85 @@ const export_model = async (session, model, choice) => {
 		scale: choice.scale,
 		...options
 	});
+};
+
+const draw_wmo = async (renderer, choice, size) => {
+	const masks = await get_wmo_masks(renderer.wmo, choice);
+
+	if (masks.groups) {
+		for (const group of renderer.groupArray)
+			group.checked = masks.groups[group.groupIndex].checked;
+
+		renderer.updateGroups();
+	}
+
+	if (masks.doodad_sets) {
+		for (const set of renderer.setArray)
+			set.checked = masks.doodad_sets[set.index].checked;
+
+		await renderer.updateSets();
+	}
+
+	return await pictures.draw_positions(await renderer.getVisiblePositions(), size, (...matrices) => renderer.render(...matrices));
+};
+
+/**
+ * Draw a model the way it would be exported.
+ * @param {Model} model
+ * @param {object} choice - See export_model()
+ * @param {number} size
+ * @returns {Promise<HTMLCanvasElement>}
+ */
+const draw_model = async (model, choice, size) => {
+	const { data, type, file } = model;
+	const gl_context = pictures.get_picture_context();
+	const geoset_mask = type === MODEL_TYPE_M2 ? await get_geoset_mask(new M2Exporter(data, [], model.file_data_id), choice) : [];
+	data.seek(0);
+
+	const renderer = type === MODEL_TYPE_WMO
+		? new WMORendererGL(data, file, gl_context, false, false)
+		: new (type === MODEL_TYPE_M2 ? M2RendererGL : M3RendererGL)(data, gl_context, false, false);
+
+	try {
+		await renderer.load();
+
+		if (type === MODEL_TYPE_WMO)
+			return await draw_wmo(renderer, choice, size);
+
+		if (type === MODEL_TYPE_M3) {
+			recorder.warn('Models of the type M3 are light blue in pictures, which do not show their textures.');
+			return await pictures.draw_positions([renderer.m3.vertices ?? []], size, (...matrices) => renderer.render(...matrices));
+		}
+
+		for (const [index, { checked }] of geoset_mask.entries())
+			renderer.draw_calls[index].visible = checked;
+
+		if (choice.skin !== undefined)
+			await renderer.applyReplaceableTextures(choice.skin.display);
+
+		return await pictures.draw_m2({ renderer }, size);
+	} finally {
+		renderer.dispose();
+	}
+};
+
+/**
+ * Find the skins that a caller has chosen for a model, and check everything else that they chose.
+ * @param {Model} model
+ * @param {{ skin?: string|number, geosets?: number[], groups?: Array, doodad_sets?: Array, all_skins?: boolean }} item
+ * @returns {{ skins: object[], skin: object|undefined }} without any if the model can't have them
+ */
+const get_chosen_skin = (model, item) => {
+	if (model.type !== MODEL_TYPE_WMO)
+		reject_params(model, item, ['groups', 'doodad_sets']);
+
+	if (model.type !== MODEL_TYPE_M2) {
+		reject_params(model, item, ['skin', 'all_skins', 'geosets']);
+		return { skins: [], skin: undefined };
+	}
+
+	const skins = model_utils.get_skins(model.file_data_id, get_displays(model.file_data_id));
+	return { skins, skin: item.skin === undefined ? skins[0] : find_skin(model, item.skin) };
 };
 
 const search_models = {
@@ -434,6 +537,54 @@ const describe_model = {
 	}
 };
 
+// what is chosen for each model, both for exports and pictures.
+const MODEL_CHOICES = {
+	geosets: { type: 'array', items: { type: 'integer' }, description: 'IDs of the only geosets to include. Those which belong to the skin if left out.' },
+	groups: { type: 'array', items: { type: ['string', 'integer'] }, description: 'Names or IDs of the only groups of a building to include. All of them if left out.' },
+	doodad_sets: { type: 'array', items: { type: ['string', 'integer'] }, description: 'Names or IDs of the doodad sets to include with a building, which are its furniture and decoration. None of them if left out.' }
+};
+
+const preview_models = {
+	title: 'Look at models',
+	description: 'Get a picture of up to 16 models, with their number and file name below them, to choose between them without exporting any. To compare the skins of a model, list it once for each of them. All of them are drawn as large as possible, so this does not show which is larger. Particles are not part of it.',
+	params: {
+		type: 'object',
+		properties: {
+			models: {
+				type: 'array',
+				minItems: 1,
+				maxItems: pictures.MAX_ITEMS,
+				items: {
+					type: 'object',
+					properties: {
+						model: MODEL_PARAM,
+						skin: { type: ['string', 'integer'], description: 'Name or display ID of a skin from describe_model. The first one if left out.' },
+						...MODEL_CHOICES
+					},
+					required: ['model']
+				}
+			}
+		},
+		required: ['models']
+	},
+
+	run: async (params, context) => {
+		get_game();
+		await load_data(context);
+
+		return await pictures.create_picture(params.models, ({ model }) => ({ model }), context, async (item, size) => {
+			const model = await read_model(item.model);
+			const { skin } = get_chosen_skin(model, item);
+
+			return {
+				image: await draw_model(model, { ...item, skin }, size),
+				name: path.basename(item.skin === undefined ? model.file : model_utils.get_skinned_file_name(model.file, skin.id)),
+				details: { file_data_id: model.file_data_id, skin: skin?.id }
+			};
+		});
+	}
+};
+
 const export_models = {
 	title: 'Export models',
 	changes: 'files',
@@ -451,9 +602,7 @@ const export_models = {
 						model: MODEL_PARAM,
 						skin: { type: ['string', 'integer'], description: 'Name or display ID of a skin from describe_model, which is then part of the file name. The first one if left out.' },
 						all_skins: { type: 'boolean', default: false, description: 'Include all skins in the same file, with a menu in Blender to choose between them. Only for BLEND.' },
-						geosets: { type: 'array', items: { type: 'integer' }, description: 'IDs of the only geosets to export. Those which belong to the skin if left out.' },
-						groups: { type: 'array', items: { type: ['string', 'integer'] }, description: 'Names or IDs of the only groups of a building to export. All of them if left out.' },
-						doodad_sets: { type: 'array', items: { type: ['string', 'integer'] }, description: 'Names or IDs of the doodad sets to export with a building, which are its furniture and decoration. None of them if left out.' }
+						...MODEL_CHOICES
 					},
 					required: ['model']
 				}
@@ -474,11 +623,9 @@ const export_models = {
 			const model = await read_model(item.model);
 			const details = { file_data_id: model.file_data_id };
 
-			if (model.type !== MODEL_TYPE_WMO)
-				reject_params(model, item, ['groups', 'doodad_sets']);
+			const { skins, skin } = get_chosen_skin(model, item);
 
 			if (model.type !== MODEL_TYPE_M2) {
-				reject_params(model, item, ['skin', 'all_skins', 'geosets']);
 				await export_model(session, model, item);
 				return details;
 			}
@@ -486,8 +633,6 @@ const export_models = {
 			if (item.all_skins && item.geosets)
 				throw new ApiError('INVALID', 'geosets cannot be used with all_skins, as each skin has its own.');
 
-			const skins = model_utils.get_skins(model.file_data_id, get_displays(model.file_data_id));
-			const skin = item.skin === undefined ? skins[0] : find_skin(model, item.skin);
 			const all_skins = item.all_skins ? skins.map(entry => entry.id === skin?.id ? skin : entry) : undefined;
 
 			// only name files after a skin that was asked for, like the models tab does.
@@ -514,5 +659,6 @@ module.exports = {
 	read_model,
 	describe_skin,
 	export_model,
-	operations: { search_models, describe_model, export_models }
+	draw_model,
+	operations: { search_models, describe_model, preview_models, export_models }
 };

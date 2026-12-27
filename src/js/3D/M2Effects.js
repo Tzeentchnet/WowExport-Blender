@@ -205,6 +205,18 @@ class M2Effects {
 		}
 	}
 
+	_get_weight(idx) {
+		return idx === -1 ? 1 : this.tex_weights[idx];
+	}
+
+	/**
+	 * @param {object} draw_call with what get_indices() returns
+	 * @returns {number} 0 if it is invisible
+	 */
+	get_opacity({ color_idx, opacity_idx }) {
+		return (color_idx === -1 ? 1 : this.tints[color_idx * 4 + 3]) * this._get_weight(opacity_idx);
+	}
+
 	/**
 	 * Set the uniforms for a draw call.
 	 * @param {ShaderProgram} shader
@@ -212,18 +224,17 @@ class M2Effects {
 	 * @returns {boolean} false if it is invisible, and should not be drawn
 	 */
 	apply(shader, draw_call) {
-		const { color_idx, opacity_idx, tex_weight_idxs, tex_matrix_idxs } = draw_call;
-		const get_weight = idx => idx === -1 ? 1 : this.tex_weights[idx];
+		const { color_idx, tex_weight_idxs, tex_matrix_idxs } = draw_call;
 		const get_matrix = idx => idx === -1 ? IDENTITY_MAT4 : this.tex_matrices.subarray(idx * 16, (idx + 1) * 16);
 
-		const ofs = color_idx * 4;
-		const opacity = (color_idx === -1 ? 1 : this.tints[ofs + 3]) * get_weight(opacity_idx);
+		const opacity = this.get_opacity(draw_call);
 		if (opacity <= 0)
 			return false;
 
+		const ofs = color_idx * 4;
 		const [r, g, b] = color_idx === -1 ? NO_TINT : this.tints.subarray(ofs, ofs + 3);
 		shader.set_uniform_4f('u_mesh_color', r, g, b, opacity);
-		shader.set_uniform_3f('u_tex_sample_alpha', ...tex_weight_idxs.map(get_weight));
+		shader.set_uniform_3f('u_tex_sample_alpha', ...tex_weight_idxs.map(idx => this._get_weight(idx)));
 		shader.set_uniform_mat4('u_tex_matrix1', false, get_matrix(tex_matrix_idxs[0]));
 		shader.set_uniform_mat4('u_tex_matrix2', false, get_matrix(tex_matrix_idxs[1]));
 		return true;

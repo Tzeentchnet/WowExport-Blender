@@ -34,13 +34,15 @@ class WMORendererGL {
 	 * @param {string|number} fileID
 	 * @param {GLContext} gl_context
 	 * @param {boolean} [useRibbon=true]
+	 * @param {boolean} [reactive=true] - whether the interface chooses which groups and doodad sets are visible
 	 */
-	constructor(data, fileID, gl_context, useRibbon = true) {
+	constructor(data, fileID, gl_context, useRibbon = true, reactive = true) {
 		this.data = data;
 		this.fileID = fileID;
 		this.ctx = gl_context;
 		this.gl = gl_context.gl;
 		this.useRibbon = useRibbon;
+		this.reactive = reactive;
 
 		this.wmo = null;
 		this.syncID = -1;
@@ -97,12 +99,14 @@ class WMORendererGL {
 		this._setup_doodad_sets();
 
 		// setup reactive controls
-		const view = core.view;
-		view[this.wmoGroupKey] = this.groupArray;
-		view[this.wmoSetKey] = this.setArray;
-		this.groupWatcher = view.$watch(this.wmoGroupKey, () => this.updateGroups(), { deep: true });
-		this.setWatcher = view.$watch(this.wmoSetKey, () => this.updateSets(), { deep: true });
-		this.wireframeWatcher = view.$watch('config.modelViewerWireframe', () => {}, { deep: true });
+		if (this.reactive) {
+			const view = core.view;
+			view[this.wmoGroupKey] = this.groupArray;
+			view[this.wmoSetKey] = this.setArray;
+			this.groupWatcher = view.$watch(this.wmoGroupKey, () => this.updateGroups(), { deep: true });
+			this.setWatcher = view.$watch(this.wmoSetKey, () => this.updateSets(), { deep: true });
+			this.wireframeWatcher = view.$watch('config.modelViewerWireframe', () => {}, { deep: true });
+		}
 
 		// drop reference to raw data
 		this.data = undefined;
@@ -486,7 +490,7 @@ class WMORendererGL {
 		const gl = this.gl;
 		const ctx = this.ctx;
 		const shader = this.shader;
-		const wireframe = core.view.config.modelViewerWireframe;
+		const wireframe = core.config.modelViewerWireframe;
 
 		shader.use();
 
@@ -593,6 +597,25 @@ class WMORendererGL {
 		};
 	}
 
+	/**
+	 * Get the coordinates of the visible groups, without the doodads in them
+	 * @returns {Promise<number[][]>}
+	 */
+	async getVisiblePositions() {
+		return await Promise.all(this.groups.filter(group => group.visible).map(async ({ index, draw_calls }) => {
+			const { vertices, indices } = await this.wmo.getGroup(index);
+
+			// some groups have more, such as what is only for collision
+			const drawn = new Set();
+			for (const { start, count } of draw_calls) {
+				for (let i = start; i < start + count; i++)
+					drawn.add(indices[i]);
+			}
+
+			return [...drawn].flatMap(vertex => [vertices[vertex * 3], vertices[vertex * 3 + 1], vertices[vertex * 3 + 2]]);
+		}));
+	}
+
 	dispose() {
 		// unregister watchers
 		this.groupWatcher?.();
@@ -618,6 +641,9 @@ class WMORendererGL {
 			this.default_texture.dispose();
 			this.default_texture = null;
 		}
+
+		this.shader?.dispose();
+		this.shader = null;
 
 		// dispose M2 renderers
 		for (const renderer of this.m2_renderers.values())

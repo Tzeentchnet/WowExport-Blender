@@ -131,6 +131,19 @@ fn get_previous_version(params: &Value) -> &'static str {
 	PREVIOUS_VERSIONS.into_iter().find(|version| params["protocolVersion"] == *version).unwrap_or(PREVIOUS_VERSIONS[0])
 }
 
+/// Get the content of a result for assistants. Pictures are for looking at, so they are not part of
+/// the text.
+fn get_content(mut result: Value) -> Value {
+	let image = result.as_object_mut().and_then(|result| result.remove("image"));
+	let mut content = vec![json!({ "type": "text", "text": result.to_string() })];
+
+	if let Some(image) = image {
+		content.push(json!({ "type": "image", "data": image["data"], "mimeType": image["type"] }));
+	}
+
+	Value::Array(content)
+}
+
 impl Server {
 	fn new() -> Self {
 		let mut description: Value = serde_json::from_str(DESCRIPTION).expect("server.json is valid");
@@ -272,8 +285,8 @@ impl Server {
 			}
 
 			let is_error = result.is_err();
-			let text = result.unwrap_or_else(|error| error).to_string();
-			send_result(&id, json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }), is_current);
+			let content = get_content(result.unwrap_or_else(|error| error));
+			send_result(&id, json!({ "content": content, "isError": is_error }), is_current);
 		});
 
 		Ok(())
@@ -293,4 +306,22 @@ fn main() {
 
 	// the assistant has been closed. This also cancels whatever the app is still doing for it.
 	process::exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn pictures_are_not_part_of_the_text() {
+		let result = json!({ "failed": 0, "image": { "type": "image/jpeg", "data": "AAAA" } });
+		assert_eq!(
+			get_content(result),
+			json!([{ "type": "text", "text": r#"{"failed":0}"# }, { "type": "image", "data": "AAAA", "mimeType": "image/jpeg" }])
+		);
+
+		for (result, text) in [(json!({ "a": 1 }), r#"{"a":1}"#), (json!([1]), "[1]"), (Value::Null, "null")] {
+			assert_eq!(get_content(result), json!([{ "type": "text", "text": text }]));
+		}
+	}
 }

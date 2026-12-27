@@ -18,6 +18,7 @@ const { ROOT, require_source, start, preload } = require('./headless');
 const GAME_PATH = process.env.TEST_GAME_PATH;
 const MURLOC = 'creature/murloc2/murloc2.m2';
 const FARM = 'world/wmo/azeroth/buildings/human_farm/farm.wmo';
+const OLD_FARM = 'world/wmo/azeroth/buildings/duskwood_human_farm/humanfarm_ab.wmo';
 const ICON = 'interface/icons/inv_sword_39.blp';
 
 // a mount which has several looks
@@ -502,6 +503,38 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 
 		const { results } = await call('export_creatures', { creatures: [{ creature: npc.id }], format: 'GLB' });
 		assert.equal(results[0].error.code, 'GPU_REQUIRED');
+	});
+
+	test('pictures need the application, and are for a few items', async () => {
+		const pictures = { preview_models: { models: [{ model: MURLOC }] }, preview_creatures: { creatures: [MECHANOCAT] }, preview_textures: { textures: ['interface/icons/inv_sword_01.blp'] } };
+
+		for (const [name, params] of Object.entries(pictures)) {
+			await assert.rejects(call(name, params), { code: 'GPU_REQUIRED' });
+
+			const [[key, items]] = Object.entries(params);
+			await assert.rejects(call(name, { [key]: Array(17).fill(items[0]) }), { code: 'INVALID' });
+		}
+	});
+
+	test('only what is visible of a building decides how large it is in a picture', async () => {
+		const core = require_source('core');
+		const WMOLoader = require_source('3D/loaders/WMOLoader');
+		const WMORendererGL = require_source('3D/renderers/WMORendererGL');
+
+		const wmo = new WMOLoader(await core.view.casc.getFile(require_source('casc/listfile').getByFilename(OLD_FARM)), OLD_FARM, true);
+		await wmo.load();
+
+		const groups = await Promise.all(Array.from({ length: wmo.groupCount }, (_, index) => wmo.getGroup(index)));
+		const renderer = Object.assign(Object.create(WMORendererGL.prototype), {
+			wmo,
+			groups: groups.map(({ renderBatches }, index) => ({ index, visible: true, draw_calls: renderBatches.map(batch => ({ start: batch.firstFace, count: batch.numFaces })) }))
+		});
+
+		// this one has a few points high above its roof, which nothing uses.
+		const get_top = lists => lists.flat().reduce((top, value, i) => i % 3 === 1 ? Math.max(top, value) : top, -Infinity);
+		const top = get_top(await renderer.getVisiblePositions());
+		assert.ok(top > 10 && top < 20, String(top));
+		assert.ok(get_top(groups.map(group => group.vertices)) > 40);
 	});
 
 	test('mounts and pets are found by name, and by where they come from', async () => {
