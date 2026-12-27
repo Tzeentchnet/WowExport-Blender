@@ -30,6 +30,7 @@ const textureRibbon = require('./texture-ribbon');
 const textureExporter = require('./texture-exporter');
 const modelViewerUtils = require('./model-viewer-utils');
 const character_appearance = require('./character-appearance');
+const character_model = require('./character-model');
 const creature_model = require('./creature-model');
 
 /**
@@ -82,6 +83,10 @@ const create_creature_tab = (options) => {
 	const collection_model_renderers = new Map();
 	let creature_equipment = null;
 	let creature_extra_info = null;
+	let creature_wearer = null;
+
+	// customizations which are not part of the model of the race, by file data id
+	const part_renderers = new Map();
 	let creature_layout_id = 0;
 	let equipment_refresh_lock = false;
 
@@ -158,7 +163,7 @@ const create_creature_tab = (options) => {
 		if (!enabled)
 			return;
 
-		creature_model.apply_equipment_geosets(geosets, enabled, creature_extra_info);
+		character_model.apply_equipment_geosets(geosets, enabled, creature_wearer);
 		active_renderer.updateGeosets();
 	};
 
@@ -174,12 +179,12 @@ const create_creature_tab = (options) => {
 			return;
 
 		// cloaks have their own texture rather than being part of the skin
-		const cloak_texture = creature_model.get_cloak_texture(enabled);
+		const cloak_texture = character_model.get_cloak_texture(enabled);
 		if (cloak_texture)
 			await active_renderer.overrideTextureType(DBItemDisplayInfoModelMatRes.CLOAK_TEXTURE_TYPE, cloak_texture);
 
 		if (creature_layout_id !== 0)
-			await creature_model.apply_equipment_textures(enabled, creature_extra_info, creature_layout_id, creature_chr_materials);
+			await character_model.apply_equipment_textures(enabled, creature_wearer, creature_layout_id, creature_chr_materials);
 	};
 
 	/**
@@ -236,7 +241,7 @@ const create_creature_tab = (options) => {
 				collection_model_renderers.delete(slot_id);
 			}
 
-			const { attachments, collections } = await creature_model.load_equipment_models(state.context?.gl_context, slot_id, entry, creature_extra_info, active_renderer.bones);
+			const { attachments, collections } = await character_model.load_equipment_models(state.context?.gl_context, slot_id, entry, creature_wearer, active_renderer.bones);
 
 			if (attachments.length > 0)
 				equipment_model_renderers.set(slot_id, { renderers: attachments, display_id: entry.display_id });
@@ -247,9 +252,34 @@ const create_creature_tab = (options) => {
 	};
 
 	/**
-	 * Dispose all creature equipment model renderers.
+	 * Load customizations which have a model of their own, such as horns of demon hunters.
 	 */
-	const dispose_creature_equipment = () => {
+	const load_creature_parts = async (customization_choices) => {
+		for (const [file_data_id, geosets] of character_model.get_parts(customization_choices)) {
+			const renderer = await character_model.load_part(state.context?.gl_context, file_data_id, active_renderer.bones);
+			if (renderer === null)
+				continue;
+
+			character_model.apply_part_geosets(renderer, geosets);
+			part_renderers.set(file_data_id, { renderer });
+		}
+	};
+
+	/**
+	 * Upload the textures of a creature to the GPU, which it shares with its parts.
+	 */
+	const upload_creature_textures = async (customization_choices) => {
+		await character_appearance.upload_textures_to_gpu(active_renderer, creature_chr_materials);
+
+		const part_textures = character_model.get_part_textures(customization_choices, creature_layout_id, creature_chr_materials);
+		for (const { renderer } of part_renderers.values())
+			await character_model.apply_part_textures(renderer, part_textures, creature_chr_materials);
+	};
+
+	/**
+	 * Dispose of all models which belong to a creature, but are not part of its own.
+	 */
+	const dispose_creature_models = () => {
 		for (const entry of equipment_model_renderers.values()) {
 			for (const { renderer } of entry.renderers)
 				renderer.dispose();
@@ -262,8 +292,13 @@ const create_creature_tab = (options) => {
 		}
 		collection_model_renderers.clear();
 
+		for (const { renderer } of part_renderers.values())
+			renderer.dispose();
+		part_renderers.clear();
+
 		creature_equipment = null;
 		creature_extra_info = null;
+		creature_wearer = null;
 		creature_layout_id = 0;
 	};
 
@@ -276,8 +311,9 @@ const create_creature_tab = (options) => {
 
 		// re-apply customization geosets first (reset)
 		const display_info = DBCreatures.getDisplayInfo(active_creature.displayID);
-		const customization_choices = DBCreatureDisplayExtra.get_customization_choices(display_info.extendedDisplayInfoID);
+		const customization_choices = creature_model.get_npc_choices(display_info.extendedDisplayInfoID, creature_layout_id);
 		character_appearance.apply_customization_geosets(state.geosets, customization_choices);
+		character_model.hide_replaced_geosets(state.geosets, customization_choices);
 
 		// re-apply customization textures (reset materials)
 		let baked_npc_blp = null;
@@ -305,7 +341,7 @@ const create_creature_tab = (options) => {
 		// apply equipment on top
 		apply_creature_equipment_geosets();
 		await apply_creature_equipment_textures();
-		await character_appearance.upload_textures_to_gpu(active_renderer, creature_chr_materials);
+		await upload_creature_textures(customization_choices);
 		await apply_creature_equipment_models();
 	};
 
@@ -333,7 +369,7 @@ const create_creature_tab = (options) => {
 			}
 
 			character_appearance.dispose_materials(creature_chr_materials);
-			dispose_creature_equipment();
+			dispose_creature_models();
 			active_skins.clear();
 			selected_variant_texture_ids.length = 0;
 			is_character_model = false;
@@ -371,9 +407,11 @@ const create_creature_tab = (options) => {
 				await active_renderer.load();
 
 				// apply customization geosets
+				const layout_id = DBCharacterCustomization.get_texture_layout_id(chr_model_id);
 				const geosets = state.geosets;
-				const customization_choices = DBCreatureDisplayExtra.get_customization_choices(display_info.extendedDisplayInfoID);
+				const customization_choices = creature_model.get_npc_choices(display_info.extendedDisplayInfoID, layout_id);
 				character_appearance.apply_customization_geosets(geosets, customization_choices);
+				character_model.hide_replaced_geosets(geosets, customization_choices);
 				active_renderer.updateGeosets();
 
 				// resolve baked NPC texture
@@ -392,7 +430,6 @@ const create_creature_tab = (options) => {
 				}
 
 				// apply customization textures + baked NPC texture
-				const layout_id = DBCharacterCustomization.get_texture_layout_id(chr_model_id);
 				await character_appearance.apply_customization_textures(
 					active_renderer,
 					customization_choices,
@@ -404,6 +441,7 @@ const create_creature_tab = (options) => {
 				equipment_refresh_lock = true;
 				is_character_model = true;
 				creature_extra_info = extra;
+				creature_wearer = creature_model.get_npc_wearer(extra);
 				creature_layout_id = layout_id;
 				creature_equipment = creature_model.build_creature_equipment(display_info.extendedDisplayInfoID, creature);
 
@@ -416,7 +454,8 @@ const create_creature_tab = (options) => {
 					await apply_creature_equipment_textures();
 				}
 
-				await character_appearance.upload_textures_to_gpu(active_renderer, creature_chr_materials);
+				await load_creature_parts(customization_choices);
+				await upload_creature_textures(customization_choices);
 
 				if (creature_equipment)
 					await apply_creature_equipment_models();
@@ -547,7 +586,7 @@ const create_creature_tab = (options) => {
 						continue;
 					}
 
-					const { chr_model_id, file_data_id } = creature_model.get_npc_model(extra);
+					const { file_data_id } = creature_model.get_npc_model(extra);
 					if (!file_data_id) {
 						helper.mark(creature_name, false, 'No character model found');
 						continue;
@@ -575,7 +614,8 @@ const create_creature_tab = (options) => {
 
 						if (is_active) {
 							const equipment = get_enabled_equipment();
-							exporter = new M2Exporter(data, [creature_model.get_cloak_texture(equipment)], file_data_id);
+							const customization_choices = creature_model.get_npc_choices(display_info.extendedDisplayInfoID, creature_layout_id);
+							exporter = new M2Exporter(data, [character_model.get_cloak_texture(equipment)], file_data_id);
 							exporter.setScale(creature_model.get_export_scale(creature.displayID));
 
 							for (const [texture_type, chr_material] of creature_chr_materials)
@@ -593,19 +633,20 @@ const create_creature_tab = (options) => {
 								apply_pose = active_renderer.current_animation !== null;
 							}
 
-							creature_model.add_equipment_to_export(exporter, format, {
+							character_model.add_worn_models_to_export(exporter, format, {
 								renderer: active_renderer,
 								equipment_renderers: equipment_model_renderers,
-								collection_renderers: collection_model_renderers
-							}, equipment, apply_pose);
+								collection_renderers: collection_model_renderers,
+								part_renderers
+							}, equipment, apply_pose, character_model.get_part_textures(customization_choices, creature_layout_id, creature_chr_materials));
 						} else {
 							const gl_context = state.context.gl_context;
-							({ exporter, dispose } = await creature_model.create_npc_exporter({ gl_context, data, file_data_id, chr_model_id, creature, format }));
+							({ exporter, dispose } = await creature_model.create_npc_exporter({ gl_context, data, creature, format }));
 						}
 
 						let files;
 						try {
-							files = await creature_model.export_npc(exporter, final_path, format, helper, file_manifest, blend);
+							files = await character_model.export_character(exporter, final_path, format, helper, file_manifest, blend);
 						} finally {
 							dispose?.();
 						}
@@ -876,6 +917,7 @@ const create_creature_tab = (options) => {
 						getActiveRenderer: () => active_renderer,
 						getEquipmentRenderers: () => equipment_model_renderers,
 						getCollectionRenderers: () => collection_model_renderers,
+						getSkinnedRenderers: () => part_renderers,
 						gl_context: null,
 						fitCamera: null
 					});

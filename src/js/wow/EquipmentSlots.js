@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 
 const SHOULDER_SLOT_L = 3;
@@ -142,16 +145,17 @@ const SLOT_LAYER = {
 	15: 23   // back/cape
 };
 
-// maps equipment slot ID to M2 attachment ID(s)
-// some slots have multiple attachments (e.g., shoulders have left and right)
+// maps equipment slot ID to the M2 attachment ID of each of the two models that an item can have
 // order matches ItemDisplayInfo.ModelResourcesID order
+// models without one are for the whole body, and share the skeleton of the character
 const SLOT_TO_ATTACHMENT = {
-	1: [ATTACHMENT_ID.HELMET],                                      // head
-	[SHOULDER_SLOT_L]: [ATTACHMENT_ID.SHOULDER_LEFT],  // shoulder (L)
-	[SHOULDER_SLOT_R]: [ATTACHMENT_ID.SHOULDER_RIGHT], // shoulder (R)
-	15: [ATTACHMENT_ID.BACK],                                       // back/cape
-	16: [ATTACHMENT_ID.HAND_RIGHT],                                 // main-hand weapon
-	17: [ATTACHMENT_ID.HAND_LEFT, ATTACHMENT_ID.SHIELD]             // off-hand (weapon or shield)
+	1: [ATTACHMENT_ID.HELMET],                                                      // head
+	[SHOULDER_SLOT_L]: [ATTACHMENT_ID.SHOULDER_LEFT, ATTACHMENT_ID.SHOULDER_RIGHT], // shoulder (L), or both of NPCs
+	[SHOULDER_SLOT_R]: [ATTACHMENT_ID.SHOULDER_LEFT, ATTACHMENT_ID.SHOULDER_RIGHT], // shoulder (R)
+	6: [ATTACHMENT_ID.BELT_BUCKLE],                                                 // waist
+	15: [undefined, ATTACHMENT_ID.BACK],                                            // back/cape
+	16: [ATTACHMENT_ID.HAND_RIGHT],                                                 // main-hand weapon
+	17: [ATTACHMENT_ID.HAND_LEFT, ATTACHMENT_ID.SHIELD]                             // off-hand (weapon or shield)
 };
 
 const get_slot_id_for_inventory_type = (inventory_type) => {
@@ -166,8 +170,14 @@ const get_slot_name = (slot_id) => {
 	return SLOT_ID_TO_NAME[slot_id] ?? null;
 };
 
-const get_attachment_ids_for_slot = (slot_id) => {
-	return SLOT_TO_ATTACHMENT[slot_id] ?? null;
+/**
+ * Get where the model of an item is attached to a character.
+ * @param {number} slot_id
+ * @param {number} model_index - Which of the two models of the item it is
+ * @returns {number|undefined} Undefined if it shares the skeleton of the character instead
+ */
+const get_attachment_id = (slot_id, model_index) => {
+	return SLOT_TO_ATTACHMENT[slot_id]?.[model_index];
 };
 
 const get_slot_layer = (slot_id) => {
@@ -187,6 +197,6 @@ module.exports = {
 	get_slot_id_for_inventory_type,
 	get_slot_id_for_wmv_slot,
 	get_slot_name,
-	get_attachment_ids_for_slot,
+	get_attachment_id,
 	get_slot_layer
 };

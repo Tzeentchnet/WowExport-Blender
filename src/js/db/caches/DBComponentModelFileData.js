@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const log = require('../../log');
@@ -9,6 +12,9 @@ const db2 = require('../../casc/db2');
 
 // maps FileDataID -> { raceID, genderIndex, classID, positionIndex }
 const file_data_to_info = new Map();
+
+// maps race ID -> [male, female], each being { raceID, genderIndex } of whose models it uses
+const race_fallbacks = new Map();
 
 let is_initialized = false;
 let init_promise = null;
@@ -34,6 +40,14 @@ const initialize = async () => {
 			});
 		}
 
+		// versions of the game from before there were such races do not have these columns.
+		for (const [id, row] of await db2.ChrRaces.getAllRows()) {
+			race_fallbacks.set(id, [
+				{ raceID: row.MaleModelFallbackRaceID, genderIndex: row.MaleModelFallbackSex },
+				{ raceID: row.FemaleModelFallbackRaceID, genderIndex: row.FemaleModelFallbackSex }
+			]);
+		}
+
 		log.write('Loaded ComponentModelFileData for %d models', file_data_to_info.size);
 		is_initialized = true;
 		init_promise = null;
@@ -43,14 +57,33 @@ const initialize = async () => {
 };
 
 /**
+ * Get whose models a character can wear, starting with its own. Many races do not have models
+ * for all items, or none at all, and use those of another one.
+ * @param {number} race_id
+ * @param {number} gender_index - 0=male, 1=female
+ * @returns {Array<{ raceID: number, genderIndex: number }>}
+ */
+const get_wearers = (race_id, gender_index) => {
+	const wearers = [];
+	let wearer = { raceID: race_id, genderIndex: gender_index };
+
+	// such as some Earthen, which use those of other Earthen, who use those of dwarves
+	while (wearer?.raceID > 0 && !wearers.some(({ raceID }) => raceID === wearer.raceID)) {
+		wearers.push(wearer);
+		wearer = race_fallbacks.get(wearer.raceID)?.[wearer.genderIndex];
+	}
+
+	return wearers;
+};
+
+/**
  * Filter a list of FileDataIDs to find the best match for race/gender
  * @param {number[]} file_data_ids - list of candidate FileDataIDs
  * @param {number} race_id - character race ID
  * @param {number} gender_index - 0=male, 1=female
- * @param {number} [fallback_race_id] - optional fallback race
- * @returns {number|null} - best matching FileDataID or null
+ * @returns {number|null} - best matching FileDataID or null if there is none
  */
-const getModelForRaceGender = (file_data_ids, race_id, gender_index, fallback_race_id = 0) => {
+const getModelForRaceGender = (file_data_ids, race_id, gender_index) => {
 	if (!file_data_ids || file_data_ids.length === 0)
 		return null;
 
@@ -58,38 +91,19 @@ const getModelForRaceGender = (file_data_ids, race_id, gender_index, fallback_ra
 	if (file_data_ids.length === 1)
 		return file_data_ids[0];
 
-	// try exact race + gender match
-	for (const fdid of file_data_ids) {
+	const find = (race_id, gender_index) => file_data_ids.find(fdid => {
 		const info = file_data_to_info.get(fdid);
-		if (info && info.raceID === race_id && info.genderIndex === gender_index)
-			return fdid;
+		return info?.raceID === race_id && (gender_index === undefined || info.genderIndex === gender_index);
+	});
+
+	for (const { raceID, genderIndex } of get_wearers(race_id, gender_index)) {
+		const model = find(raceID, genderIndex) ?? find(raceID, GENDER_ANY);
+		if (model !== undefined)
+			return model;
 	}
 
-	// try race + any gender
-	for (const fdid of file_data_ids) {
-		const info = file_data_to_info.get(fdid);
-		if (info && info.raceID === race_id && info.genderIndex === GENDER_ANY)
-			return fdid;
-	}
-
-	// try fallback race if provided
-	if (fallback_race_id > 0) {
-		for (const fdid of file_data_ids) {
-			const info = file_data_to_info.get(fdid);
-			if (info && info.raceID === fallback_race_id && (info.genderIndex === gender_index || info.genderIndex === GENDER_ANY))
-				return fdid;
-		}
-	}
-
-	// try race=0 (any race)
-	for (const fdid of file_data_ids) {
-		const info = file_data_to_info.get(fdid);
-		if (info && info.raceID === 0)
-			return fdid;
-	}
-
-	// fallback to first
-	return file_data_ids[0];
+	// if all of them are for other races, such as helmets on dracthyr, none would fit
+	return find(0) ?? file_data_ids.find(fdid => !file_data_to_info.has(fdid)) ?? null;
 };
 
 /**
@@ -101,50 +115,12 @@ const getModelForRaceGender = (file_data_ids, race_id, gender_index, fallback_ra
  * @returns {{left: number|null, right: number|null}}
  */
 const getModelsForRaceGenderByPosition = (file_data_ids, race_id, gender_index) => {
-	const result = { left: null, right: null };
-
-	if (!file_data_ids || file_data_ids.length === 0)
-		return result;
-
-	// group candidates by positionIndex, filtering by race/gender
-	const by_position = { 0: [], 1: [] };
-
-	for (const fdid of file_data_ids) {
-		const info = file_data_to_info.get(fdid);
-		if (!info || (info.positionIndex !== 0 && info.positionIndex !== 1))
-			continue;
-
-		by_position[info.positionIndex].push({ fdid, info });
-	}
-
-	// helper to find best match from a list of candidates
-	const find_best = (candidates) => {
-		// exact race + gender
-		for (const c of candidates) {
-			if (c.info.raceID === race_id && c.info.genderIndex === gender_index)
-				return c.fdid;
-		}
-
-		// race + any gender
-		for (const c of candidates) {
-			if (c.info.raceID === race_id && c.info.genderIndex === GENDER_ANY)
-				return c.fdid;
-		}
-
-		// any race
-		for (const c of candidates) {
-			if (c.info.raceID === 0)
-				return c.fdid;
-		}
-
-		// fallback to first
-		return candidates.length > 0 ? candidates[0].fdid : null;
+	const get_model = position => {
+		const candidates = file_data_ids?.filter(fdid => file_data_to_info.get(fdid)?.positionIndex === position);
+		return getModelForRaceGender(candidates, race_id, gender_index);
 	};
 
-	result.left = find_best(by_position[0]);
-	result.right = find_best(by_position[1]);
-
-	return result;
+	return { left: get_model(0), right: get_model(1) };
 };
 
 /**

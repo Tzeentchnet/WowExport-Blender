@@ -196,7 +196,7 @@ class CharacterExporter {
 	 * Get all equipment models with their transforms applied.
 	 * Returns geometry ready for export (vertices/normals already transformed).
 	 * @param {boolean} apply_pose - apply current animation pose to equipment
-	 * @returns {Array<{slot_id, item_id, renderer, vertices, normals, uv, uv2}>}
+	 * @returns {Array<{slot_id, item_id, renderer, vertices, normals, uv, uv2, is_part}>} is_part for customization models
 	 */
 	get_equipment_geometry(apply_pose = true) {
 		const results = [];
@@ -276,6 +276,7 @@ class CharacterExporter {
 				results.push({
 					slot_id: file_data_id,
 					item_id: null,
+					is_part: true,
 					is_collection_style: true,
 					renderer,
 					...geometry

@@ -1,4 +1,4 @@
-! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets units metres front origin town area game engine animations simple materials attachment points bones events triangles polygons file size ground street
+! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets characters race equipment items armor weapons sets random seed units metres front origin town area game engine animations simple materials attachment points bones events triangles polygons file size ground street
 # KB018: AI Assistants
 AI assistants such as Claude can use WowExport-Blender for you. Describe what you want, for example:
 
@@ -8,6 +8,8 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Export all mounts and pets from Icecrown Citadel as .blend files."
 - "Export Goldshire as a .blend file, with the best looking terrain."
 - "Export everything within 200 yards of Gadgetzan to one .blend file."
+- "Export a male dwarf who carries Thunderfury."
+- "Show me ten random goblins, and export the two that look most like pirates."
 - "Export three wolves for my game, in metres and facing -Y."
 - "Export the riding horse with only Run and Stand, and call them run and idle."
 - "Export the icons of all swords as PNG files."
@@ -15,7 +17,7 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Which textures are the streets of Gadgetzan made of?"
 - "Export the names of all maps to a CSV file."
 
-They can search, look at and export models, creatures, NPCs, mounts, pets and textures. They can also search and export maps and data tables. If you have the ID of a file, ask for its name, or the other way around. Characters and items are not available to them yet.
+They can search, look at and export models, creatures, NPCs, characters, mounts, pets and textures. They can also search and export maps and data tables. If you have the ID of a file, ask for its name, or the other way around.
 
 ## Setting It Up
 Your assistant needs to support MCP servers on your own computer, which most of them do. Each assistant has to be set up once.
@@ -47,7 +49,7 @@ While your assistant is using WowExport-Blender, a message shows what it is doin
 To turn this off, disable `Allow AI Assistants` in the settings.
 
 ## Choosing Between Several
-Names of files often do not say what something looks like. Your assistant can look at a picture of up to 16 models, skins, creatures, NPCs, mounts, pets or textures at once, without exporting any. Ask it to compare them, or describe what you are looking for.
+Names of files often do not say what something looks like. Your assistant can look at a picture of up to 16 models, skins, creatures, NPCs, characters, mounts, pets or textures at once, without exporting any. Ask it to compare them, or describe what you are looking for.
 
 - Everything is shown as large as possible, so ask for the size of models if it matters.
 - Particles such as smoke and fire are not part of pictures.
@@ -58,6 +60,17 @@ Names of files often do not say what something looks like. Your assistant can lo
 Your assistant can search for them by name, or by where they come from, such as a boss, vendor or zone. If a mount or pet has several looks, ask for the one you want, or for all of them.
 
 This is the same list as in the `Mounts & Pets` tab, see [KB014](::KB014).
+
+## Creating Characters
+Your assistant can create characters like those of players. Choose as much as you want, as everything you leave out is random:
+
+- **Race, sex and appearance**: These are the options of the `Characters` tab, such as hairstyles and tattoos. Many choices, such as faces, only have a number, so describe what you are looking for and let your assistant compare pictures.
+- **Class**: Random equipment is something that this class can wear, and a random race is one that can have this class. Death knights and demon hunters also have their own eyes, horns and tattoos.
+- **Equipment**: Any armor and weapons of the game, by their name. Ask for a set of armor to get all of its pieces, such as "the Judgment Armor from Blackwing Lair". What you do not choose is a random set of armor with fitting weapons. If you want nothing else, or no helmet, say so.
+
+Each random character has a number, which is also part of the name of its file. Ask for the same number again to get the same character, such as in another format. If you have asked for something else about it, such as its race, this has to be the same as well. Updates of the game can add new choices, so keep the description that your assistant gets along with it, or the file.
+
+Characters that you saved in `My Characters` can be exported by their name, and also with other equipment. If several have the same name, your assistant asks which one you mean. It can't change saved characters or save new ones. See [KB014](::KB014) for how to create them yourself.
 
 ## Exporting Textures
 Textures such as icons are found by their name, and exported as PNG, WebP or BLP files. BLP is the format of the game, which most other programs can't open.

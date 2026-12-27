@@ -9,6 +9,7 @@
 const log = require('../../log');
 const db2 = require('../../casc/db2');
 const DBCreatures = require('./DBCreatures');
+const { EQUIPMENT_SLOTS } = require('../../wow/EquipmentSlots');
 
 const tfd_map = new Map();
 const choice_to_geoset = new Map();
@@ -86,11 +87,18 @@ const _initialize = async () => {
 
 		if (chr_customization_element_row.ChrCustomizationSkinnedModelID != 0) {
 			// a single choice may carry multiple skinned-model elements (e.g.
-			// mechagnome legs reference two geoset groups), so accumulate them
+			// mechagnome legs reference two geoset groups), so accumulate them. some
+			// only apply in combination with another choice, such as jewelry of
+			// dracthyr, which has a different one for each of their horns
+			const skinned_model = {
+				id: chr_customization_element_row.ChrCustomizationSkinnedModelID,
+				related_choice_id: chr_customization_element_row.RelatedChrCustomizationChoiceID
+			};
+
 			if (choice_to_skinned_model.has(chr_customization_element_row.ChrCustomizationChoiceID))
-				choice_to_skinned_model.get(chr_customization_element_row.ChrCustomizationChoiceID).push(chr_customization_element_row.ChrCustomizationSkinnedModelID);
+				choice_to_skinned_model.get(chr_customization_element_row.ChrCustomizationChoiceID).push(skinned_model);
 			else
-				choice_to_skinned_model.set(chr_customization_element_row.ChrCustomizationChoiceID, [chr_customization_element_row.ChrCustomizationSkinnedModelID]);
+				choice_to_skinned_model.set(chr_customization_element_row.ChrCustomizationChoiceID, [skinned_model]);
 
 			unsupported_choices.push(chr_customization_element_row.ChrCustomizationChoiceID);
 		}
@@ -202,7 +210,13 @@ const _initialize = async () => {
 	// races
 	for (const [chr_race_id, chr_race_row] of await db2.ChrRaces.getAllRows()) {
 		const flags = chr_race_row.Flags;
-		chr_race_map.set(chr_race_id, { id: chr_race_id, name: chr_race_row.Name_lang, isNPCRace: ((flags & 1) == 1 && chr_race_id != 23 && chr_race_id != 75) });
+		chr_race_map.set(chr_race_id, {
+			id: chr_race_id,
+			name: chr_race_row.Name_lang,
+			isNPCRace: ((flags & 1) == 1 && chr_race_id != 23 && chr_race_id != 75),
+			playable_bit: chr_race_row.PlayableRaceBit ?? -1,
+			hidden_slots: EQUIPMENT_SLOTS.map(slot => slot.id).filter(slot_id => (chr_race_row.TransmogrifyDisabledSlotMask ?? 0) & (1 << (slot_id - 1)))
+		});
 	}
 
 	// race -> model mapping
@@ -263,7 +277,28 @@ const get_chr_model_id = (race_id, sex) => {
 
 const get_race_models = (race_id) => chr_race_x_chr_model_map.get(race_id);
 const get_chr_race_map = () => chr_race_map;
-const get_chr_race_x_chr_model_map = () => chr_race_x_chr_model_map;
+
+/**
+ * Get all races that have a model, without those that have the same models as another one, such
+ * as races which are part of both factions.
+ * @returns {Array<{ id: number, name: string, isNPCRace: boolean, playable_bit: number, hidden_slots: number[] }>}
+ * hidden_slots are where the game never shows armor, such as on the limbs of mechagnomes
+ */
+const get_distinct_races = () => {
+	const listed_models = new Set();
+	const races = [];
+
+	for (const [race_id, race] of chr_race_map) {
+		const models = [...chr_race_x_chr_model_map.get(race_id)?.values() ?? []];
+		if (models.some(model_id => !listed_models.has(model_id)))
+			races.push(race);
+
+		for (const model_id of models)
+			listed_models.add(model_id);
+	}
+
+	return races;
+};
 
 /**
  * Get the geosets that a choice controls.
@@ -297,19 +332,20 @@ const get_model_texture_layer_map = () => chr_model_texture_layer_map;
 
 const get_texture_file_data_id = (material_resources_id) => tfd_map.get(material_resources_id);
 
-const get_choice_skinned_model = (choice_id) => choice_to_skinned_model.get(choice_id);
-const get_skinned_model = (id) => chr_cust_skinned_model_map.get(id);
-
 // resolve a choice to its external collection model(s) + geoset(s)
-// (submeshID = type*100+id); a choice may map to multiple skinned models
-const get_skinned_model_for_choice = (choice_id) => {
-	const skinned_model_ids = choice_to_skinned_model.get(choice_id);
-	if (skinned_model_ids === undefined)
+// (submeshID = type*100+id); a choice may map to multiple skinned models.
+// pass the ids of all active choices to leave out those which need another one
+const get_skinned_model_for_choice = (choice_id, active_choice_ids) => {
+	const skinned_models = choice_to_skinned_model.get(choice_id);
+	if (skinned_models === undefined)
 		return undefined;
 
 	const result = [];
-	for (const skinned_model_id of skinned_model_ids) {
-		const row = chr_cust_skinned_model_map.get(skinned_model_id);
+	for (const { id, related_choice_id } of skinned_models) {
+		if (active_choice_ids && related_choice_id && !active_choice_ids.has(related_choice_id))
+			continue;
+
+		const row = chr_cust_skinned_model_map.get(id);
 		if (row === undefined)
 			continue;
 
@@ -334,7 +370,7 @@ module.exports = {
 	get_chr_model_id,
 	get_race_models,
 	get_chr_race_map,
-	get_chr_race_x_chr_model_map,
+	get_distinct_races,
 
 	get_choice_geosets,
 	get_choice_materials,
@@ -347,8 +383,6 @@ module.exports = {
 	get_model_texture_layer_map,
 
 	get_texture_file_data_id,
-	get_choice_skinned_model,
-	get_skinned_model,
 	get_skinned_model_for_choice,
 	get_choice_cond_model_file_data_id
 };

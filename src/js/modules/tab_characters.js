@@ -9,14 +9,11 @@
 const log = require('../log');
 const util = require('util');
 const path = require('path');
-const os = require('os');
 const fsp = require('fs').promises;
 const BufferWrapper = require('../buffer');
 const generics = require('../generics');
-const CharMaterialRenderer = require('../3D/renderers/CharMaterialRenderer');
 const M2RendererGL = require('../3D/renderers/M2RendererGL');
 const M2Exporter = require('../3D/exporters/M2Exporter');
-const CharacterExporter = require('../3D/exporters/CharacterExporter');
 const db2 = require('../casc/db2');
 const ExportHelper = require('../casc/export-helper');
 const BlendExporter = require('../3D/exporters/BlendExporter');
@@ -27,7 +24,7 @@ const { wowhead_parse } = require('../wowhead');
 const InstallType = require('../install-type');
 const charTextureOverlay = require('../ui/char-texture-overlay');
 const PNGWriter = require('../png-writer');
-const { EQUIPMENT_SLOTS, SHOULDER_SLOT_L, SHOULDER_SLOT_R, ATTACHMENT_ID, get_slot_name, get_attachment_ids_for_slot, get_slot_layer } = require('../wow/EquipmentSlots');
+const { EQUIPMENT_SLOTS } = require('../wow/EquipmentSlots');
 const DBItems = require('../db/caches/DBItems');
 const DBItemCharTextures = require('../db/caches/DBItemCharTextures');
 const DBItemGeosets = require('../db/caches/DBItemGeosets');
@@ -38,43 +35,8 @@ const { get_random_equipment } = require('../wow/random-equipment');
 const DBGuildTabard = require('../db/caches/DBGuildTabard');
 const DBCharacterCustomization = require('../db/caches/DBCharacterCustomization');
 const character_appearance = require('../ui/character-appearance');
-
-
-// geoset group constants (CG enum from DBItemGeosets)
-const CG = {
-	SLEEVES: 8,
-	KNEEPADS: 9,
-	CHEST: 10,
-	PANTS: 11,
-	TABARD: 12,
-	TROUSERS: 13,
-	CLOAK: 15,
-	BELT: 18,
-	FEET: 20,
-	TORSO: 22,
-	HAND_ATTACHMENT: 23,
-	SHOULDERS: 26,
-	HELM: 27,
-	ARM_UPPER: 28,
-	BOOTS: 5,
-	GLOVES: 4,
-	SKULL: 21
-};
-
-// slot id to geoset group mapping for collection models
-const SLOT_TO_GEOSET_GROUPS = {
-	1: [{ group_index: 0, char_geoset: CG.HELM }, { group_index: 1, char_geoset: CG.SKULL }],
-	5: [{ group_index: 0, char_geoset: CG.SLEEVES }, { group_index: 1, char_geoset: CG.CHEST }, { group_index: 2, char_geoset: CG.TROUSERS }, { group_index: 3, char_geoset: CG.TORSO }, { group_index: 4, char_geoset: CG.ARM_UPPER }],
-	6: [{ group_index: 0, char_geoset: CG.BELT }],
-	7: [{ group_index: 0, char_geoset: CG.PANTS }, { group_index: 1, char_geoset: CG.KNEEPADS }, { group_index: 2, char_geoset: CG.TROUSERS }],
-	8: [{ group_index: 0, char_geoset: CG.BOOTS }, { group_index: 1, char_geoset: CG.FEET }],
-	10: [{ group_index: 0, char_geoset: CG.GLOVES }, { group_index: 1, char_geoset: CG.HAND_ATTACHMENT }],
-	15: [{ group_index: 0, char_geoset: CG.CLOAK }]
-};
-
-function get_slot_geoset_mapping(slot_id) {
-	return SLOT_TO_GEOSET_GROUPS[slot_id] || null;
-}
+const character_model = require('../ui/character-model');
+const saved_characters = require('../ui/saved-characters');
 
 /**
  * Get current character race ID and gender index from view state
@@ -103,6 +65,22 @@ function get_current_race_gender(core) {
 	return null;
 }
 
+/**
+ * Get who wears the equipment, as many items are different for each race and sex.
+ * @returns {Wearer|null}
+ */
+function get_wearer(core) {
+	const char_info = get_current_race_gender(core);
+	return char_info && { race_id: char_info.raceID, sex: char_info.genderIndex, class_id: core.view.config.chrIsDemonHunter ? 12 : 0 };
+}
+
+/**
+ * Get everything that the character wears.
+ * @returns {Map<number, EquipmentEntry>}
+ */
+function get_equipment(core) {
+	return character_model.get_item_equipment(core.view.chrEquippedItems ?? {}, core.view.chrEquippedItemSkins ?? {});
+}
 
 //region state
 const active_skins = new Map();
@@ -323,17 +301,7 @@ async function run_appearance_refresh(core) {
 }
 
 async function check_cond_model_swap(core) {
-	const active_choices = core.view.chrCustActiveChoices;
-	let target_file_data_id = default_model_file_data_id;
-
-	for (const choice of active_choices) {
-		const cond_file_data_id = DBCharacterCustomization.get_choice_cond_model_file_data_id(choice.choiceID);
-		if (cond_file_data_id !== undefined) {
-			target_file_data_id = cond_file_data_id;
-			break;
-		}
-	}
-
+	const target_file_data_id = character_model.get_customized_model(core.view.chrCustActiveChoices, default_model_file_data_id);
 	if (!target_file_data_id || target_file_data_id === active_model)
 		return false;
 
@@ -361,99 +329,13 @@ function update_geosets(core) {
 	// step 2.5: hide base-model geosets for groups supplied by skinned models
 	// (e.g. mechagnome arms/legs live in both the base model and the collection
 	// model; without this the base limb renders alongside the upgrade -> dupes)
-	hide_skinned_model_base_geosets(core, geosets);
+	character_model.hide_replaced_geosets(geosets, core.view.chrCustActiveChoices);
 
 	// step 3: apply equipment geosets (overrides customization where applicable)
-	const equipped_items = core.view.chrEquippedItems;
-	const item_skins = core.view.chrEquippedItemSkins;
-	if (equipped_items && Object.keys(equipped_items).length > 0) {
-		const equipment_geosets = DBItemGeosets.calculateEquipmentGeosets(equipped_items, item_skins);
-		const affected_groups = DBItemGeosets.getAffectedCharGeosets(equipped_items, item_skins);
-
-		for (const char_geoset of affected_groups) {
-			const base = char_geoset * 100;
-			const range_start = base + 1;
-			const range_end = base + 99;
-
-			// hide all geosets in this group's range
-			for (const geoset of geosets) {
-				if (geoset.id >= range_start && geoset.id <= range_end)
-					geoset.checked = false;
-			}
-
-			// show the specific geoset for this group
-			const value = equipment_geosets.get(char_geoset);
-			if (value !== undefined) {
-				const target_geoset_id = base + value;
-				for (const geoset of geosets) {
-					if (geoset.id === target_geoset_id)
-						geoset.checked = true;
-				}
-			}
-		}
-
-		// apply helmet hide geosets (hair, ears, etc.)
-		const head_item = equipped_items[1];
-		if (head_item) {
-			const char_info = get_current_race_gender(core);
-			if (char_info) {
-				const head_modifier = item_skins?.[1];
-				const hide_groups = DBItemGeosets.getHelmetHideGeosets(head_item, char_info.raceID, char_info.genderIndex, head_modifier);
-				for (const char_geoset of hide_groups) {
-					const base = char_geoset * 100;
-					const range_start = base + 1;
-					const range_end = base + 99;
-
-					for (const geoset of geosets) {
-						if (geoset.id >= range_start && geoset.id <= range_end)
-							geoset.checked = false;
-					}
-				}
-			}
-		}
-	}
+	character_model.apply_equipment_geosets(geosets, get_equipment(core), get_wearer(core));
 
 	// step 4: sync to renderer
 	active_renderer.updateGeosets();
-}
-
-/**
- * Hide base-model geosets in any geoset group that an active skinned (collection)
- * model supplies, so the upgrade geometry replaces the default limb instead of
- * stacking on top of it.
- */
-function hide_skinned_model_base_geosets(core, geosets) {
-	const covered_groups = new Set();
-	for (const active_choice of core.view.chrCustActiveChoices) {
-		const skinned_models = DBCharacterCustomization.get_skinned_model_for_choice(active_choice.choiceID);
-		if (skinned_models === undefined)
-			continue;
-
-		for (const skinned of skinned_models)
-			covered_groups.add(skinned.geoset_group);
-	}
-
-	for (const group of covered_groups) {
-		const range_start = group * 100 + 1;
-		const range_end = group * 100 + 99;
-
-		for (const geoset of geosets) {
-			if (geoset.id >= range_start && geoset.id <= range_end)
-				geoset.checked = false;
-		}
-	}
-}
-
-/**
- * Get the texture of the equipped cloak, which is a geoset of the character model.
- * @returns {number|undefined}
- */
-function get_cloak_texture(core) {
-	const item_id = core.view.chrEquippedItems?.[15];
-	if (!item_id)
-		return undefined;
-
-	return DBItemDisplayInfoModelMatRes.getCloakTexture(DBItemModels.getDisplayId(item_id, core.view.chrEquippedItemSkins?.[15]));
 }
 
 /**
@@ -465,7 +347,7 @@ async function update_textures(core) {
 		return;
 
 	// steps 1-3: reset, apply baked NPC texture, apply customization textures
-	const baked_npc_texture_type = await character_appearance.apply_customization_textures(
+	await character_appearance.apply_customization_textures(
 		active_renderer,
 		core.view.chrCustActiveChoices,
 		current_char_component_texture_layout_id,
@@ -474,164 +356,14 @@ async function update_textures(core) {
 	);
 
 	// step 4: apply equipment textures
-	const equipped_items = core.view.chrEquippedItems;
-	const item_skins = core.view.chrEquippedItemSkins;
-	if (equipped_items && Object.keys(equipped_items).length > 0) {
-		const char_info = get_current_race_gender(core);
-		const sections = DBCharacterCustomization.get_texture_sections(current_char_component_texture_layout_id);
-		if (sections) {
-			const section_by_type = new Map();
-			for (const section of sections)
-				section_by_type.set(section.SectionType, section);
-
-			const texture_layer_map = DBCharacterCustomization.get_model_texture_layer_map();
-			let base_layer = null;
-			for (const [key, layer] of texture_layer_map) {
-				if (!key.startsWith(current_char_component_texture_layout_id + '-'))
-					continue;
-
-				if (layer.TextureSectionTypeBitMask === -1 && layer.TextureType === 1) {
-					base_layer = layer;
-					break;
-				}
-			}
-
-			const layers_by_section = new Map();
-			for (const [key, layer] of texture_layer_map) {
-				if (!key.startsWith(current_char_component_texture_layout_id + '-'))
-					continue;
-
-				if (layer.TextureSectionTypeBitMask === -1)
-					continue;
-
-				for (let section_type = 0; section_type < 9; section_type++) {
-					if ((1 << section_type) & layer.TextureSectionTypeBitMask) {
-						if (!layers_by_section.has(section_type))
-							layers_by_section.set(section_type, layer);
-					}
-				}
-			}
-
-			if (base_layer) {
-				for (let section_type = 0; section_type < 9; section_type++) {
-					if (!layers_by_section.has(section_type))
-						layers_by_section.set(section_type, base_layer);
-				}
-			}
-
-			for (const [slot_id, item_id] of Object.entries(equipped_items)) {
-				// guild tabards use custom composition pipeline
-				if (DBGuildTabard.isGuildTabard(item_id))
-					continue;
-
-				const modifier_id = item_skins?.[slot_id];
-				const class_id = core.view.config.chrIsDemonHunter ? 12 : 0;
-				const item_textures = DBItemCharTextures.getItemTextures(item_id, char_info?.raceID, char_info?.genderIndex, modifier_id, class_id);
-				if (!item_textures)
-					continue;
-
-				for (const texture of item_textures) {
-					const section = section_by_type.get(texture.section);
-					if (!section)
-						continue;
-
-					const layer = layers_by_section.get(texture.section);
-					if (!layer)
-						continue;
-
-					// item textures overlay the skin; none/blit straight-copy would
-					// erase the body where the texture is transparent (e.g. sleeves),
-					// so force alpha compositing for those layers
-					const item_layer = (layer.BlendMode === 0 || layer.BlendMode === 1) ? { ...layer, BlendMode: 15 } : layer;
-
-					const chr_model_material = DBCharacterCustomization.get_model_material(current_char_component_texture_layout_id, layer.TextureType);
-					if (!chr_model_material)
-						continue;
-
-					let chr_material;
-					if (!chr_materials.has(chr_model_material.TextureType)) {
-						chr_material = new CharMaterialRenderer(chr_model_material.TextureType, chr_model_material.Width, chr_model_material.Height);
-						chr_materials.set(chr_model_material.TextureType, chr_material);
-						await chr_material.init();
-					} else {
-						chr_material = chr_materials.get(chr_model_material.TextureType);
-					}
-
-					const slot_layer = get_slot_layer(Number(slot_id));
-					const item_material = {
-						ChrModelTextureTargetID: (slot_layer * 100) + texture.section,
-						FileDataID: texture.fileDataID
-					};
-
-					await chr_material.setTextureTarget(item_material, section, chr_model_material, item_layer, true);
-				}
-			}
-
-			// guild tabard texture composition
-			const tabard_item_id = equipped_items[19];
-			if (tabard_item_id && DBGuildTabard.isGuildTabard(tabard_item_id)) {
-				const tier = DBGuildTabard.getTabardTier(tabard_item_id);
-				const config = core.view.chrGuildTabardConfig;
-				const TABARD_LAYER = get_slot_layer(19);
-
-				// component 3 = TORSO_UPPER, component 4 = TORSO_LOWER
-				const components = [3, 4];
-
-				const tabard_layers = [];
-				for (const comp of components) {
-					const bg_fdid = DBGuildTabard.getBackgroundFDID(tier, comp, config.background);
-					if (bg_fdid)
-						tabard_layers.push({ fdid: bg_fdid, section_type: comp, target_id: (TABARD_LAYER * 100) + comp, blend_mode: 1 });
-
-					const emblem_fdid = DBGuildTabard.getEmblemFDID(comp, config.emblem_design, config.emblem_color);
-					if (emblem_fdid)
-						tabard_layers.push({ fdid: emblem_fdid, section_type: comp, target_id: (TABARD_LAYER * 100) + 10 + comp, blend_mode: 1 });
-
-					const border_fdid = DBGuildTabard.getBorderFDID(tier, comp, config.border_style, config.border_color);
-					if (border_fdid)
-						tabard_layers.push({ fdid: border_fdid, section_type: comp, target_id: (TABARD_LAYER * 100) + 20 + comp, blend_mode: 1 });
-				}
-
-				for (const tl of tabard_layers) {
-					const section = section_by_type.get(tl.section_type);
-					if (!section)
-						continue;
-
-					const layer = layers_by_section.get(tl.section_type);
-					if (!layer)
-						continue;
-
-					const chr_model_material = DBCharacterCustomization.get_model_material(current_char_component_texture_layout_id, layer.TextureType);
-					if (!chr_model_material)
-						continue;
-
-					let chr_material;
-					if (!chr_materials.has(chr_model_material.TextureType)) {
-						chr_material = new CharMaterialRenderer(chr_model_material.TextureType, chr_model_material.Width, chr_model_material.Height);
-						chr_materials.set(chr_model_material.TextureType, chr_material);
-						await chr_material.init();
-					} else {
-						chr_material = chr_materials.get(chr_model_material.TextureType);
-					}
-
-					const item_material = {
-						ChrModelTextureTargetID: tl.target_id,
-						FileDataID: tl.fdid
-					};
-
-					// override BlendMode on the layer for guild tabard composition
-					const tabard_texture_layer = { ...layer, BlendMode: tl.blend_mode };
-					await chr_material.setTextureTarget(item_material, section, chr_model_material, tabard_texture_layer, true);
-				}
-			}
-		}
-	}
+	const equipment = get_equipment(core);
+	await character_model.apply_equipment_textures(equipment, get_wearer(core), current_char_component_texture_layout_id, chr_materials, core.view.chrGuildTabardConfig);
 
 	// step 5: upload all textures to GPU
 	await character_appearance.upload_textures_to_gpu(active_renderer, chr_materials);
 
 	// step 6: cloaks have their own texture rather than being part of the skin
-	const cloak_texture = get_cloak_texture(core);
+	const cloak_texture = character_model.get_cloak_texture(equipment);
 	if (cloak_texture)
 		await active_renderer.overrideTextureType(DBItemDisplayInfoModelMatRes.CLOAK_TEXTURE_TYPE, cloak_texture);
 }
@@ -648,13 +380,12 @@ async function update_equipment_models(core) {
 	if (!gl_context)
 		return;
 
-	const equipped_items = core.view.chrEquippedItems;
-	const item_skins = core.view.chrEquippedItemSkins;
-	const current_slots = new Set(Object.keys(equipped_items).map(Number));
+	const equipment = get_equipment(core);
+	const wearer = get_wearer(core);
 
 	// dispose attachment models for slots no longer equipped
 	for (const slot_id of equipment_model_renderers.keys()) {
-		if (!current_slots.has(slot_id)) {
+		if (!equipment.has(slot_id)) {
 			const entry = equipment_model_renderers.get(slot_id);
 			for (const { renderer } of entry.renderers)
 				renderer.dispose();
@@ -666,7 +397,7 @@ async function update_equipment_models(core) {
 
 	// dispose collection models for slots no longer equipped
 	for (const slot_id of collection_model_renderers.keys()) {
-		if (!current_slots.has(slot_id)) {
+		if (!equipment.has(slot_id)) {
 			const entry = collection_model_renderers.get(slot_id);
 			for (const renderer of entry.renderers)
 				renderer.dispose();
@@ -677,11 +408,10 @@ async function update_equipment_models(core) {
 	}
 
 	// load models for equipped items
-	for (const [slot_id_str, item_id] of Object.entries(equipped_items)) {
-		const slot_id = Number(slot_id_str);
+	for (const [slot_id, entry] of equipment) {
+		const { item_id, modifier_id } = entry;
 
 		// check if we already have renderers for this slot with same item + skin
-		const modifier_id = item_skins?.[slot_id_str];
 		const existing_equipment = equipment_model_renderers.get(slot_id);
 		const existing_collection = collection_model_renderers.get(slot_id);
 		if ((existing_equipment?.item_id === item_id && existing_equipment?.modifier_id === modifier_id) &&
@@ -703,96 +433,13 @@ async function update_equipment_models(core) {
 			collection_model_renderers.delete(slot_id);
 		}
 
-		// get race/gender for model filtering
-		const char_info = get_current_race_gender(core);
+		const { attachments, collections } = await character_model.load_equipment_models(gl_context, slot_id, entry, wearer, active_renderer?.bones);
 
-		// get display data for this item (models and textures, filtered by race/gender)
-		const shoulder_pos = slot_id === SHOULDER_SLOT_L ? 'left' : slot_id === SHOULDER_SLOT_R ? 'right' : undefined;
-		const display = DBItemModels.getItemDisplay(item_id, char_info?.raceID, char_info?.genderIndex, modifier_id, shoulder_pos);
-		if (!display || !display.models || display.models.length === 0)
-			continue;
+		if (attachments.length > 0)
+			equipment_model_renderers.set(slot_id, { renderers: attachments, item_id, modifier_id });
 
-		// get attachment IDs for this slot (may be empty for body slots)
-		// bows are held in the left hand despite being main-hand items
-		let attachment_ids = get_attachment_ids_for_slot(slot_id) || [];
-		if (slot_id === 16 && DBItems.isItemBow(item_id))
-			attachment_ids = [ATTACHMENT_ID.HAND_LEFT];
-
-		// split models into attachment vs collection
-		// attachment models: up to attachment_ids.length models get attached
-		// collection models: remaining models render at origin with shared bones
-		const attachment_model_count = Math.min(display.models.length, attachment_ids.length);
-		const collection_start_index = attachment_model_count;
-
-		// load attachment models
-		if (attachment_model_count > 0) {
-			const renderers = [];
-			for (let i = 0; i < attachment_model_count; i++) {
-				const file_data_id = display.models[i];
-				const attachment_id = attachment_ids[i];
-
-				try {
-					const file = await core.view.casc.getFile(file_data_id);
-					const renderer = new M2RendererGL(file, gl_context, false, false);
-					await renderer.load();
-
-					const is_collection_style = false;
-
-					// apply textures
-					await renderer.applyReplaceableTextures({ textures: display.modelTextures[i] });
-
-					renderers.push({ renderer, attachment_id, is_collection_style });
-					log.write('Loaded attachment model %d for slot %d attachment %d (item %d)', file_data_id, slot_id, attachment_id, item_id);
-				} catch (e) {
-					log.write('Failed to load attachment model %d: %s', file_data_id, e.message);
-				}
-			}
-
-			if (renderers.length > 0)
-				equipment_model_renderers.set(slot_id, { renderers, item_id, modifier_id });
-		}
-
-		// load collection models (models beyond attachment count, or all models if no attachments)
-		if (display.models.length > collection_start_index) {
-			const renderers = [];
-			for (let i = collection_start_index; i < display.models.length; i++) {
-				const file_data_id = display.models[i];
-
-				try {
-					const file = await core.view.casc.getFile(file_data_id);
-					// collection models use character skeleton, reactive=false
-					const renderer = new M2RendererGL(file, gl_context, false, false);
-					await renderer.load();
-
-					// build bone remap table from character bones
-					if (active_renderer?.bones)
-						renderer.buildBoneRemapTable(active_renderer.bones);
-
-					// apply geoset visibility using attachmentGeosetGroup
-					const slot_geosets = get_slot_geoset_mapping(slot_id);
-
-					if (slot_geosets && display.attachmentGeosetGroup) {
-						renderer.hideAllGeosets();
-						for (const mapping of slot_geosets) {
-							const value = display.attachmentGeosetGroup[mapping.group_index];
-							if (value !== undefined)
-								renderer.setGeosetGroupDisplay(mapping.char_geoset, 1 + value);
-						}
-					}
-
-					// use matching texture for this model index
-					await renderer.applyReplaceableTextures({ textures: display.modelTextures[i] });
-
-					renderers.push(renderer);
-					log.write('Loaded collection model %d for slot %d (item %d)', file_data_id, slot_id, item_id);
-				} catch (e) {
-					log.write('Failed to load collection model %d: %s', file_data_id, e.message);
-				}
-			}
-
-			if (renderers.length > 0)
-				collection_model_renderers.set(slot_id, { renderers, item_id, modifier_id });
-		}
+		if (collections.length > 0)
+			collection_model_renderers.set(slot_id, { renderers: collections, item_id, modifier_id });
 	}
 }
 
@@ -807,21 +454,7 @@ async function update_skinned_models(core) {
 	if (!gl_context || !active_renderer)
 		return;
 
-	// resolve active choices -> file_data_id -> set of visible geosets
-	// (a choice may contribute multiple skinned models / geoset groups)
-	const needed = new Map();
-	for (const active_choice of core.view.chrCustActiveChoices) {
-		const skinned_models = DBCharacterCustomization.get_skinned_model_for_choice(active_choice.choiceID);
-		if (skinned_models === undefined)
-			continue;
-
-		for (const skinned of skinned_models) {
-			if (!needed.has(skinned.FileDataID))
-				needed.set(skinned.FileDataID, new Set());
-
-			needed.get(skinned.FileDataID).add(skinned.geoset);
-		}
-	}
+	const needed = character_model.get_parts(core.view.chrCustActiveChoices);
 
 	// dispose collection models no longer referenced
 	for (const file_data_id of skinned_model_renderers.keys()) {
@@ -832,75 +465,28 @@ async function update_skinned_models(core) {
 		}
 	}
 
-	// raw textures for non-skin replaceable types (e.g. blindfold = type 9)
-	const replaceable_textures = character_appearance.resolve_replaceable_textures(core.view.chrCustActiveChoices, current_char_component_texture_layout_id);
+	const part_textures = get_part_textures(core);
 
 	// load/update referenced collection models
 	for (const [file_data_id, geosets] of needed) {
 		let entry = skinned_model_renderers.get(file_data_id);
 
 		if (!entry) {
-			try {
-				const file = await core.view.casc.getFile(file_data_id);
-				const renderer = new M2RendererGL(file, gl_context, false, false);
-				await renderer.load();
-
-				if (active_renderer?.bones)
-					renderer.buildBoneRemapTable(active_renderer.bones);
-
-				entry = { renderer, geosets: null };
-				skinned_model_renderers.set(file_data_id, entry);
-				log.write('Loaded skinned model %d', file_data_id);
-			} catch (e) {
-				log.write('Failed to load skinned model %d: %s', file_data_id, e.message);
+			const renderer = await character_model.load_part(gl_context, file_data_id, active_renderer?.bones);
+			if (renderer === null)
 				continue;
-			}
+
+			entry = { renderer };
+			skinned_model_renderers.set(file_data_id, entry);
 		}
 
-		// bind textures: skin types use the composite body skin, all other
-		// replaceable types bind their raw source (embedded type-0 already loaded)
-		await apply_skinned_model_textures(entry.renderer, replaceable_textures);
-
-		apply_skinned_model_geosets(entry.renderer, geosets);
-		entry.geosets = geosets;
+		await character_model.apply_part_textures(entry.renderer, part_textures, chr_materials);
+		character_model.apply_part_geosets(entry.renderer, geosets);
 	}
 }
 
-async function apply_skinned_model_textures(renderer, replaceable_textures) {
-	const needed_types = new Set(renderer.m2?.textureTypes || []);
-
-	for (const texture_type of needed_types) {
-		// embedded type-0 textures are loaded during renderer.load()
-		if (texture_type === 0)
-			continue;
-
-		// skin + skin-extra bind their matching composite (e.g. mechagnome
-		// metal is composited into skin-extra/type 8); fall back to the body
-		// skin only when the model lacks a dedicated composite for this type
-		if (texture_type === character_appearance.SKIN_TEXTURE_TYPE || texture_type === character_appearance.SKIN_EXTRA_TEXTURE_TYPE) {
-			const composite = chr_materials.get(texture_type) || chr_materials.get(character_appearance.SKIN_TEXTURE_TYPE);
-			if (composite)
-				await renderer.overrideTextureTypeWithPixels(texture_type, composite.glCanvas.width, composite.glCanvas.height, composite.getRawPixels());
-
-			continue;
-		}
-
-		// all other replaceable types bind the raw source texture directly
-		const file_data_id = replaceable_textures.get(texture_type);
-		if (file_data_id !== undefined)
-			await renderer.overrideTextureType(texture_type, file_data_id);
-	}
-}
-
-function apply_skinned_model_geosets(renderer, geosets) {
-	const skin = renderer.m2?.skins?.[0];
-	if (!skin?.subMeshes || !renderer.draw_calls)
-		return;
-
-	for (let i = 0; i < renderer.draw_calls.length && i < skin.subMeshes.length; i++) {
-		const submesh_id = skin.subMeshes[i].submeshID;
-		renderer.draw_calls[i].visible = (submesh_id === 0) || geosets.has(submesh_id);
-	}
+function get_part_textures(core) {
+	return character_model.get_part_textures(core.view.chrCustActiveChoices, current_char_component_texture_layout_id, chr_materials);
 }
 
 //endregion
@@ -1307,19 +893,6 @@ async function import_wowhead_character(core) {
 }
 
 /**
- * Copies left shoulder equipment to right shoulder slot.
- * Mutates the provided objects in-place.
- */
-function expand_shoulder_slots(equipment, equipment_skins) {
-	if (equipment[SHOULDER_SLOT_L] !== undefined) {
-		equipment[SHOULDER_SLOT_R] = equipment[SHOULDER_SLOT_L];
-
-		if (equipment_skins[SHOULDER_SLOT_L] !== undefined)
-			equipment_skins[SHOULDER_SLOT_R] = equipment_skins[SHOULDER_SLOT_L];
-	}
-}
-
-/**
  * Unified import handler - parses import data and applies it.
  * Sets all state first, then triggers model selection which loads the model.
  */
@@ -1452,7 +1025,7 @@ async function apply_import_data(core, data, source) {
 	}
 
 	// external imports always set both shoulders from a single shoulder slot
-	expand_shoulder_slots(equipment, equipment_skins);
+	saved_characters.expand_shoulder_slots(equipment, equipment_skins);
 
 	is_importing = true;
 
@@ -1478,45 +1051,17 @@ async function apply_import_data(core, data, source) {
 //endregion
 
 //region saved characters
-function get_default_characters_dir() {
-	return path.join(os.homedir(), 'wow.export', 'My Characters');
-}
-
-function get_saved_characters_dir(core) {
-	const custom_path = core.view.config.characterExportPath;
-	if (custom_path && custom_path.trim().length > 0)
-		return custom_path.trim();
-
-	return get_default_characters_dir();
-}
-
 function generate_character_id() {
 	return Math.floor(10000 + Math.random() * 90000).toString();
 }
 
 async function load_saved_characters(core) {
-	const dir = get_saved_characters_dir(core);
+	const dir = saved_characters.get_directory();
 	core.view.chrSavedCharacters = [];
 
-	try {
-		await fsp.access(dir);
-	} catch {
-		return;
-	}
-
-	const files = await fsp.readdir(dir);
 	const characters = [];
 
-	for (const file of files) {
-		if (!file.endsWith('.json'))
-			continue;
-
-		const match = file.match(/^(.+)-(\d{5})\.json$/);
-		if (!match)
-			continue;
-
-		const name = match[1];
-		const id = match[2];
+	for (const { name, id, file_name } of await saved_characters.list()) {
 		const thumb_path = path.join(dir, `${name}-${id}.png`);
 
 		let thumb_data = null;
@@ -1528,14 +1073,14 @@ async function load_saved_characters(core) {
 			// no thumbnail
 		}
 
-		characters.push({ name, id, thumb: thumb_data, file_name: file });
+		characters.push({ name, id, thumb: thumb_data, file_name });
 	}
 
 	core.view.chrSavedCharacters = characters;
 }
 
 async function save_character(core, name, thumb_data) {
-	const dir = get_saved_characters_dir(core);
+	const dir = saved_characters.get_directory();
 	await generics.createDirectory(dir);
 
 	// generate unique id
@@ -1563,7 +1108,7 @@ async function save_character(core, name, thumb_data) {
 }
 
 async function delete_character(core, character) {
-	const dir = get_saved_characters_dir(core);
+	const dir = saved_characters.get_directory();
 	const json_path = path.join(dir, character.file_name);
 	const thumb_path = path.join(dir, `${character.name}-${character.id}.png`);
 
@@ -1587,34 +1132,23 @@ async function delete_character(core, character) {
 }
 
 async function load_character(core, character) {
-	const dir = get_saved_characters_dir(core);
-	const json_path = path.join(dir, character.file_name);
-
 	try {
-		const content = await fsp.readFile(json_path, 'utf8');
-		const data = JSON.parse(content);
+		const data = await saved_characters.read(character.file_name);
 
 		core.view.chrModelLoading = true;
 		core.view.chrSavedCharactersScreen = false;
 
 		// apply equipment
-		const equipment = data.equipment || {};
-		const equipment_skins = data.equipment_skins || {};
-
-		// v1 saves have a single shoulder slot, expand to both
-		if (!data.version || data.version < 2)
-			expand_shoulder_slots(equipment, equipment_skins);
-
-		core.view.chrEquippedItems = equipment;
-		core.view.chrEquippedItemSkins = equipment_skins;
+		core.view.chrEquippedItems = data.equipment;
+		core.view.chrEquippedItemSkins = data.equipment_skins;
 
 		// apply guild tabard config
 		if (data.guild_tabard)
-			core.view.chrGuildTabardConfig = { background: 0, border_style: 0, border_color: 0, emblem_design: 0, emblem_color: 0, ...data.guild_tabard };
+			core.view.chrGuildTabardConfig = { ...character_model.DEFAULT_GUILD_TABARD, ...data.guild_tabard };
 
 		// apply customization
 		core.view.chrImportChoices.splice(0, core.view.chrImportChoices.length);
-		core.view.chrImportChoices.push(...(data.choices || []));
+		core.view.chrImportChoices.push(...data.choices);
 		core.view.chrImportChrModelID = data.model_id;
 		core.view.chrImportTargetModelID = data.model_id;
 
@@ -1777,7 +1311,7 @@ async function export_json_character(core) {
 }
 
 async function export_saved_character(core, character) {
-	const dir = get_saved_characters_dir(core);
+	const dir = saved_characters.get_directory();
 	const json_path = path.join(dir, character.file_name);
 
 	let data;
@@ -1829,18 +1363,14 @@ async function import_json_character(core, save_to_my_characters) {
 
 		try {
 			const content = await fsp.readFile(file_path, 'utf8');
-			const data = JSON.parse(content);
+			const data = saved_characters.parse(content);
 
 			if (!data.race_id || !data.model_id) {
 				core.setToast('error', 'Invalid character file: missing race_id or model_id.', null, -1);
 				return;
 			}
 
-			// v1 saves have a single shoulder slot, expand to both
-			const equipment = data.equipment || {};
-			const equipment_skins = data.equipment_skins || {};
-			if (!data.version || data.version < 2)
-				expand_shoulder_slots(equipment, equipment_skins);
+			const { equipment, equipment_skins } = data;
 
 			if (save_to_my_characters) {
 				// import into My Characters
@@ -1850,7 +1380,7 @@ async function import_json_character(core, save_to_my_characters) {
 					name = path.basename(file_path, '.json');
 				}
 
-				const dir = get_saved_characters_dir(core);
+				const dir = saved_characters.get_directory();
 				await generics.createDirectory(dir);
 
 				let id = generate_character_id();
@@ -1863,7 +1393,7 @@ async function import_json_character(core, save_to_my_characters) {
 					version: 2,
 					race_id: data.race_id,
 					model_id: data.model_id,
-					choices: data.choices || [],
+					choices: data.choices,
 					equipment,
 				};
 
@@ -1892,7 +1422,7 @@ async function import_json_character(core, save_to_my_characters) {
 				core.view.chrEquippedItemSkins = equipment_skins;
 
 				core.view.chrImportChoices.splice(0, core.view.chrImportChoices.length);
-				core.view.chrImportChoices.push(...(data.choices || []));
+				core.view.chrImportChoices.push(...data.choices);
 				core.view.chrImportChrModelID = data.model_id;
 				core.view.chrImportTargetModelID = data.model_id;
 
@@ -1916,41 +1446,19 @@ async function import_json_character(core, save_to_my_characters) {
 
 //region race
 function update_chr_race_list(core) {
-	const listed_model_ids = [];
-	const listed_race_ids = [];
-
 	core.view.chrCustRacesPlayable = [];
 	core.view.chrCustRacesNPC = [];
 
-	const chr_race_map = DBCharacterCustomization.get_chr_race_map();
-	const chr_race_x_chr_model_map = DBCharacterCustomization.get_chr_race_x_chr_model_map();
+	for (const race of DBCharacterCustomization.get_distinct_races()) {
+		const new_race = { id: race.id, label: race.name };
 
-	for (const [chr_race_id, chr_race_info] of chr_race_map) {
-		if (!chr_race_x_chr_model_map.has(chr_race_id))
-			continue;
+		if (race.isNPCRace)
+			core.view.chrCustRacesNPC.push(new_race);
+		else
+			core.view.chrCustRacesPlayable.push(new_race);
 
-		const chr_models = chr_race_x_chr_model_map.get(chr_race_id);
-		for (const chr_model_id of chr_models.values()) {
-			if (listed_model_ids.includes(chr_model_id))
-				continue;
-
-			listed_model_ids.push(chr_model_id);
-
-			if (listed_race_ids.includes(chr_race_id))
-				continue;
-
-			listed_race_ids.push(chr_race_id);
-
-			const new_race = { id: chr_race_info.id, label: chr_race_info.name };
-
-			if (chr_race_info.isNPCRace)
-				core.view.chrCustRacesNPC.push(new_race);
-			else
-				core.view.chrCustRacesPlayable.push(new_race);
-
-			if (core.view.chrCustRaceSelection.length > 0 && new_race.id == core.view.chrCustRaceSelection[0].id)
-				core.view.chrCustRaceSelection = [new_race];
-		}
+		if (core.view.chrCustRaceSelection.length > 0 && new_race.id == core.view.chrCustRaceSelection[0].id)
+			core.view.chrCustRaceSelection = [new_race];
 	}
 
 	core.view.chrCustRacesPlayable.sort((a, b) => a.label.localeCompare(b.label));
@@ -1958,13 +1466,20 @@ function update_chr_race_list(core) {
 
 	core.view.chrCustRaces = [...core.view.chrCustRacesPlayable, ...core.view.chrCustRacesNPC];
 
-	if (core.view.chrCustRaceSelection.length == 0 || !listed_race_ids.includes(core.view.chrCustRaceSelection[0].id))
+	if (!core.view.chrCustRaces.some(race => race.id === core.view.chrCustRaceSelection[0]?.id))
 		core.view.chrCustRaceSelection = [core.view.chrCustRacesPlayable[0]];
 }
 
 //endregion
 
 //region export
+const get_worn_models = () => ({
+	renderer: active_renderer,
+	equipment_renderers: equipment_model_renderers,
+	collection_renderers: collection_model_renderers,
+	part_renderers: skinned_model_renderers
+});
+
 const export_char_model = async (core) => {
 	const export_paths = core.openLastExportStream();
 	const format = core.view.config.exportCharacterFormat;
@@ -2020,6 +1535,7 @@ const export_char_model = async (core) => {
 
 	const file_data_id = active_model;
 	const file_name = listfile.getByID(file_data_id);
+	const equipment = get_equipment(core);
 
 	try {
 		if (format === 'OBJ' || format === 'STL') {
@@ -2035,7 +1551,7 @@ const export_char_model = async (core) => {
 
 			const casc = core.view.casc;
 			const data = await casc.getFile(file_data_id);
-			const exporter = new M2Exporter(data, [get_cloak_texture(core)], file_data_id);
+			const exporter = new M2Exporter(data, [character_model.get_cloak_texture(equipment)], file_data_id);
 
 			for (const [chr_model_texture_target, chr_material] of chr_materials)
 				exporter.addURITexture(chr_model_texture_target, chr_material.getURI());
@@ -2049,33 +1565,7 @@ const export_char_model = async (core) => {
 					exporter.setPosedGeometry(baked.vertices, baked.normals);
 			}
 
-			// collect equipment models for export
-			const char_exporter = new CharacterExporter(
-				active_renderer,
-				equipment_model_renderers,
-				collection_model_renderers,
-				skinned_model_renderers
-			);
-
-			if (char_exporter.has_equipment()) {
-				const equipment_data = [];
-
-				for (const geom of char_exporter.get_equipment_geometry(apply_pose)) {
-					equipment_data.push({
-						slot_id: geom.slot_id,
-						item_id: geom.item_id,
-						renderer: geom.renderer,
-						vertices: geom.vertices,
-						normals: geom.normals,
-						uv: geom.uv,
-						uv2: geom.uv2,
-						textures: geom.renderer.replaceable_textures ?? []
-					});
-				}
-
-				exporter.setEquipmentModels(equipment_data);
-				log.write('Exporting character with %d equipment models', equipment_data.length);
-			}
+			character_model.add_worn_models_to_export(exporter, format, get_worn_models(), equipment, apply_pose, get_part_textures(core));
 
 			if (format === 'STL') {
 				await exporter.exportAsSTL(export_path, false, helper, []);
@@ -2094,45 +1584,15 @@ const export_char_model = async (core) => {
 			const data = await casc.getFile(file_data_id);
 			const mark_file_name = ExportHelper.replaceExtension(file_name, format === 'BLEND' ? '.blend' : '.gltf');
 			const export_path = ExportHelper.getExportPath(mark_file_name);
-			const exporter = new M2Exporter(data, [get_cloak_texture(core)], file_data_id);
+			const exporter = new M2Exporter(data, [character_model.get_cloak_texture(equipment)], file_data_id);
 
 			for (const [chr_model_texture_target, chr_material] of chr_materials)
 				exporter.addURITexture(chr_model_texture_target, chr_material.getURI());
 
 			exporter.setGeosetMask(core.view.chrCustGeosets);
 
-			// collect equipment models for GLTF export (with bone data for rigging)
-			const char_exporter = new CharacterExporter(
-				active_renderer,
-				equipment_model_renderers,
-				collection_model_renderers,
-				skinned_model_renderers
-			);
-
-			if (char_exporter.has_equipment()) {
-				const equipment_data = [];
-
-				// for GLTF, don't apply pose - let the armature handle it
-				for (const geom of char_exporter.get_equipment_geometry(false)) {
-					equipment_data.push({
-						slot_id: geom.slot_id,
-						item_id: geom.item_id,
-						renderer: geom.renderer,
-						vertices: geom.vertices,
-						normals: geom.normals,
-						uv: geom.uv,
-						uv2: geom.uv2,
-						boneIndices: geom.boneIndices,
-						boneWeights: geom.boneWeights,
-						textures: geom.renderer.replaceable_textures ?? [],
-						attachment: geom.attachment,
-						is_collection_style: geom.is_collection_style
-					});
-				}
-
-				exporter.setEquipmentModelsGLTF(equipment_data);
-				log.write('Exporting GLTF character with %d equipment models', equipment_data.length);
-			}
+			// the armature poses them
+			character_model.add_worn_models_to_export(exporter, format, get_worn_models(), equipment, false, get_part_textures(core));
 
 			if (format === 'BLEND')
 				await blend.export(export_path, '.scene', helper, staged_path => exporter.exportAsGLTF(staged_path, helper, 'scene'));
@@ -2241,7 +1701,7 @@ function get_selected_choice(core, option_id) {
 
 //region template
 module.exports = {
-	get_default_characters_dir,
+	get_default_characters_dir: saved_characters.get_default_directory,
 
 	register() {
 		this.registerNavButton('Characters', 'person-solid.svg', InstallType.CASC);

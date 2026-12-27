@@ -138,10 +138,11 @@ const draw_positions = async (positions, size, render) => {
  * @param {M2RendererGL} character.renderer
  * @param {Map} [character.equipment_renderers]
  * @param {Map} [character.collection_renderers]
+ * @param {Map} [character.part_renderers]
  * @param {number} size
  * @returns {Promise<HTMLCanvasElement>}
  */
-const draw_m2 = async ({ renderer, equipment_renderers = new Map(), collection_renderers = new Map() }, size) => {
+const draw_m2 = async ({ renderer, equipment_renderers = new Map(), collection_renderers = new Map(), part_renderers = new Map() }, size) => {
 	update_hand_grip(renderer, equipment_renderers);
 
 	// characters would have their arms spread out otherwise.
@@ -151,12 +152,12 @@ const draw_m2 = async ({ renderer, equipment_renderers = new Map(), collection_r
 		renderer.updateAnimation(0);
 	}
 
-	const worn = new CharacterExporter(renderer, equipment_renderers, collection_renderers).get_equipment_geometry();
+	const worn = new CharacterExporter(renderer, equipment_renderers, collection_renderers, part_renderers).get_equipment_geometry();
 	const positions = [renderer.getVisiblePositions(), ...worn.map(({ renderer, vertices }) => renderer.getVisiblePositions(vertices))];
 
 	const image = await draw_positions(positions, size, (view_matrix, projection_matrix) => {
 		renderer.render(view_matrix, projection_matrix);
-		render_worn_models(renderer, { equipment: equipment_renderers, collections: collection_renderers }, 0, view_matrix, projection_matrix);
+		render_worn_models(renderer, { equipment: equipment_renderers, collections: collection_renderers, skinned: part_renderers }, 0, view_matrix, projection_matrix);
 	});
 
 	// only known now, as drawing also updates which parts of worn items are invisible.

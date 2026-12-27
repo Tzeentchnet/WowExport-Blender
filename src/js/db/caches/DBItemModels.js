@@ -16,7 +16,7 @@ const DBComponentModelFileData = require('./DBComponentModelFileData');
 // maps ItemID -> Map<ItemAppearanceModifierID, ItemDisplayInfoID>
 const item_to_display_ids = new Map();
 
-// maps ItemDisplayInfoID -> { modelOptions: [[fdid, ...], ...], modelTextures: [[fdid, ...], ...], geosetGroup: [...], attachmentGeosetGroup: [...] }
+// maps ItemDisplayInfoID -> { modelOptions: [[fdid, ...], ...], modelIndices: [index, ...], modelTextures: [[fdid, ...], ...], geosetGroup: [...], attachmentGeosetGroup: [...] }
 const display_to_data = new Map();
 
 let is_initialized = false;
@@ -69,11 +69,13 @@ const initialize = async () => {
 
 			// store ALL file data IDs per model resource (filter by race/gender at query time)
 			const model_options = [];
+			const model_indices = [];
 			const model_textures = [];
 			for (const [model_index, model_res_id] of row.ModelResourcesID.entries()) {
 				if (model_res_id <= 0)
 					continue;
 
+				model_indices.push(model_index);
 				model_textures.push(DBItemDisplayInfoModelMatRes.getModelTextures(display_id, model_index) ?? []);
 
 				const file_data_ids = DBModelFileData.getModelFileDataID(model_res_id);
@@ -92,6 +94,7 @@ const initialize = async () => {
 
 			display_to_data.set(display_id, {
 				modelOptions: model_options,
+				modelIndices: model_indices,
 				modelTextures: model_textures,
 				geosetGroup: geoset_group,
 				attachmentGeosetGroup: attachment_geoset_group
@@ -153,6 +156,21 @@ const get_item_models = (item_id, modifier_id) => {
 	return models.length > 0 ? models : null;
 };
 
+// which of the two models of shoulders is which
+const SHOULDER_POSITIONS = ['left', 'right'];
+
+/**
+ * Models of an item which fit a character.
+ * @typedef {object} DisplayModels
+ * @property {number} ID
+ * @property {number[]} models
+ * @property {number[]} modelIndices - Which of the two models of the item each of them is, as one of
+ * them can be missing. This decides on where it is worn, see get_attachment_id() in EquipmentSlots
+ * @property {Array<Array<number|undefined>>} modelTextures
+ * @property {number[]} geosetGroup
+ * @property {number[]} attachmentGeosetGroup
+ */
+
 /**
  * Get the models of an item which fit a character, with the textures of each.
  * @param {number} display_id
@@ -160,49 +178,45 @@ const get_item_models = (item_id, modifier_id) => {
  * @param {number} [race_id]
  * @param {number} [gender_index]
  * @param {'left'|'right'} [shoulder_position] - for shoulder items, return only the specified side
- * @returns {{ID: number, models: number[], modelTextures: Array<Array<number|undefined>>, geosetGroup: number[], attachmentGeosetGroup: number[]}}
+ * @returns {DisplayModels}
  */
 const select_display_models = (display_id, data, race_id, gender_index, shoulder_position) => {
 	const models = [];
+	const model_indices = [];
 	const model_textures = [];
-
-	const add_model = (file_data_id, option_index) => {
-		if (!file_data_id)
-			return;
-
-		models.push(file_data_id);
-		model_textures.push(data.modelTextures[option_index]);
-	};
 
 	const has_character = race_id !== undefined && gender_index !== undefined;
 
-	// check if this is a shoulder-type item (2 model options with identical content)
-	// shoulders share the same model pool but use PositionIndex to distinguish left/right
-	const is_shoulder_style = data.modelOptions.length === 2 &&
-		data.modelOptions[0].length > 0 &&
-		data.modelOptions[1].length > 0 &&
-		data.modelOptions[0].length === data.modelOptions[1].length &&
-		data.modelOptions[0].every((v, i) => v === data.modelOptions[1][i]);
+	const find_model = (options, position) => {
+		if (!has_character)
+			return options[0];
 
-	if (is_shoulder_style && has_character) {
-		const candidates = DBComponentModelFileData.getModelsForRaceGenderByPosition(data.modelOptions[0], race_id, gender_index);
+		// both shoulders can have the same options, which are then for either side
+		const for_position = DBComponentModelFileData.getModelsForRaceGenderByPosition(options, race_id, gender_index)[position];
+		return for_position ?? DBComponentModelFileData.getModelForRaceGender(options, race_id, gender_index);
+	};
 
-		if (shoulder_position !== 'right')
-			add_model(candidates.left, 0);
+	for (const [index, options] of data.modelOptions.entries()) {
+		const model_index = data.modelIndices[index];
+		const position = SHOULDER_POSITIONS[model_index];
 
-		if (shoulder_position !== 'left')
-			add_model(candidates.right, 1);
-	} else {
-		// standard logic for non-shoulder items
-		for (const [index, options] of data.modelOptions.entries()) {
-			if (options.length > 0)
-				add_model(has_character ? DBComponentModelFileData.getModelForRaceGender(options, race_id, gender_index) : options[0], index);
-		}
+		// some items are only for one shoulder
+		if (shoulder_position !== undefined && position !== shoulder_position)
+			continue;
+
+		const file_data_id = find_model(options, position);
+		if (!file_data_id)
+			continue;
+
+		models.push(file_data_id);
+		model_indices.push(model_index);
+		model_textures.push(data.modelTextures[index]);
 	}
 
 	return {
 		ID: display_id,
 		models,
+		modelIndices: model_indices,
 		modelTextures: model_textures,
 		geosetGroup: data.geosetGroup,
 		attachmentGeosetGroup: data.attachmentGeosetGroup
@@ -217,7 +231,7 @@ const select_display_models = (display_id, data, race_id, gender_index, shoulder
  * @param {number} [gender_index] - 0=male, 1=female for filtering
  * @param {number} [modifier_id] - item appearance modifier (skin index)
  * @param {'left'|'right'} [shoulder_position] - for shoulder items, return only the specified side
- * @returns {{ID: number, models: number[], modelTextures: Array<Array<number|undefined>>, geosetGroup: number[], attachmentGeosetGroup: number[]}|null}
+ * @returns {DisplayModels|null}
  */
 const get_item_display = (item_id, race_id, gender_index, modifier_id, shoulder_position) => {
 	const display_id = resolve_display_id(item_id, modifier_id);
@@ -259,14 +273,15 @@ const get_item_modifiers = (item_id) => {
  * @param {number} display_id
  * @param {number} [race_id]
  * @param {number} [gender_index]
- * @returns {{ID: number, models: number[], modelTextures: Array<Array<number|undefined>>, geosetGroup: number[], attachmentGeosetGroup: number[]}|null}
+ * @param {'left'|'right'} [shoulder_position] - for shoulder items, return only the specified side
+ * @returns {DisplayModels|null}
  */
-const get_display_data = (display_id, race_id, gender_index) => {
+const get_display_data = (display_id, race_id, gender_index, shoulder_position) => {
 	const data = display_to_data.get(display_id);
 	if (!data)
 		return null;
 
-	return select_display_models(display_id, data, race_id, gender_index);
+	return select_display_models(display_id, data, race_id, gender_index, shoulder_position);
 };
 
 module.exports = {

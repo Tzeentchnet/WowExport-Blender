@@ -6,7 +6,6 @@
  */
 const core = require('../core');
 const listfile = require('../casc/listfile');
-const M2Exporter = require('../3D/exporters/M2Exporter');
 const DBCreatures = require('../db/caches/DBCreatures');
 const DBCreatureList = require('../db/caches/DBCreatureList');
 const DBCreatureDisplayExtra = require('../db/caches/DBCreatureDisplayExtra');
@@ -19,6 +18,7 @@ const { search, suggest, get_page, format_float } = require('./search');
 const { get_game } = require('./game');
 const { RIGGED_FORMATS, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, CONTENTS_DESCRIPTION, get_options_param, export_items, get_export_options } = require('./export-session');
 const pictures = require('./pictures');
+const { export_look, draw_look } = require('./characters');
 const { MODEL_TYPE_M2, TYPE_NAMES, read_model, describe_skin, export_model, draw_model } = require('./models');
 const { find_mount_or_pet, describe_mount_or_pet, describe_looks } = require('./mounts-and-pets');
 
@@ -142,49 +142,13 @@ const describe_look = (display_id) => {
 	};
 };
 
-const export_npc = async (session, model, creature, file) => {
-	const { format, helper, export_paths, blend } = session;
-	const extension = format === 'RAW' ? '.m2' : model_utils.EXPORT_EXTENSIONS[format];
-	const out = session.claim(file + extension);
-
-	if (format === 'RAW') {
-		await new M2Exporter(model.data, [], model.file_data_id).exportRaw(out, helper, []);
-		await export_paths?.writeLine(out);
-		return;
-	}
-
-	const { exporter, dispose } = await creature_model.create_npc_exporter({
-		gl_context: pictures.get_gl_context('NPCs which look like player characters can only be exported inside of the application.'),
-		data: model.data,
-		file_data_id: model.file_data_id,
-		chr_model_id: get_npc_model(creature).chr_model_id,
-		creature,
-		format
-	});
-
-	try {
-		await creature_model.export_npc(exporter, out, format, helper, [], blend);
-		await export_paths?.writeLine('M2_' + format + ':' + out);
-	} finally {
-		dispose();
-	}
-};
-
-const get_npc_model = (creature) => creature_model.get_npc_model(get_extra(creature));
-
 const get_own_skins = (creature, model) => model.type === MODEL_TYPE_M2 ? creature_model.get_creature_skins(creature, model.file_data_id) : { skins: [] };
 
 const draw_creature = async (creature, model, size) => {
 	if (get_extra(creature) === undefined)
 		return await draw_model(model, { skin: get_own_skins(creature, model).skin }, size);
 
-	const npc = await creature_model.load_npc({ gl_context: pictures.get_picture_context(), ...get_npc_model(creature), creature });
-
-	try {
-		return await pictures.draw_m2(npc, size);
-	} finally {
-		npc.dispose();
-	}
+	return await draw_look(await creature_model.get_npc_look(creature), size);
 };
 
 const search_creatures = {
@@ -316,7 +280,7 @@ const export_creatures = {
 				if (item.all_skins)
 					throw new ApiError('INVALID', 'all_skins cannot be used for NPCs such as ' + creature.name + '.');
 
-				await export_npc(session, model, creature, file);
+				await export_look(session, await creature_model.get_npc_look(creature), file, creature_model.get_export_scale(creature.displayID));
 				return details;
 			}
 

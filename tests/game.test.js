@@ -836,8 +836,181 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.equal(results[0].error.code, 'GPU_REQUIRED');
 	});
 
+	test('items and sets of armor can be found', async () => {
+		const search = params => call('search_items', params);
+		const { items, sets } = await search({ query: 'thunderfury blade' });
+		assert.partialDeepStrictEqual(items.items.find(({ item }) => item === 19019), { name: 'Thunderfury, Blessed Blade of the Windseeker', slot: 'Main-hand', quality: 'Legendary' });
+		assert.equal(sets.total, 0);
+
+		// sets are also found by where they are from.
+		assert.ok((await search({ query: 'blackwing lair' })).sets.items.some(({ name }) => name === 'Judgment Armor'));
+		assert.ok((await search({ query: 'judgment crown' })).items.items.some(({ slot }) => slot === 'Head'));
+
+		const shoulders = await search({ query: 'judgment', slot: 'Shoulder' });
+		assert.ok(shoulders.items.total > 0 && shoulders.items.items.every(({ slot }) => slot === 'Shoulder'));
+		assert.equal(shoulders.sets.total, 0);
+	});
+
+	test('characters can be described', async () => {
+		const { races, classes } = await call('describe_characters', {});
+		assert.ok(races.length > 25 && races.filter(race => !race.npc_only).length > 20);
+		assert.equal(new Set(races.filter(race => !race.npc_only).map(({ name }) => name)).size, races.filter(race => !race.npc_only).length);
+		assert.equal(classes.length, 13);
+
+		const { options } = await call('describe_characters', { race: 'night elf', sex: 'female' });
+		assert.ok(options.every(({ choices }) => choices.length > 1));
+
+		const blindfold = options.find(({ name }) => name === 'Blindfold');
+		assert.equal(blindfold.choices.at(-1).class, 'Demon Hunter');
+
+		await assert.rejects(call('describe_characters', { race: 'night elf' }), { code: 'INVALID' });
+		await assert.rejects(call('describe_characters', { race: 'nightelf', sex: 'male' }), error => error.code === 'NOT_FOUND' && error.details.suggestions.includes('Night Elf'));
+	});
+
+	test('random characters fit together, and are the same for a seed and for their description', async () => {
+		await call('describe_characters', {});
+		const { create_character } = require_source('api/characters');
+		const { get_conflicts } = require_source('wow/random-appearance');
+		const get_equipment = ({ equipment }) => [...equipment].map(([slot, { display_id, item_id }]) => [slot, display_id, item_id]).sort((a, b) => a[0] - b[0]);
+		const get_choices = ({ customization_choices }) => customization_choices.map(({ optionID, choiceID }) => optionID + ':' + choiceID).sort();
+
+		for (let seed = 0; seed < 60; seed++) {
+			const { look, details, file } = await create_character({ seed });
+			assert.deepEqual((await create_character({ seed })).look, look);
+			assert.ok(file.endsWith('_' + seed), file);
+			assert.ok(details.customization.length > 0 && details.equipment.length > 3, JSON.stringify(details));
+			assert.deepEqual(get_conflicts(new Map(look.customization_choices.map(({ optionID, choiceID }) => [optionID, choiceID])), look.layout_id), []);
+
+			// everything that was random is in the result, and can be used as parameters.
+			const { race, sex, customization, equipment } = details;
+			const described = await create_character({
+				race, sex, class: details.class, other_equipment: 'NONE',
+				customization: customization.map(({ option, choice }) => ({ option, choice })),
+				equipment: equipment.map(({ slot, item, version }) => ({ item, version, ...(/^(Main|Off|Shoulder)/.test(slot) && { slot }) }))
+			});
+
+			assert.deepEqual(described.details.equipment, equipment);
+			assert.deepEqual(get_equipment(described.look), get_equipment(look));
+			assert.deepEqual(get_choices(described.look), get_choices(look));
+		}
+
+		const races = new Set();
+		for (let seed = 0; seed < 60; seed++)
+			races.add((await create_character({ seed, other_equipment: 'NONE' })).details.race);
+
+		assert.ok(races.size > 15);
+
+		// with only a class, players could choose the same race.
+		const demon_hunters = new Set();
+		for (let seed = 0; seed < 30; seed++)
+			demon_hunters.add((await create_character({ seed, class: 'Demon Hunter', other_equipment: 'NONE' })).details.race);
+
+		assert.deepEqual([...demon_hunters].sort(), ['Blood Elf', 'Night Elf', 'Void Elf']);
+	});
+
+	test('characters are what was asked for', async () => {
+		await call('describe_characters', {});
+		const { create_character } = require_source('api/characters');
+		const get_slots = ({ details }) => new Map(details.equipment.map(({ slot, item }) => [slot, item]));
+
+		const dwarf = await create_character({ race: 'dwarf', sex: 'male', equipment: [19019], empty_slots: ['Head'], name: 'Magni: 2' });
+		assert.deepEqual([dwarf.details.race, dwarf.details.sex, dwarf.name, dwarf.file], ['Dwarf', 'male', 'Magni: 2', 'characters/Magni 2']);
+		assert.equal(get_slots(dwarf).get('Main-hand'), 19019);
+		assert.ok(!get_slots(dwarf).has('Off-hand') && !get_slots(dwarf).has('Head') && get_slots(dwarf).has('Chest'));
+
+		// a class can also be known from what it looks like.
+		const { options } = await call('describe_characters', { race: 'Night Elf', sex: 'female' });
+		const { choices } = options.find(({ name }) => name === 'Blindfold');
+		const customization = [{ option: 'Blindfold', choice: choices.at(-1).id }];
+		const blindfolded = await create_character({ race: 'Night Elf', sex: 'female', customization, equipment: [19019, 19019], other_equipment: 'NONE' });
+		assert.equal(blindfolded.details.class, 'Demon Hunter');
+		assert.ok(blindfolded.look.customization_choices.some(({ choiceID }) => choiceID === choices.at(-1).id));
+		assert.deepEqual([...get_slots(blindfolded)], [['Main-hand', 19019], ['Off-hand', 19019]]);
+
+		const { sets } = await call('search_items', { query: 'judgment armor' });
+		const paladin = await create_character({ race: 'Human', sex: 'male', equipment: [sets.items[0].set] });
+		assert.equal(paladin.details.equipment.filter(({ name }) => name.startsWith('Judgment')).length, sets.items[0].slots + 1);
+
+		// without feet of flesh, there is nothing to wear on them.
+		const mechagnome = await create_character({ race: 'Mechagnome', sex: 'male', equipment: [sets.items[0].set] });
+		assert.ok(!get_slots(mechagnome).has('Feet') && get_slots(mechagnome).has('Chest'));
+
+		for (const [params, code] of [
+			[{ race: 'Dwarf', customization: [{ option: 'Face', choice: 1 }] }, 'INVALID'],
+			[{ race: 'Dwarf', sex: 'male', customization: [{ option: 'Horns', choice: 1 }] }, 'NOT_FOUND'],
+			[{ equipment: [19019, 19019, 19019] }, 'INVALID'],
+			[{ equipment: [{ item: 19019, slot: 'Head' }] }, 'INVALID'],
+			[{ equipment: [{ item: 19019, version: 99 }] }, 'INVALID'],
+			[{ equipment: ['Hearthstone'] }, 'NOT_FOUND'],
+			[{ equipment: ['set:999999'] }, 'NOT_FOUND'],
+			[{ class: 'Bard' }, 'NOT_FOUND']
+		])
+			await assert.rejects(create_character(params), { code }, JSON.stringify(params));
+	});
+
+	test('models of items are where they belong', async () => {
+		await call('describe_characters', {});
+		const DBItemModels = require_source('db/caches/DBItemModels');
+		const { ATTACHMENT_ID, get_attachment_id } = require_source('wow/EquipmentSlots');
+		const get_places = (item_id, slot_id, side, version) => DBItemModels.getItemDisplay(item_id, 1, 0, version, side).modelIndices.map(index => get_attachment_id(slot_id, index));
+
+		// items have up to two models, but often only the second one. Those without a place are for the whole body.
+		const { HELMET, BELT_BUCKLE, BACK, SHOULDER_LEFT, SHOULDER_RIGHT } = ATTACHMENT_ID;
+		assert.deepEqual([get_places(171324, 1), get_places(190488, 1), get_places(148001, 1)], [[HELMET, undefined], [HELMET], [undefined]]);
+		assert.deepEqual([get_places(84354, 6), get_places(139228, 6, undefined, 3), get_places(144570, 6)], [[BELT_BUCKLE], [BELT_BUCKLE, undefined], [undefined]]);
+		assert.deepEqual([get_places(171333, 15), get_places(174361, 15)], [[undefined], [BACK]]);
+
+		// Herod only had one shoulder.
+		assert.deepEqual([get_places(1445, 3), get_places(1445, 3, 'left'), get_places(1445, 30, 'right')], [[SHOULDER_LEFT, SHOULDER_RIGHT], [SHOULDER_LEFT], [SHOULDER_RIGHT]]);
+		assert.deepEqual([get_places(7718, 3), get_places(7718, 3, 'left'), get_places(7718, 30, 'right')], [[SHOULDER_RIGHT], [], [SHOULDER_RIGHT]]);
+	});
+
+	test('characters which the user has saved can be used', async t => {
+		const { create_character } = require_source('api/characters');
+		const { config } = core.view;
+		const { characterExportPath: previous } = config;
+		t.after(() => config.characterExportPath = previous);
+
+		config.characterExportPath = path.join(directory, 'saved_characters');
+		assert.deepEqual((await call('list_saved_characters', {})).characters, []);
+
+		// this is how the Characters tab saves them.
+		const { look } = await create_character({ race: 'Orc', sex: 'female', seed: 1, other_equipment: 'NONE' });
+		const model_id = require_source('db/caches/DBCharacterCustomization').get_race_models(look.wearer.race_id).get(look.wearer.sex);
+		const content = JSON.stringify({ version: 2, race_id: look.wearer.race_id, model_id, choices: look.customization_choices, equipment: { 16: 19019 } });
+
+		fs.mkdirSync(config.characterExportPath);
+		for (const [name, data] of [['Garona-00001', content], ['Twin-00002', content], ['Twin-00003', content], ['Broken-00004', '{']])
+			fs.writeFileSync(path.join(config.characterExportPath, name + '.json'), data);
+
+		const { characters, total } = await call('list_saved_characters', {});
+		assert.equal(total, 4);
+		assert.deepEqual(characters.filter(({ error }) => !error), ['Garona', 'Twin-00002', 'Twin-00003'].map(saved_character => ({ saved_character, race: 'Orc', sex: 'female' })));
+
+		const garona = await create_character({ saved_character: 'garona' });
+		assert.deepEqual(garona.look.customization_choices, look.customization_choices);
+		assert.deepEqual(garona.details.equipment.map(({ slot, item }) => [slot, item]), [['Main-hand', 19019]]);
+		assert.deepEqual([garona.file, garona.details.seed], ['characters/Garona', undefined]);
+		assert.equal((await create_character({ saved_character: 'Garona', empty_slots: ['Main-hand'] })).details.equipment.length, 0);
+
+		await assert.rejects(create_character({ saved_character: 'Twin' }), { code: 'AMBIGUOUS' });
+		assert.equal((await create_character({ saved_character: 'Twin-00003' })).file, 'characters/Twin-00003');
+		await assert.rejects(create_character({ saved_character: 'Broken' }), { code: 'FAILED' });
+		await assert.rejects(create_character({ saved_character: 'Nobody' }), { code: 'NOT_FOUND' });
+		await assert.rejects(create_character({ saved_character: 'Garona', seed: 1 }), { code: 'INVALID' });
+	});
+
+	test('characters need the application, but only for some formats', async () => {
+		const { results } = await call('export_characters', { characters: [{ race: 'Gnome', seed: 1 }], format: 'GLB' });
+		assert.equal(results[0].error.code, 'GPU_REQUIRED');
+
+		const report = await call('export_characters', { characters: [{ race: 'Gnome', seed: 1 }], format: 'RAW' });
+		assert.deepEqual(get_missing_files(report), []);
+		assert.deepEqual([report.results[0].race, report.results[0].seed], ['Gnome', 1]);
+	});
+
 	test('pictures need the application, and are for a few items', async () => {
-		const pictures = { preview_models: { models: [{ model: MURLOC }] }, preview_creatures: { creatures: [MECHANOCAT] }, preview_textures: { textures: ['interface/icons/inv_sword_01.blp'] } };
+		const pictures = { preview_models: { models: [{ model: MURLOC }] }, preview_creatures: { creatures: [MECHANOCAT] }, preview_characters: { characters: [{}] }, preview_textures: { textures: ['interface/icons/inv_sword_01.blp'] } };
 
 		for (const [name, params] of Object.entries(pictures)) {
 			await assert.rejects(call(name, params), { code: 'GPU_REQUIRED' });

@@ -7,17 +7,7 @@ const ExternalLinks = require('../external-links');
 const InstallType = require('../install-type');
 const DBItemList = require('../db/caches/DBItemList');
 const { equip_item } = require('../wow/equip-item');
-
-const ITEM_QUALITIES = [
-	{ id: 0, label: 'Poor' },
-	{ id: 1, label: 'Common' },
-	{ id: 2, label: 'Uncommon' },
-	{ id: 3, label: 'Rare' },
-	{ id: 4, label: 'Epic' },
-	{ id: 5, label: 'Legendary' },
-	{ id: 6, label: 'Artifact' },
-	{ id: 7, label: 'Heirloom' }
-];
+const ITEM_QUALITIES = require('../wow/item-qualities');
 
 const ITEM_SLOTS_MERGED = {
 	'Head': [1],

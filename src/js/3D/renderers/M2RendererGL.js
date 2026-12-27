@@ -31,9 +31,10 @@ const { create_bones_ubo } = require('./renderer_utils');
 // opaque, alpha key and alpha, the modes after these are for effects
 const LAST_SOLID_BLEND_MODE = 2;
 
-// the heads of some characters have a few triangles for jewelry inside of them, even if they wear none
-const TEXTURE_TYPE_JEWELRY = 9;
-const HIDDEN_JEWELRY_INDICES = 12;
+// the heads of some characters have a few triangles inside of them for textures which they do not
+// always have, such as jewelry. These are types of extra skin, hair and accessories.
+const HIDDEN_TEXTURE_TYPES = [8, 9, 20];
+const HIDDEN_INDICES = 12;
 
 const ANIM_STAND = 0;
 
@@ -77,6 +78,7 @@ class M2RendererGL {
 		// animation state
 		this.bones = null;
 		this.bone_matrices = null;
+		this.uploaded_bone_matrices = null;
 		this.current_animation = null;
 		this.animation_time = 0;
 		this.animation_paused = false;
@@ -428,7 +430,17 @@ class M2RendererGL {
 
 	_create_bones_ubo() {
 		const bone_count = this.bones ? this.bones.length : 0;
-		this.bone_matrices = create_bones_ubo(this.shader, this.gl, this.ctx, this.ubos, bone_count);
+		this.uploaded_bone_matrices = create_bones_ubo(this.shader, this.gl, this.ctx, this.ubos, bone_count);
+		this.bone_matrices = this.uploaded_bone_matrices;
+
+		// vertices only use the first ones, but dracthyr have more of them, which their items are attached to
+		if (bone_count > MAX_BONES) {
+			this.bone_matrices = new Float32Array(bone_count * 16);
+			this._scratch_calculated = new Uint8Array(bone_count);
+
+			for (let i = 0; i < bone_count; i++)
+				this.bone_matrices.set(IDENTITY_MAT4, i * 16);
+		}
 	}
 
 	/**
@@ -998,7 +1010,10 @@ class M2RendererGL {
 		shader.set_uniform_1f('u_time', performance.now() * 0.001);
 
 		const ubo = this.ubos[0];
-		const bone_count = this.bones ? Math.min(this.bones.length, this.bone_matrices.length / 16) : 0;
+		const bone_count = this.bones ? Math.min(this.bones.length, MAX_BONES) : 0;
+		if (this.bone_matrices !== this.uploaded_bone_matrices)
+			this.uploaded_bone_matrices.set(this.bone_matrices.subarray(0, bone_count * 16));
+
 		shader.set_uniform_1i('u_bone_count', bone_count);
 		if (bone_count)
 			ubo.ubo.upload_range(ubo.offsets[0], bone_count * 16 * 4);
@@ -1452,7 +1467,7 @@ class M2RendererGL {
 	 * @returns {boolean}
 	 */
 	hasMissingTextures() {
-		const is_hidden = (call, index) => call.count <= HIDDEN_JEWELRY_INDICES && this.m2.textureTypes[index] === TEXTURE_TYPE_JEWELRY;
+		const is_hidden = (call, index) => call.count <= HIDDEN_INDICES && HIDDEN_TEXTURE_TYPES.includes(this.m2.textureTypes[index]);
 		const is_missing = (call, index, i) => index !== null && i !== call.shine_texture && !this.textures.has(index) && !is_hidden(call, index);
 
 		return this.draw_calls.some(call => call.visible && !this.isUnusedEffect(call) && this.effects.get_opacity(call) > 0

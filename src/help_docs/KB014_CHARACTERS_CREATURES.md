@@ -13,6 +13,8 @@ Click on an equipment slot to choose an item, or on `Random Equipment` to fill a
 
 To keep a character for later, save it with the buttons at the bottom. Saved characters are listed in `My Characters`.
 
+AI assistants can also create characters for you, or export those that you saved. See [KB018](::KB018).
+
 ## Finding Mounts and Pets
 Choose `Mounts` or `Pets` at the top of the sidebar of the `Mounts & Pets` tab. The filters below only show what comes from certain sources, such as vendors, or is of a certain type or family. Click on the name of a group to switch all of it on or off.
 

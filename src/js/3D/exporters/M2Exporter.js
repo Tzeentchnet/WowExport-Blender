@@ -35,13 +35,46 @@ const BufferWrapper = require('../../buffer');
 const { get_slot_name } = require('../../wow/EquipmentSlots');
 
 /**
- * Get the name of an equipment model. NPC armor has a display, but no item.
- * @param {{ slot_id: number, item_id?: number, display_id?: number }} equip
+ * Get the name of an equipment model. NPC armor has a display, but no item. Parts of the
+ * character itself, such as horns, have the ID of their model in place of a slot.
+ * @param {{ slot_id: number, item_id?: number, display_id?: number, is_part?: boolean }} equip
  * @returns {string}
  */
-const get_equipment_name = ({ slot_id, item_id, display_id }) => {
+const get_equipment_name = ({ slot_id, item_id, display_id, is_part }) => {
+	if (is_part)
+		return `Part_${slot_id}`;
+
 	const slot_name = get_slot_name(slot_id) || `Slot${slot_id}`;
 	return !item_id && display_id ? `${slot_name}_Display${display_id}` : `${slot_name}_Item${item_id}`;
+};
+
+/**
+ * Get which texture an equipment model uses. Parts of the character itself have those of the
+ * character, such as its skin, and items those of their display.
+ * @param {M2Loader} m2
+ * @param {number} texture_index
+ * @param {{ textures?: number[], part_textures?: { skin: Map<number, number>, files: Map<number, number> } }} equip
+ * @returns {string|number|undefined} Its key in the exported textures
+ */
+const get_equipment_texture = (m2, texture_index, { textures, part_textures }) => {
+	const type = m2.textureTypes[texture_index];
+
+	if (part_textures !== undefined && type > 0)
+		return part_textures.skin.has(type) ? 'data-' + part_textures.skin.get(type) : part_textures.files.get(type);
+
+	const display_index = get_display_texture_index(type);
+	return display_index !== -1 ? textures?.[display_index] : m2.textures[texture_index]?.fileDataID;
+};
+
+/**
+ * Get the files of all textures that an equipment model can use.
+ * @param {M2Loader} m2
+ * @param {{ textures?: number[], part_textures?: { files: Map<number, number> } }} equip
+ * @returns {Set<number>}
+ */
+const get_equipment_texture_files = (m2, { textures, part_textures }) => {
+	const part_files = [...part_textures?.files ?? []].filter(([type]) => m2.textureTypes.includes(type)).map(([, file_data_id]) => file_data_id);
+	return new Set([...(textures ?? []), ...m2.textures.map(texture => texture.fileDataID), ...part_files].filter(file_data_id => file_data_id > 0));
 };
 
 // Same as in M2RendererGL.
@@ -831,7 +864,7 @@ class M2Exporter {
 	 * @private
 	 */
 	async _addEquipmentToGLTF(gltf, equip, textureMap, outDir, format, helper, surface_tracks) {
-		const { slot_id, item_id, renderer, vertices, normals, uv, uv2, boneIndices, boneWeights, textures, attachment, is_collection_style } = equip;
+		const { slot_id, item_id, renderer, vertices, normals, uv, uv2, boneIndices, boneWeights, attachment, is_collection_style } = equip;
 
 		if (!renderer?.m2)
 			return;
@@ -851,25 +884,11 @@ class M2Exporter {
 
 		// export equipment textures and build material map
 		const config = core.config;
-		const equipTextures = new Map();
 
 		if (config.modelsExportTextures) {
-			// item textures are looked up by index, the rest belong to the model itself
-			const item_texture_count = textures?.length ?? 0;
-			const all_textures = [...(textures ?? []), ...m2.textures.map(texture => texture.fileDataID)];
-
-			for (let i = 0; i < all_textures.length; i++) {
-				const texFileDataID = all_textures[i];
-				if (!texFileDataID || texFileDataID <= 0)
+			for (const texFileDataID of get_equipment_texture_files(m2, equip)) {
+				if (textureMap.has(texFileDataID))
 					continue;
-
-				// use existing texture if already exported
-				if (textureMap.has(texFileDataID)) {
-					if (i < item_texture_count)
-						equipTextures.set(i, textureMap.get(texFileDataID));
-
-					continue;
-				}
 
 				try {
 					const fileName = listfile.getByID(texFileDataID);
@@ -905,15 +924,14 @@ class M2Exporter {
 					if (usePosix)
 						texFile = ExportHelper.win32ToPosix(texFile);
 
-					const texInfo = { matName, matPathRelative: texFile, matPath: texPath };
-					textureMap.set(texFileDataID, texInfo);
-					if (i < item_texture_count)
-						equipTextures.set(i, texInfo);
+					textureMap.set(texFileDataID, { matName, matPathRelative: texFile, matPath: texPath });
 				} catch (e) {
 					recorder.warn('Failed to export equipment GLTF texture %d: %s', texFileDataID, e.message);
 				}
 			}
 		}
+
+		const get_texture_key = textureIndex => get_equipment_texture(m2, textureIndex, equip);
 
 		// build meshes for this equipment
 		const meshes = [];
@@ -931,28 +949,8 @@ class M2Exporter {
 				triangles[vI] = skin.indices[skin.triangles[mesh.triangleStart + vI]];
 
 			// find texture for this submesh
-			let matName = null;
 			const texUnit = skin.textureUnits.find(tex => tex.skinSectionIndex === mI);
-			if (texUnit) {
-				const textureIdx = m2.textureCombos[texUnit.textureComboIndex];
-				const texture = m2.textures[textureIdx];
-				const textureType = m2.textureTypes[textureIdx];
-
-				// check for replaceable texture
-				const displayIndex = get_display_texture_index(textureType);
-				if (displayIndex !== -1) {
-					const texInfo = equipTextures.get(displayIndex);
-					if (texInfo)
-						matName = texInfo.matName;
-				} else if (texture?.fileDataID > 0 && textureMap.has(texture.fileDataID)) {
-					matName = textureMap.get(texture.fileDataID).matName;
-				}
-			}
-
-			const get_texture_key = textureIndex => {
-				const displayIndex = get_display_texture_index(m2.textureTypes[textureIndex]);
-				return displayIndex !== -1 ? textures?.[displayIndex] : m2.textures[textureIndex]?.fileDataID;
-			};
+			const texInfo = texUnit && textureMap.get(get_texture_key(m2.textureCombos[texUnit.textureComboIndex]));
 
 			const renderState = this._getRenderState(m2, texUnit, textureMap, get_texture_key, get_surface_tracks);
 			const layers = get_further_units(skin, mI).map(unit => this._getRenderState(m2, unit, textureMap, get_texture_key, get_surface_tracks));
@@ -962,7 +960,7 @@ class M2Exporter {
 			meshes.push({
 				name: `${mesh_idx++}`,
 				triangles,
-				matName,
+				matName: texInfo?.matName ?? null,
 				renderState,
 				surface: get_gltf_surface(m2, texUnit)
 			});
@@ -995,7 +993,7 @@ class M2Exporter {
 		const config = core.config;
 		const useAlpha = config.modelsExportAlpha;
 		const usePosix = config.pathFormat === 'posix';
-		const { slot_id, item_id, renderer, vertices, normals, uv, uv2, textures } = equip;
+		const { slot_id, item_id, renderer, vertices, normals, uv, uv2 } = equip;
 
 		if (!renderer?.m2)
 			return;
@@ -1019,18 +1017,10 @@ class M2Exporter {
 		obj.appendGeometry(vertices, normals, uvArrays);
 
 		// export equipment textures and build material map
-		const equipTextures = new Map();
-		if (config.modelsExportTextures && textures) {
-			for (let i = 0; i < textures.length; i++) {
-				const texFileDataID = textures[i];
-				if (!texFileDataID || texFileDataID <= 0)
+		if (config.modelsExportTextures) {
+			for (const texFileDataID of get_equipment_texture_files(m2, equip)) {
+				if (validTextures.has(texFileDataID))
 					continue;
-
-				// skip if already exported
-				if (validTextures.has(texFileDataID)) {
-					equipTextures.set(i, validTextures.get(texFileDataID));
-					continue;
-				}
 
 				try {
 					let texFile = texFileDataID + '.png';
@@ -1061,9 +1051,7 @@ class M2Exporter {
 						texFile = ExportHelper.win32ToPosix(texFile);
 
 					mtl.addMaterial(matName, texFile);
-					const texInfo = { matName, matPathRelative: texFile, matPath: texPath };
-					validTextures.set(texFileDataID, texInfo);
-					equipTextures.set(i, texInfo);
+					validTextures.set(texFileDataID, { matName, matPathRelative: texFile, matPath: texPath });
 					fileManifest?.push({ type: 'PNG', fileDataID: texFileDataID, file: texPath });
 				} catch (e) {
 					recorder.warn('Failed to export equipment texture %d: %s', texFileDataID, e.message);
@@ -1087,26 +1075,11 @@ class M2Exporter {
 				verts[vI] = skin.indices[skin.triangles[mesh.triangleStart + vI]];
 
 			// find texture for this submesh
-			let matName = null;
 			const texUnit = skin.textureUnits.find(tex => tex.skinSectionIndex === mI);
-			if (texUnit) {
-				const textureIdx = m2.textureCombos[texUnit.textureComboIndex];
-				const texture = m2.textures[textureIdx];
-				const textureType = m2.textureTypes[textureIdx];
-
-				// check for replaceable texture
-				const displayIndex = get_display_texture_index(textureType);
-				if (displayIndex !== -1) {
-					const texInfo = equipTextures.get(displayIndex);
-					if (texInfo)
-						matName = texInfo.matName;
-				} else if (texture?.fileDataID > 0 && validTextures.has(texture.fileDataID)) {
-					matName = validTextures.get(texture.fileDataID).matName;
-				}
-			}
+			const texInfo = texUnit && validTextures.get(get_equipment_texture(m2, m2.textureCombos[texUnit.textureComboIndex], equip));
 
 			const meshName = `${equip_name}_${mesh_idx++}`;
-			obj.addMesh(meshName, verts, matName);
+			obj.addMesh(meshName, verts, texInfo?.matName ?? null);
 		}
 
 		log.write('Added equipment meshes for slot %d (item %d)', slot_id, item_id);

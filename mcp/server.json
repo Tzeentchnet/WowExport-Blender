@@ -1,5 +1,5 @@
 {
-	"instructions": "Finds and exports 3D models, creatures, NPCs, mounts, pets, textures, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. If several of them could be what the user wants, compare them with the preview tools. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
+	"instructions": "Finds and exports 3D models, creatures, NPCs, characters, mounts, pets, textures, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. If several of them could be what the user wants, compare them with the preview tools. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
 	"tools": [
 		{
 			"name": "get_status",
@@ -669,6 +669,601 @@
 				"readOnlyHint": false,
 				"destructiveHint": true,
 				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "describe_characters",
+			"title": "Describe characters",
+			"description": "Find out what characters can look like. Without parameters, this returns all races and classes. With race and sex, it returns the options of their appearance along with all choices. Options with is_random being false are only part of characters if they are chosen. Choices with a class are only for it, and those with npc_only are not for players, but all of them can be used.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"race": {
+						"type": [
+							"string",
+							"integer"
+						],
+						"minLength": 1,
+						"description": "Name or ID of a race."
+					},
+					"sex": {
+						"type": "string",
+						"enum": [
+							"male",
+							"female"
+						],
+						"description": "Required along with race."
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "list_saved_characters",
+			"title": "List saved characters",
+			"description": "List the characters that the user saved in the application, which are those in My Characters. They can be used with preview_characters and export_characters.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 500,
+						"default": 50,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "preview_characters",
+			"title": "Look at characters",
+			"description": "Get a picture of up to 16 characters which look like those of players, with their number and name below them. This is useful for choosing between random ones, as export_characters creates the same ones with their seed. Everything that is left out is random, and part of the result along with a seed.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"characters": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 16,
+						"items": {
+							"type": "object",
+							"properties": {
+								"race": {
+									"type": [
+										"string",
+										"integer"
+									],
+									"minLength": 1,
+									"description": "Name or ID of its race, see describe_characters. If left out, any race of players which can have the class."
+								},
+								"sex": {
+									"type": "string",
+									"enum": [
+										"male",
+										"female"
+									],
+									"description": "Any if left out."
+								},
+								"class": {
+									"type": [
+										"string",
+										"integer"
+									],
+									"minLength": 1,
+									"description": "Name or ID of its class, which random equipment fits to. Only death knights and demon hunters also look different."
+								},
+								"customization": {
+									"type": "array",
+									"minItems": 1,
+									"items": {
+										"type": "object",
+										"properties": {
+											"option": {
+												"type": [
+													"string",
+													"integer"
+												],
+												"minLength": 1,
+												"description": "Name or ID of an option, such as Hair Style."
+											},
+											"choice": {
+												"type": [
+													"string",
+													"integer"
+												],
+												"minLength": 1,
+												"description": "Name or ID of one of its choices, such as Ponytail."
+											}
+										},
+										"required": [
+											"option",
+											"choice"
+										],
+										"additionalProperties": false
+									},
+									"description": "What to choose for its appearance, with options from describe_characters. This requires race and sex. All other options are random."
+								},
+								"equipment": {
+									"type": "array",
+									"minItems": 1,
+									"items": {
+										"type": [
+											"string",
+											"integer",
+											"object"
+										],
+										"minLength": 1,
+										"properties": {
+											"item": {
+												"type": [
+													"string",
+													"integer"
+												],
+												"minLength": 1,
+												"description": "ID or name of the item."
+											},
+											"slot": {
+												"type": "string",
+												"enum": [
+													"Head",
+													"Shoulder (L)",
+													"Shoulder (R)",
+													"Back",
+													"Chest",
+													"Shirt",
+													"Tabard",
+													"Wrist",
+													"Hands",
+													"Waist",
+													"Legs",
+													"Feet",
+													"Main-hand",
+													"Off-hand"
+												],
+												"description": "Only for weapons and shoulders, which can be worn on either side."
+											},
+											"version": {
+												"type": "integer",
+												"minimum": 0,
+												"description": "One of its versions from search_items."
+											}
+										},
+										"required": [
+											"item"
+										]
+									},
+									"description": "What it wears, with items and sets of armor from search_items: [19019, \"set:901\", { \"item\": 19019, \"slot\": \"Off-hand\" }]."
+								},
+								"other_equipment": {
+									"type": "string",
+									"enum": [
+										"RANDOM",
+										"NONE"
+									],
+									"description": "What it wears where equipment has nothing. RANDOM is a set of armor, unless equipment has one, and weapons that fit to it. This is the default, but not for saved characters."
+								},
+								"empty_slots": {
+									"type": "array",
+									"items": {
+										"type": "string",
+										"enum": [
+											"Head",
+											"Shoulder (L)",
+											"Shoulder (R)",
+											"Back",
+											"Chest",
+											"Shirt",
+											"Tabard",
+											"Wrist",
+											"Hands",
+											"Waist",
+											"Legs",
+											"Feet",
+											"Main-hand",
+											"Off-hand"
+										]
+									},
+									"description": "Where it wears nothing, such as Head to see its face."
+								},
+								"seed": {
+									"type": "integer",
+									"minimum": 0,
+									"description": "Number of a random character from an earlier result. With the same parameters, this creates the same one again."
+								},
+								"saved_character": {
+									"type": "string",
+									"minLength": 1,
+									"description": "Name of a character that the user saved in the application, see list_saved_characters. It can have other customization and equipment, but not another race, sex or seed."
+								},
+								"name": {
+									"type": "string",
+									"minLength": 1,
+									"description": "What to call it, which is also the name of its file."
+								}
+							},
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": [
+					"characters"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "export_characters",
+			"title": "Export characters",
+			"description": "Export characters which look like those of players: random ones, some that you describe, or those that the user saved. Everything that is left out is random, and part of the result along with a seed. Each one is reported separately, so check which of them are ok and whether there are warnings. Results have the size of the files in bytes, and how many triangles, objects and materials they contain, with bounds in the units of the file and Z pointing up.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"characters": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 100,
+						"items": {
+							"type": "object",
+							"properties": {
+								"race": {
+									"type": [
+										"string",
+										"integer"
+									],
+									"minLength": 1,
+									"description": "Name or ID of its race, see describe_characters. If left out, any race of players which can have the class."
+								},
+								"sex": {
+									"type": "string",
+									"enum": [
+										"male",
+										"female"
+									],
+									"description": "Any if left out."
+								},
+								"class": {
+									"type": [
+										"string",
+										"integer"
+									],
+									"minLength": 1,
+									"description": "Name or ID of its class, which random equipment fits to. Only death knights and demon hunters also look different."
+								},
+								"customization": {
+									"type": "array",
+									"minItems": 1,
+									"items": {
+										"type": "object",
+										"properties": {
+											"option": {
+												"type": [
+													"string",
+													"integer"
+												],
+												"minLength": 1,
+												"description": "Name or ID of an option, such as Hair Style."
+											},
+											"choice": {
+												"type": [
+													"string",
+													"integer"
+												],
+												"minLength": 1,
+												"description": "Name or ID of one of its choices, such as Ponytail."
+											}
+										},
+										"required": [
+											"option",
+											"choice"
+										],
+										"additionalProperties": false
+									},
+									"description": "What to choose for its appearance, with options from describe_characters. This requires race and sex. All other options are random."
+								},
+								"equipment": {
+									"type": "array",
+									"minItems": 1,
+									"items": {
+										"type": [
+											"string",
+											"integer",
+											"object"
+										],
+										"minLength": 1,
+										"properties": {
+											"item": {
+												"type": [
+													"string",
+													"integer"
+												],
+												"minLength": 1,
+												"description": "ID or name of the item."
+											},
+											"slot": {
+												"type": "string",
+												"enum": [
+													"Head",
+													"Shoulder (L)",
+													"Shoulder (R)",
+													"Back",
+													"Chest",
+													"Shirt",
+													"Tabard",
+													"Wrist",
+													"Hands",
+													"Waist",
+													"Legs",
+													"Feet",
+													"Main-hand",
+													"Off-hand"
+												],
+												"description": "Only for weapons and shoulders, which can be worn on either side."
+											},
+											"version": {
+												"type": "integer",
+												"minimum": 0,
+												"description": "One of its versions from search_items."
+											}
+										},
+										"required": [
+											"item"
+										]
+									},
+									"description": "What it wears, with items and sets of armor from search_items: [19019, \"set:901\", { \"item\": 19019, \"slot\": \"Off-hand\" }]."
+								},
+								"other_equipment": {
+									"type": "string",
+									"enum": [
+										"RANDOM",
+										"NONE"
+									],
+									"description": "What it wears where equipment has nothing. RANDOM is a set of armor, unless equipment has one, and weapons that fit to it. This is the default, but not for saved characters."
+								},
+								"empty_slots": {
+									"type": "array",
+									"items": {
+										"type": "string",
+										"enum": [
+											"Head",
+											"Shoulder (L)",
+											"Shoulder (R)",
+											"Back",
+											"Chest",
+											"Shirt",
+											"Tabard",
+											"Wrist",
+											"Hands",
+											"Waist",
+											"Legs",
+											"Feet",
+											"Main-hand",
+											"Off-hand"
+										]
+									},
+									"description": "Where it wears nothing, such as Head to see its face."
+								},
+								"seed": {
+									"type": "integer",
+									"minimum": 0,
+									"description": "Number of a random character from an earlier result. With the same parameters, this creates the same one again."
+								},
+								"saved_character": {
+									"type": "string",
+									"minLength": 1,
+									"description": "Name of a character that the user saved in the application, see list_saved_characters. It can have other customization and equipment, but not another race, sex or seed."
+								},
+								"name": {
+									"type": "string",
+									"minLength": 1,
+									"description": "What to call it, which is also the name of its file."
+								}
+							},
+							"additionalProperties": false
+						},
+						"description": "Each of them can be empty, for a character that is completely random."
+					},
+					"format": {
+						"type": "string",
+						"enum": [
+							"BLEND",
+							"GLB",
+							"GLTF",
+							"OBJ",
+							"STL",
+							"RAW"
+						],
+						"description": "BLEND requires Blender 5.0 or newer. GLB and GLTF include skeletons, OBJ and STL do not. RAW are the files of the game."
+					},
+					"units": {
+						"type": "string",
+						"enum": [
+							"yards",
+							"metres"
+						],
+						"description": "Units of BLEND, GLB and GLTF files. The others always have those of the game, which are yards. The setting of the user if left out."
+					},
+					"front": {
+						"type": "string",
+						"enum": [
+							"+X",
+							"+Y",
+							"-Y"
+						],
+						"description": "Which way models face in BLEND, GLB and GLTF files, as an axis in Blender. The others always have that of the game, which is +X. In Blender and glTF it is usually -Y. The setting of the user if left out."
+					},
+					"folder": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out."
+					},
+					"overwrite": {
+						"type": "boolean",
+						"description": "Whether to replace files which already exist. The setting of the user if left out."
+					},
+					"options": {
+						"type": "object",
+						"description": "What to include. The settings of the user apply to everything that is left out.",
+						"properties": {
+							"textures": {
+								"type": "boolean",
+								"description": "Include textures."
+							},
+							"alpha": {
+								"type": "boolean",
+								"description": "Include the alpha channel of textures."
+							},
+							"animations": {
+								"type": [
+									"boolean",
+									"array"
+								],
+								"minItems": 1,
+								"items": {
+									"type": [
+										"string",
+										"object"
+									],
+									"minLength": 1,
+									"properties": {
+										"name": {
+											"type": "string",
+											"minLength": 1,
+											"description": "Name of the animation."
+										},
+										"as": {
+											"type": "string",
+											"minLength": 1,
+											"description": "Name to give it, which is used exactly like this."
+										}
+									},
+									"required": [
+										"name"
+									]
+								},
+								"description": "Include animations, in GLTF, GLB and BLEND files. Either all of them, or a list of names from describe_model, such as [\"Run\", { \"name\": \"Stand\", \"as\": \"idle\" }]. If there are several with the same name, this is the first, and Stand_1 is the next."
+							},
+							"attachments": {
+								"type": "boolean",
+								"description": "Include points where weapons, armor and effects are attached, in GLTF, GLB and BLEND files."
+							},
+							"cameras": {
+								"type": "boolean",
+								"description": "Include the cameras which the game uses for portraits, in GLTF, GLB and BLEND files."
+							},
+							"particles": {
+								"type": "boolean",
+								"description": "Include points with the settings of particle effects, in GLTF, GLB and BLEND files."
+							},
+							"simple_materials": {
+								"type": "boolean",
+								"description": "Give each surface a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. For GLTF, GLB and BLEND files."
+							},
+							"collision": {
+								"type": "boolean",
+								"description": "Include collision, as separate .phys files for OBJ and STL. Buildings can also have it with GLTF, GLB and BLEND."
+							},
+							"uv_layers": {
+								"type": "boolean",
+								"description": "Include additional UV layers in OBJ files. GLTF, GLB and BLEND files usually have them anyway."
+							},
+							"metadata": {
+								"type": "boolean",
+								"description": "Write what is known about the model to a .json file, if the format is OBJ."
+							},
+							"related_files": {
+								"type": "boolean",
+								"description": "Include the files which a model consists of, such as its textures, skeleton and animations, if the format is RAW."
+							}
+						},
+						"additionalProperties": false
+					}
+				},
+				"required": [
+					"characters",
+					"format"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "search_items",
+			"title": "Search items",
+			"description": "Find armor, weapons and sets of armor that characters can wear, by words in their name. This is for export_characters, which gets them by their ID, such as 19019 for an item and set:901 for a set. The name is in the language of the game that is open. Items can have several versions which look different, where the first one is used by default. Files of the models of items are found with search_models.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"query": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Words which all have to be in the name, such as \"judgment crown\". For sets, they can also be where it is from, such as \"blackwing lair\"."
+					},
+					"slot": {
+						"type": "string",
+						"enum": [
+							"Head",
+							"Shoulder",
+							"Back",
+							"Chest",
+							"Shirt",
+							"Tabard",
+							"Wrist",
+							"Hands",
+							"Waist",
+							"Legs",
+							"Feet",
+							"Main-hand",
+							"Off-hand"
+						],
+						"description": "Only find items for this slot, and no sets."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 500,
+						"default": 25,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"required": [
+					"query"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
 				"openWorldHint": false
 			}
 		},

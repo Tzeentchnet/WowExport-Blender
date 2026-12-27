@@ -1,3 +1,21 @@
+## Unreleased
+- Added characters to what AI assistants can look at and export. They choose the race, appearance and equipment that you ask for, and everything else is random. Each random character has a number, which creates the same one again.
+- Added characters from `My Characters` to what AI assistants can export.
+- Added items and sets of armor to what AI assistants can find, for characters to wear.
+- Fixed NPCs missing parts such as horns, blindfolds and the beards of Earthen in previews and exports.
+- Fixed armor and helmets of another race floating around characters and NPCs of some races, such as void elves, mechagnomes and Earthen. They now wear what they do in the game, and nothing if it does not fit, such as helmets on dracthyr.
+- Fixed buckles missing from most belts of characters and NPCs.
+- Fixed some helmets, rucksacks and pouches floating above characters along with other armor, such as those of several sets for mages and hunters.
+- Fixed items for a single shoulder, such as Herod's Shoulder, being on both.
+- Fixed some bracers showing a whole set of armor.
+- Fixed quivers of a few artifacts lying on the ground. They are left out for now.
+- Fixed weapons and shoulders of dracthyr being invisible in previews and broken in exports with `Apply pose`.
+- Fixed dracthyr NPCs missing the texture of their chest.
+- Fixed horns having the jewelry of all other horns as well.
+- Fixed helmets and shoulders lying on the ground in OBJ and STL files of characters without `Apply pose`. Weapons are only in the hands of characters with it.
+- Fixed textures of some items missing from OBJ files of characters and NPCs.
+- Fixed horns, blindfolds and similar parts of characters missing their textures in exports.
+
 ## 0.3.4 (26-12-2026)
 - Added pictures for AI assistants. They can look at up to 16 models, creatures, NPCs, mounts, pets or textures at once, and choose between them without exporting any.
 - Added `Units of Exports` and `Front of Exports` to the settings, to export in metres instead of yards, and with models facing +Y or -Y instead of +X. They are for models in .blend, glTF and GLB files, and for map tiles in .blend files. AI assistants can choose them for each export.
