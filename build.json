@@ -233,6 +233,7 @@
 				"out": "installer"
 			},
 			"updateBundle": {
+				"name": "macos-arm64",
 				"bundle": "update",
 				"manifest": "update.json"
 			},

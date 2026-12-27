@@ -3,6 +3,8 @@
 - Added the Cmd key on macOS for selecting several entries of lists and tables, copying them, and selecting all tiles of a map. It does the same as Ctrl.
 - Fixed 3D previews being drawn while another tab is open or the window is minimized, which kept the graphics card busy.
 - Fixed 3D previews being empty after changing the size of the window in another tab.
+- Fixed updates on macOS, after which the app did not start again. Copies of 0.3.4 and older do not find this version, so it has to be downloaded and installed once.
+- Fixed macOS listing the app as a web browser and a viewer for images and documents, and showing the wrong version.
 
 ## 0.3.4 (26-12-2026)
 - Added pictures for AI assistants. They can look at up to 16 models, creatures, NPCs, mounts, pets or textures at once, and choose between them without exporting any.
