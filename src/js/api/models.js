@@ -736,8 +736,11 @@ const export_models = {
 
 module.exports = {
 	MODEL_TYPE_M2,
+	MODEL_TYPE_WMO,
 	TYPE_NAMES,
+	MODEL_PARAM,
 	read_model,
+	load_wmo,
 	describe_skin,
 	export_model,
 	draw_model,

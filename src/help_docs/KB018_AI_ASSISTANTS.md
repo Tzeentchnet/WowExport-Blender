@@ -1,4 +1,4 @@
-! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets characters race equipment items armor weapons sets random seed units metres front origin town area game engine animations simple materials attachment points bones events triangles polygons file size ground street
+! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons sounds music audio ogg mp3 ambience voice footsteps mounts pets characters race equipment items armor weapons sets random seed units metres front origin town area game engine animations simple materials attachment points bones events triangles polygons file size ground street
 # KB018: AI Assistants
 AI assistants such as Claude can use WowExport-Blender for you. Describe what you want, for example:
 
@@ -15,9 +15,11 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Export the icons of all swords as PNG files."
 - "Find a texture for a muddy road that fits Hyjal."
 - "Which textures are the streets of Gadgetzan made of?"
+- "Export the music of Grizzly Hills."
+- "Export every sound that Ragnaros makes."
 - "Export the names of all maps to a CSV file."
 
-They can search, look at and export models, creatures, NPCs, characters, mounts, pets and textures. They can also search and export maps and data tables. If you have the ID of a file, ask for its name, or the other way around.
+They can search, look at and export models, creatures, NPCs, characters, mounts, pets and textures. They can also search and export sounds, maps and data tables. If you have the ID of a file, ask for its name, or the other way around.
 
 ## Setting It Up
 Your assistant needs to support MCP servers on your own computer, which most of them do. Each assistant has to be set up once.
@@ -74,6 +76,18 @@ Characters that you saved in `My Characters` can be exported by their name, and 
 
 ## Exporting Textures
 Textures such as icons are found by their name, and exported as PNG, WebP or BLP files. BLP is the format of the game, which most other programs can't open.
+
+## Exporting Music and Sounds
+Sounds are exported as the original OGG and MP3 files of the game, which most programs can open. Your assistant can find them by words in their file name, or by what the game uses them for:
+
+- **Places**: The music and background sounds of a zone, town, dungeon or building. Many have others by day than by night. Smaller places without their own have those of the zone they are in. If there are several places with the same name, such as Dalaran, your assistant asks which one you mean.
+- **Creatures, mounts and pets**: What they sound like when they attack, get wounded or die, their footsteps on each kind of ground, and what NPCs say when you talk to them.
+- **Models**: The sounds of doors, chests and other objects, of all rooms of a building, and of the creatures with this model.
+- **Animations**: Which animations play a sound, such as the wing flaps of a gryphon. Together with the times of these events, this is what you need to use them in a game.
+
+A sound often has several files, of which the game plays a random one. Your assistant can look up how long each of them is, but can't listen to them. To choose between them yourself, search for their names in the `Audio` tab.
+
+Some things have no sounds here, such as what characters say during quests. Ask for words in their file name instead, such as the name of a character. A few files are encrypted until the game needs them.
 
 ## Exporting Maps
 Your assistant finds zones, towns and dungeons by name, and exports the map tiles they are on. Each tile is a separate file, which usually takes up to half a minute, or longer in recent maps, and can be more than 100 MB, so ask for a town rather than an entire zone at first.

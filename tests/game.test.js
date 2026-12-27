@@ -515,6 +515,98 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.equal(fs.readFileSync(existing.results[0].output, 'utf8'), 'kept');
 	});
 
+	test('sounds are found by their name and described', async () => {
+		const { total, sounds } = await call('search_sounds', { query: 'dayforest', limit: 2 });
+		assert.ok(total > 2);
+		assert.equal(sounds.length, 2);
+
+		const { sounds: [file, id, kit, model, nothing] } = await call('describe_sounds', { sounds: [sounds[0].file, sounds[1].file_data_id, 'kit:2523', MURLOC, 'kit:999999999'] });
+		assert.deepEqual([file.file_data_id, file.format, file.channels], [sounds[0].file_data_id, 'MP3', 2]);
+		assert.ok(file.seconds > 10 && file.file_size > 100000);
+		assert.equal(id.file, sounds[1].file);
+		assert.ok(kit.files.length > 1 && kit.files.every(({ seconds, error }) => seconds > 10 && error === undefined));
+		assert.equal(model.error.code, 'INVALID');
+		assert.equal(nothing.error.code, 'NOT_FOUND');
+	});
+
+	test('sounds of places are those of what they are in, unless they have their own', async () => {
+		const get_uses = ({ sounds }) => Object.fromEntries(sounds.map(({ use, sound, from }) => [use, { sound, from }]));
+
+		const forest = await call('list_sounds', { place: 'Elwynn Forest' });
+		assert.deepEqual([forest.place.id, forest.place.part_of], [12, undefined]);
+		assert.deepEqual(forest.sounds.find(({ use }) => use === 'Music').files.items[0].file, 'sound/music/zonemusic/forest/dayforest01.mp3');
+		assert.ok(forest.inside.total > 5 && forest.inside.items.every(({ places, files }) => places.total > 0 && files.total > 0));
+
+		const intro = 'Music when entering';
+		const town = await call('list_sounds', { place: 'goldshire' });
+		assert.equal(town.place.part_of, 'Elwynn Forest');
+		assert.deepEqual(get_uses(town)[intro], { sound: get_uses(forest)[intro].sound, from: 'Elwynn Forest' });
+
+		// the area has no sounds, but the building in it does.
+		const inn = await call('list_sounds', { place: 'Lion\'s Pride Inn' });
+		assert.match(inn.sounds.find(({ use }) => use === 'Music').files.items[0].file, /tavern/);
+		assert.equal(get_uses(inn).Music.from, undefined);
+
+		const hills = await call('list_sounds', { place: 394 });
+		assert.ok('Music by day' in get_uses(hills) && 'Music by night' in get_uses(hills));
+
+		await assert.rejects(call('list_sounds', { place: 'Grizzly Hills' }), ({ code, details }) => code === 'AMBIGUOUS' && details.places.items.some(({ id, map }) => id === 394 && map === 'Northrend'));
+		await assert.rejects(call('list_sounds', { place: 'Grizly Hils' }), ({ code, details }) => code === 'NOT_FOUND' && details.suggestions.includes('Grizzly Hills'));
+		await assert.rejects(call('list_sounds', { place: 'Goldshire', model: MURLOC }), { code: 'INVALID' });
+		await assert.rejects(call('list_sounds'), { code: 'INVALID' });
+	});
+
+	test('sounds of creatures and models have what plays them', async () => {
+		const get_files = ({ sounds }, use) => sounds.filter(sound => sound.use === use).flatMap(({ files }) => files.items.map(({ file }) => path.posix.basename(file)));
+
+		const ragnaros = await call('list_sounds', { creature: 11502 });
+		assert.ok(get_files(ragnaros, 'Attack').includes('ragnarosattacka.ogg'));
+		assert.deepEqual(get_files(ragnaros, 'Death'), ['ragnarosdeath.ogg']);
+
+		const npc = await call('list_sounds', { creature: 77928 });
+		assert.ok(npc.sounds.some(({ use, grounds, events }) => use === 'Footstep' && grounds.includes('Snow') && events.includes('Footstep $FSD')));
+
+		// events are in the same animations as in the description of the model.
+		const model = 'creature/gryphon/gryphon.m2';
+		const gryphon = await call('list_sounds', { model });
+		assert.deepEqual(gryphon.sounds.find(({ use }) => use === 'Wing flap').events, ['Wing Flap $WNG']);
+		const { animations } = await call('describe_model', { model, details: true, limit: 500 });
+		const names = animations.items.filter(({ events }) => events?.['Wing Flap $WNG']).map(({ name }) => name);
+		assert.equal(gryphon.events['Wing Flap $WNG'].total, names.length);
+		assert.ok(gryphon.events['Wing Flap $WNG'].items.every(name => names.includes(name)));
+
+		assert.deepEqual(get_files(await call('list_sounds', { model: 'world/generic/activedoodads/chest02/chest02.m2' }), 'Opening'), ['chestopen.ogg']);
+
+		const city = await call('list_sounds', { model: 'world/wmo/azeroth/buildings/stormwind/stormwind.wmo', limit: 100 });
+		assert.ok(city.inside.items.some(({ use, places }) => use === 'Music' && places.items.includes('Mage Quarter')));
+	});
+
+	test('sounds are exported as they are in the game', async () => {
+		// the Blender extension can still import what was exported before.
+		const { LAST_EXPORT } = require_source('constants');
+		const last_export = fs.existsSync(LAST_EXPORT) && fs.readFileSync(LAST_EXPORT, 'utf8');
+
+		const [mp3, ogg] = ['sound/music/zonemusic/forest/dayforest01.mp3', 'sound/ambience/zoneambience/forestnormalday.ogg'];
+		const report = await call('export_sounds', { sounds: ['kit:2523', mp3, ogg, 'kit:999999999', MURLOC], folder: 'sounds' });
+		assert.deepEqual([report.exported, report.failed], [4, 2]);
+
+		const results = new Map(report.results.filter(({ ok }) => ok).map(result => [result.file, result]));
+		assert.equal(results.get(mp3).sound, 'kit:2523');
+		assert.deepEqual([results.get(mp3).format, results.get(ogg).format], ['MP3', 'OGG']);
+
+		for (const { file_data_id, output, file_size } of results.values()) {
+			const data = (await core.view.casc.getFile(file_data_id)).readBuffer(undefined, false);
+			assert.equal(data.length, file_size);
+			assert.ok(data.equals(fs.readFileSync(output)));
+		}
+
+		assert.equal(results.get(ogg).output, path.join(directory, 'sounds', ogg));
+		assert.equal(fs.existsSync(LAST_EXPORT) && fs.readFileSync(LAST_EXPORT, 'utf8'), last_export);
+
+		const [again] = (await call('export_sounds', { sounds: [ogg], folder: 'sounds', overwrite: false })).results;
+		assert.equal(again.already_existed, true);
+	});
+
 	test('files are identified by their ID or name', async () => {
 		const { file_data_id } = await call('describe_texture', { texture: ICON });
 		const { files } = await call('identify_files', { files: [file_data_id, ICON, 'unknown/' + file_data_id + '.blp', 'nothing.blp', 999999999] });

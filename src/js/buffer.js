@@ -622,21 +622,14 @@ class BufferWrapper {
 	/**
 	 * Returns true if the buffer starts with any of the given string(s).
 	 * @param {string|array} input 
-	 * @param {string} [encoding=utf8]
+	 * @param {string} [encoding=latin1] - Each character is a byte by default
 	 * @returns {boolean}
 	 */
-	startsWith(input, encoding = 'utf8') {
-		this.seek(0);
-		if (Array.isArray(input)) {
-			for (const entry of input) {
-				if (this.readString(entry.length, encoding) === entry)
-					return true;
-			}
-
-			return false;
-		} else {
-			return this.readString(input.length, encoding) === input;
-		}
+	startsWith(input, encoding = 'latin1') {
+		return [input].flat().some(entry => {
+			this.seek(0);
+			return entry.length <= this.byteLength && this.readString(entry.length, encoding) === entry;
+		});
 	}
 
 	/**

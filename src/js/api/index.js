@@ -30,6 +30,7 @@ const operations = {
 	...require('./items').operations,
 	...require('./mounts-and-pets').operations,
 	...require('./textures').operations,
+	...require('./sounds').operations,
 	...require('./maps').operations,
 	...require('./tables').operations,
 	...require('./files').operations

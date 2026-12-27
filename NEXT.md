@@ -23,7 +23,9 @@ AI assistants can already export NPCs, but nobody can choose what those look lik
 
 ## Music and sounds for AI assistants
 
-You can already listen to all sounds in the `Audio` tab, but have to know the names of their files. AI assistants will find them by where the game uses them, and export them for you, such as with:
+**This is finished, and will be in the next version.**
+
+You can already listen to all sounds in the `Audio` tab, but have to know the names of their files. In the next version, AI assistants find them by where the game uses them, and export them for you, such as with:
 
 - "Export the music of Grizzly Hills."
 - "Export every sound that Ragnaros makes."
@@ -34,6 +36,7 @@ You can already listen to all sounds in the `Audio` tab, but have to know the na
 |---|---|
 | **Places** | The music of a zone, town or building by day and by night, what plays when you enter it, and its background sounds. |
 | **Creatures** | Sounds for attacks, wounds, death and footsteps, and what NPCs say when you talk to them. This includes mounts and pets. |
+| **Objects** | What doors, chests and similar objects sound like when they open or close. |
 | **Animations** | Which sound belongs to which event of an animation, for use in game engines. |
 | **Everything else** | All of the more than 270,000 sound files, by words in their name. |
 | **Files** | The original OGG and MP3 files of the game, without any loss of quality. |
@@ -67,14 +70,6 @@ These are not fixed yet:
 - A few artifact weapons are missing their quiver or book, such as Thas'dorah and The Silver Hand.
 
 ## Notes for developers
-
-**Music and sounds**
-- Sounds are sound kits, which are one or more files that the game chooses from. `SoundKitEntry` has the files of each. It has 1.3 million rows, but `preload` and `getRelationRows()` only need about a second. Sound kits have no names in the game, only their files do, and about 4% of those are not in the listfile.
-- Places: `AreaTable` has `ZoneMusic`, `IntroSound` (see `ZoneIntroMusicTable`) and `AmbienceID` (see `SoundAmbience`), and `WMOAreaTable` has the same for buildings. Music and ambience have one sound kit for the day and one for the night. More than half of all areas have no music, but most of those are part of one that does.
-- Creatures: `SoundID` of `CreatureDisplayInfo`, or that of `CreatureModelData` if it is 0, is a row of `CreatureSoundData`. `NPCSoundID` is one of `NPCSounds`, for greetings and farewells. `SoundFootstepID` is not a sound kit, as footsteps depend on the ground, see `FootstepTerrainLookup`.
-- Animations: the data of events such as `$CSD` is a sound kit. Others, such as `$WNG` for wing flaps, need the sounds of the creature.
-- The length has to be read from the files, as the API works without Web Audio. For OGG files, it is in their last page.
-- `export_sounds()` in `src/js/modules/tab_audio.js` has to move out of the tab, so that both can use it. Some sounds are encrypted or not part of the installation, which should only be a warning.
 
 **Later**
 - `get_directory()` in `src/js/api/export-session.js` is the only place that decides where assistants can export to. It only compares paths as text, so links have to be resolved first. `get_status` should list the folders.

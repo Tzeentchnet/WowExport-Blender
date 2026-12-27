@@ -1,3 +1,8 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const path = require('path');
 const util = require('util');
 const log = require('../log');
@@ -8,6 +13,7 @@ const EncryptionError = require('../casc/blte-reader').EncryptionError;
 const db2 = require('../casc/db2');
 const audioHelper = require('../ui/audio-helper');
 const listboxContext = require('../ui/listbox-context');
+const sound_exporter = require('../ui/sound-exporter');
 const InstallType = require('../install-type');
 
 const { AudioPlayer, AUDIO_TYPE_OGG, AUDIO_TYPE_MP3, detectFileType } = audioHelper;
@@ -126,7 +132,7 @@ const export_sounds = async (core) => {
 		return;
 	}
 
-	const helper = new ExportHelper(user_selection.length, 'sound files');
+	const helper = new ExportHelper(user_selection.length, 'sound file');
 	helper.start();
 
 	const overwrite_files = core.view.config.overwriteFiles;
@@ -134,32 +140,16 @@ const export_sounds = async (core) => {
 		if (helper.isCancelled())
 			return;
 
-		let export_data;
 		file_name = listfile.stripFileEntry(file_name);
-
-		if (file_name.endsWith('.unk_sound')) {
-			export_data = await core.view.casc.getFileByName(file_name);
-			const file_type = detectFileType(export_data);
-
-			if (file_type === AUDIO_TYPE_OGG)
-				file_name = ExportHelper.replaceExtension(file_name, '.ogg');
-			else if (file_type === AUDIO_TYPE_MP3)
-				file_name = ExportHelper.replaceExtension(file_name, '.mp3');
-		}
 
 		let export_file_name = file_name;
 
-		if (!core.view.config.exportNamedFiles) {
-			const file_data_id = listfile.getByFilename(file_name);
-			if (file_data_id) {
-				const ext = path.extname(file_name);
-				const dir = path.dirname(file_name);
-				const file_data_id_name = file_data_id + ext;
-				export_file_name = dir === '.' ? file_data_id_name : path.join(dir, file_data_id_name);
-			}
-		}
-
 		try {
+			let export_data;
+			if (!sound_exporter.has_known_type(file_name))
+				export_data = await core.view.casc.getFileByName(file_name);
+
+			export_file_name = sound_exporter.get_export_name(file_name, listfile.getByFilename(file_name), export_data);
 			const export_path = ExportHelper.getExportPath(export_file_name);
 			if (overwrite_files || !await generics.fileExists(export_path)) {
 				if (!export_data)

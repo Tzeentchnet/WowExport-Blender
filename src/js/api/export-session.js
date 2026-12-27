@@ -305,9 +305,10 @@ const get_see_through = ({ see_through }) => {
  * @param {object} [options]
  * @param {Object<string, { settings: string[] }>} [options.available_options] - What params.options can have
  * @param {object} [options.settings] - Further settings to export with
+ * @param {boolean} [options.can_import] - Whether these are files that the Blender extension can import
  * @returns {Promise<object>}
  */
-const export_items = async (params, items, get_reference, context, export_item, { available_options = MODEL_OPTIONS, settings: further_settings = {} } = {}) => {
+const export_items = async (params, items, get_reference, context, export_item, { available_options = MODEL_OPTIONS, settings: further_settings = {}, can_import = true } = {}) => {
 	const settings = { ...get_settings(params, available_options), ...further_settings };
 	const outputs = new Set();
 	const results = [];
@@ -385,7 +386,8 @@ const export_items = async (params, items, get_reference, context, export_item, 
 			session.blend = await start_blender();
 
 		// lets the Blender extension import what was exported last.
-		session.export_paths = core.openLastExportStream();
+		if (can_import)
+			session.export_paths = core.openLastExportStream();
 
 		await core.with_config(settings, async () => {
 			for (const item of items) {

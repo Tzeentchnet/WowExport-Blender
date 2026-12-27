@@ -1,5 +1,5 @@
 {
-	"instructions": "Finds and exports 3D models, creatures, NPCs, characters, mounts, pets, textures, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. If several of them could be what the user wants, compare them with the preview tools. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
+	"instructions": "Finds and exports 3D models, creatures, NPCs, characters, mounts, pets, textures, sounds, maps and data tables of World of Warcraft, using the game that is installed on this computer. It is done by the WowExport-Blender application, which is opened when a tool is used and stays open.\n\nCall open_game first, which without parameters opens the version that was used last.\n\nLook things up with the search and describe tools before exporting them, as names have to be exact. If several of them could be what the user wants, compare them with the preview tools, or describe_sounds for sounds. Exports are the only tools which write files, all of which are inside of the export directory. Export everything that belongs together with one call, which is faster and reports on each item.\n\nIf a tool fails with the code BUSY, the user is using the application, so wait or ask before trying again.",
 	"tools": [
 		{
 			"name": "get_status",
@@ -1517,6 +1517,165 @@
 				"required": [
 					"textures",
 					"format"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "search_sounds",
+			"title": "Search sounds",
+			"description": "Find sounds and music by words in their file name, such as \"wind loop\" or \"tavern\". Names are in English, but often abbreviated. To find the sounds of a certain place, creature or model, use list_sounds instead.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"query": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Words which all have to be in the file name, including its folders."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 1000,
+						"default": 50,
+						"description": "How many to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many to skip, for getting further ones."
+					}
+				},
+				"required": [
+					"query"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "list_sounds",
+			"title": "List the sounds of something",
+			"description": "Get the sounds that the game uses for a place, creature or model, and when it plays them. For places, this is the music and background, and what is inside has the sounds of smaller places in it. For creatures, mounts and pets, this includes what NPCs say to players, and footsteps on each kind of ground. Events are when animations play a sound, describe_model with details has their times. The game chooses one of the files of a sound at random, of which only the first are listed. Use describe_sounds for all of them and their length. Distances are in yards, volumes are 1 if left out.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"place": {
+						"type": [
+							"string",
+							"integer"
+						],
+						"minLength": 1,
+						"description": "Name of a zone, town, dungeon, building or room, such as Grizzly Hills, or the ID of one if there are several with this name."
+					},
+					"creature": {
+						"type": [
+							"string",
+							"integer"
+						],
+						"description": "ID of a creature, or its full name if there is only one with this name, see search_creatures. For mounts and pets, what search_mounts_and_pets returns, such as mount:363."
+					},
+					"model": {
+						"type": [
+							"string",
+							"integer"
+						],
+						"description": "File name or file data ID of a model, such as that of a building, door or creature. See search_models."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 500,
+						"default": 25,
+						"description": "How many of the sounds inside of a place to return at most."
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"default": 0,
+						"description": "How many of these to skip, for getting further ones."
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "describe_sounds",
+			"title": "Describe sounds",
+			"description": "Get the length and size of sounds, to choose between them without exporting any. There is no way to listen to them here, but the user can do so in the Audio tab of the application.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"sounds": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 200,
+						"items": {
+							"type": [
+								"string",
+								"integer"
+							],
+							"minLength": 1,
+							"description": "File name of a sound in the game, such as sound/music/zonemusic/dmf_l70etc01.mp3, or its file data ID, see search_sounds. For all files of a sound from list_sounds, its reference, such as kit:12345."
+						}
+					}
+				},
+				"required": [
+					"sounds"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "export_sounds",
+			"title": "Export sounds",
+			"description": "Export sounds and music as the original OGG and MP3 files of the game. Each file is reported separately, so check which of them are ok.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"sounds": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 500,
+						"items": {
+							"type": [
+								"string",
+								"integer"
+							],
+							"minLength": 1,
+							"description": "File name of a sound in the game, such as sound/music/zonemusic/dmf_l70etc01.mp3, or its file data ID, see search_sounds. For all files of a sound from list_sounds, its reference, such as kit:12345."
+						}
+					},
+					"folder": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out."
+					},
+					"overwrite": {
+						"type": "boolean",
+						"description": "Whether to replace files which already exist. The setting of the user if left out."
+					}
+				},
+				"required": [
+					"sounds"
 				],
 				"additionalProperties": false
 			},

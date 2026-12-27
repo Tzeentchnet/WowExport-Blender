@@ -117,13 +117,19 @@ const find_creature = async (reference, context) => {
 	return matches[0];
 };
 
-const find_creature_with_model = async (reference, context) => {
+/**
+ * Find a creature and read its model. Call load_data() first.
+ * @param {string|number} reference - ID or name, or a reference to a mount or pet
+ * @param {{ on_progress: function }} context
+ * @returns {Promise<{ creature: object, model: Model }>}
+ */
+const read_creature = async (reference, context) => {
 	const creature = await find_creature(reference, context);
 	const file_data_id = get_model_id(creature);
 	if (!file_data_id)
 		throw new ApiError('NOT_FOUND', creature.name + ' (' + reference + ') has no model.');
 
-	return { creature, file_data_id };
+	return { creature, model: await read_model(file_data_id) };
 };
 
 /**
@@ -182,8 +188,7 @@ const describe_creature = {
 		get_game();
 		await load_data(context);
 
-		const { creature, file_data_id } = await find_creature_with_model(params.creature, context);
-		const model = await read_model(file_data_id);
+		const { creature, model } = await read_creature(params.creature, context);
 		const entry = creature.kind ? {
 			...describe_mount_or_pet(creature),
 			description: creature.description || undefined,
@@ -194,13 +199,13 @@ const describe_creature = {
 
 		const result = {
 			...entry,
-			model: { file: model.file, file_data_id, type: TYPE_NAMES.get(model.type) },
+			model: { file: model.file, file_data_id: model.file_data_id, type: TYPE_NAMES.get(model.type) },
 			scale: format_float(DBCreatures.getDisplayInfo(creature.displayID)?.scale ?? 1)
 		};
 
 		const extra = get_extra(creature);
 		if (extra === undefined) {
-			const { skins, skin } = creature_model.get_creature_skins(creature, file_data_id);
+			const { skins, skin } = creature_model.get_creature_skins(creature, model.file_data_id);
 			return { ...result, skin: skin && describe_skin(skin), skin_count: skins.length };
 		}
 
@@ -230,8 +235,7 @@ const preview_creatures = {
 		await load_data(context);
 
 		return await pictures.create_picture(params.creatures, creature => ({ creature }), context, async (reference, size) => {
-			const { creature, file_data_id } = await find_creature_with_model(reference, context);
-			const model = await read_model(file_data_id);
+			const { creature, model } = await read_creature(reference, context);
 			return { image: await draw_creature(creature, model, size), name: creature.name, details: { ...get_details(creature), model: model.file } };
 		});
 	}
@@ -271,8 +275,7 @@ const export_creatures = {
 			throw new ApiError('INVALID', 'all_skins requires the format BLEND.');
 
 		const report = await export_items(params, params.creatures, item => ({ creature: item.creature }), context, async (item, session) => {
-			const { creature, file_data_id } = await find_creature_with_model(item.creature, context);
-			const model = await read_model(file_data_id);
+			const { creature, model } = await read_creature(item.creature, context);
 			const file = get_file_name(creature);
 			const details = get_details(creature);
 
@@ -305,4 +308,4 @@ const export_creatures = {
 	}
 };
 
-module.exports = { operations: { search_creatures, describe_creature, preview_creatures, export_creatures } };
+module.exports = { CREATURE_PARAM, load_data, read_creature, operations: { search_creatures, describe_creature, preview_creatures, export_creatures } };

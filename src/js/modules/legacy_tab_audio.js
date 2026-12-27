@@ -1,3 +1,8 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const path = require('path');
 const util = require('util');
 const fsp = require('fs').promises;
@@ -144,7 +149,7 @@ const export_sounds = async (core) => {
 		return;
 	}
 
-	const helper = new ExportHelper(user_selection.length, 'sound files');
+	const helper = new ExportHelper(user_selection.length, 'sound file');
 	helper.start();
 
 	const overwrite_files = core.view.config.overwriteFiles;
