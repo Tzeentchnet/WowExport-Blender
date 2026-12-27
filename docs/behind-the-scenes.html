@@ -11,7 +11,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Behind the Scenes in 0.3.3</title>
+<title>Behind the Scenes in 0.3.4</title>
 <link rel="stylesheet" href="../src/app.css">
 <style>
 	#home-changes { width: 1000px; height: 560px; box-sizing: border-box; border: 0; border-radius: 0; }
@@ -20,20 +20,20 @@
 </head>
 <body>
 <div id="home-changes"><div>
-<h1>Behind the Scenes in 0.3.3</h1>
+<h1>Behind the Scenes in 0.3.4</h1>
 <div id="home-changelog">
-	<p>⚡ A human with 424 animations takes 4.1 seconds to export to .blend, down from 7.5.*</p>
-	<p>🧱 Models are now built in Blender directly, without a glTF file in between.</p>
-	<p>🔍 570 exports were compared with those of the old way, and all of them are the same.</p>
-	<p>🗡️ A quarter of worn items need a second UV layer, which exports did not have.</p>
-	<p>🎨 Previews and the map viewer share their code, instead of 1,400 lines existing twice.</p>
-	<p>🌅 Many skies are a whole day in one animation, which now follows the clock.</p>
-	<p>⛰️ Ground flickered as textures always had their full size when read in a loop.</p>
-	<p>🐎 The Mounts &amp; Pets and Creatures tabs are made by the same code.</p>
-	<p>🧰 AI assistants have 21 tools, up from 13.</p>
-	<p>🧪 95 automated tests of the app, up from 48.</p>
-	<p>📚 New help article about the map viewer, and more about Blender in existing ones.</p>
-	<p style="font-size: 14px; opacity: 0.75; margin-top: 6px">* Measured on a Ryzen 7 9800X3D with Blender 5.3, without starting Blender.</p>
+	<p>⛰️ The terrain of Goldshire had 6,099 triangles lit from the wrong side. Now it has 1.</p>
+	<p>🏘️ A town with 1,314 objects takes 2 seconds to export to .blend.*</p>
+	<p>🖼️ A picture of 16 mounts for AI assistants takes 1.5 seconds.*</p>
+	<p>🏃 A moth mount with only Stand and Run is 1.2 MB as .blend, down from 22.8.</p>
+	<p>📐 Models in metres are within 0.006 mm of the originals, in all animations.</p>
+	<p>🎮 About 30% of buildings blend textures, of which Simple Materials keeps the main one.</p>
+	<p>🐉 Chromium keeps 16 previews at most, and a single Dracthyr could use them up.</p>
+	<p>🗺️ Assistants can look up a map tile in 0.1 seconds, tested with 1,636 random ones.</p>
+	<p>🔍 2,844 files were compared with those of 0.3.3, and only what should be is different.</p>
+	<p>🧰 AI assistants have 25 tools, up from 21.</p>
+	<p>🧪 149 automated tests of the app, up from 95.</p>
+	<p style="font-size: 14px; opacity: 0.75; margin-top: 6px">* Measured on a Ryzen 7 9800X3D with Blender 5.3, after the first time.</p>
 </div>
 </div></div>
 </body>
