@@ -73,6 +73,23 @@ const applyPlaceholders = (value, placeholders) => {
 };
 
 /**
+ * Make sure that Rust can compile for a target, which is added with rustup if it is missing.
+ * @param {string} target Name of the target, such as aarch64-apple-darwin.
+ * @param {function} run Function to run a command with.
+ */
+const prepareRustTarget = async (target, run) => {
+	// rustup is not needed for targets which are already there, so that Rust from Homebrew and others can be used.
+	const result = Bun.spawnSync({ cmd: ['rustc', '--print', 'target-libdir', '--target', target] });
+	if (result.exitCode === 0 && await fs.access(result.stdout.toString().trim()).then(() => true, () => false))
+		return;
+
+	if (!Bun.which('rustup'))
+		throw new Error(`Rust does not include the target ${target}, install rustup (https://rustup.rs) to add it`);
+
+	run('rustup', 'target', 'add', target);
+};
+
+/**
  * Compile one of the Rust applications in this repository (updater, installer, mcp).
  * @param {string} name Name of the application.
  * @param {object} config Options from the build config.
@@ -90,7 +107,7 @@ const compileHelper = async (name, config, dir, version) => {
 			throw new Error(`Compiling ${name} failed with code ${result.exitCode} (${cmd.join(' ')})`);
 	};
 
-	run('rustup', 'target', 'add', config.target);
+	await prepareRustTarget(config.target, run);
 	run('cargo', 'build', '--release', '--locked', '--package', name, '--target', config.target, '--target-dir', CARGO_DIR);
 
 	await fs.mkdir(dir, { recursive: true });
