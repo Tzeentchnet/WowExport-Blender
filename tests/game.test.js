@@ -43,6 +43,7 @@ def list_objects():
         'name': obj.name, 'mesh': obj.data and obj.data.name, 'collections': [collection.name for collection in obj.users_collection],
         'is_visible': obj.visible_get(), 'is_rendered': not obj.hide_render,
         'is_at_parent': obj.parent is not None and obj.matrix_world == obj.parent.matrix_world,
+        'position': list(obj.matrix_world.translation), 'source': {key: value for key, value in obj.items() if key.startswith('wow_') and key != 'wow_origin'},
     } for obj in bpy.context.scene.objects]), flush=True)
 
 for file in files:
@@ -451,6 +452,80 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.deepEqual(complete.filter(object => !is_collision(object)), plain);
 		assert.ok(plain.every(object => object.is_visible));
 		assert.deepEqual(imported, complete);
+	});
+
+	test('objects at the edge of map tiles are only in one .blend file, and parts of a map are a single one', async t => {
+		const [install] = await require_source('blender').find_supported_installations();
+		if (install === undefined)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		// Gadgetzan is on both tiles.
+		const params = { map: 'kalimdor', terrain_textures: 'NONE', options: { collision: true, textures: false, building_doodads: true, foliage: true } };
+		const position = [-7177, -3785, 8.4];
+		const export_tiles = format => call('export_map_tiles', { ...params, tiles: ['39_45', '38_45'], format, folder: 'edge_' + format });
+
+		const placements = (await export_tiles('OBJ')).results.flatMap(({ output }) => {
+			const [header, ...rows] = fs.readFileSync(output.replace('.obj', '_ModelPlacementInformation.csv'), 'utf8').trim().split('\n').map(line => line.trim().split(';'));
+			return rows.map(row => Object.fromEntries(header.map((name, i) => [name, row[i]])));
+		});
+
+		const { results } = await export_tiles('BLEND');
+		const area = await call('export_map_area', { ...params, position, radius: 100, name: 'Gadgetzan: Center?', folder: 'area' });
+		assert.deepEqual([area.tiles, area.origin, area.north], [['38_45', '39_45'], position, '-Y']);
+		assert.match(area.output, /Gadgetzan ?Center\.blend$/);
+
+		const args = ['--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', LIST_OBJECTS, '--', path.join(ROOT, 'addons', 'blender'), area.output, ...results.map(result => result.output)];
+		const { stdout } = await promisify(execFile)(install.executable, args, { maxBuffer: 64 * 1024 * 1024 });
+		const [area_objects, ...tile_objects] = stdout.split('\n').filter(line => line.startsWith('OBJECTS ')).map(line => JSON.parse(line.substring(8)));
+		const imported = tile_objects.pop();
+
+		const get_key = ({ source }) => source.wow_placement_id ?? (source.wow_game_object_id && 'game object ' + source.wow_game_object_id);
+		const get_placed = objects => new Map(objects.filter(get_key).map(object => [get_key(object), object]));
+		const all_objects = tile_objects.flat();
+		const placed = get_placed(all_objects);
+
+		// OBJ files list everything that is on a tile, but no object is in two .blend files.
+		const ids = placements.map(row => row.Type === 'gobj' ? 'game object ' + row.ModelId : Number(row.ModelId));
+		assert.ok(ids.length > new Set(ids).size + 10);
+		assert.deepEqual([...placed.keys()].sort(), [...new Set(ids)].sort());
+		assert.equal(all_objects.filter(get_key).length, placed.size);
+
+		for (const [i, row] of placements.entries()) {
+			const { source, mesh } = placed.get(ids[i]);
+			assert.deepEqual([source.wow_file, source.wow_file_data_id], [row.SourceFile, Number(row.FileDataID)]);
+			assert.ok(mesh.toLowerCase().startsWith(path.basename(row.SourceFile).replace(/\.\w+$/, '')));
+		}
+
+		// furniture has no place on the map of its own, and neither have plants.
+		assert.ok(all_objects.some(({ source }) => source.wow_file && get_key({ source }) === undefined));
+
+		const area_placed = get_placed(area_objects);
+		const get_distance = object => Math.hypot(object.position[0] - position[1], object.position[1] + position[0]);
+		assert.ok(area_placed.size > 300 && area_placed.size < placed.size / 2);
+		for (const [key, object] of placed) {
+			const moved = area_placed.get(key);
+			assert.ok(moved !== undefined || get_distance(object) > 100);
+
+			const [x, y, z] = object.position;
+			moved?.position.forEach((value, axis) => assert.ok(Math.abs(value - [x - position[1], y + position[0], z - position[2]][axis]) < 1e-2));
+		}
+
+		// both tiles share the same collections, which also stay as they are when the file is imported.
+		assert.deepEqual([...new Set(area_objects.flatMap(object => object.collections))].sort(), ['Collision', 'Doodads', 'GadgetzanCenter', 'GameObjects', 'WMOs']);
+		assert.ok(area_objects.every(({ collections, is_visible }) => is_visible !== (collections[0] === 'Collision')));
+		assert.deepEqual(imported, area_objects);
+
+		// nothing is left behind if it is cancelled.
+		const controller = new AbortController();
+		const on_progress = ({ message }) => message.includes('doodads') && controller.abort();
+		const cancelled = await call('export_map_area', { ...params, position, radius: 100, name: 'cancelled', folder: 'area' }, { on_progress, signal: controller.signal });
+		assert.deepEqual([cancelled.is_cancelled, cancelled.output], [true, undefined]);
+		assert.ok(!fs.existsSync(path.join(path.dirname(area.output), 'cancelled.blend')));
+
+		await assert.rejects(call('export_map_area', { ...params, position: [16000, 16000], radius: 100 }), { code: 'NOT_FOUND' });
+		await assert.rejects(call('export_map_area', { ...params, position, radius: 5000 }), { code: 'INVALID' });
+		await assert.rejects(call('export_map_area', { ...params, position, radius: 100, name: '..' }), { code: 'INVALID' });
+		await assert.rejects(call('export_map_area', { ...params, map: 'stormwindjail', position, radius: 100 }), { code: 'INVALID' });
 	});
 
 	test('models and map tiles only differ in their units, front and origin', async t => {

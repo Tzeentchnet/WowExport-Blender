@@ -26,6 +26,7 @@ This page covers what the fork adds. For the full feature list, the roadmap and 
 - Has flares, beams and similar parts always face the camera, except on models which are placed in buildings or on maps.
 - Adds empties for attachment points and particle emitters, and the cameras of portraits, if you exported them.
 - Scatters grass, flowers and pebbles over map tiles using the game's own placement data. Density and the amount shown in the viewport can be changed at any time from the sidebar.
+- Adds which file of the game each object on a map is, so that scripts can find or replace them.
 - Imports water, lava and slime, both on map tiles and inside buildings and dungeons ([#488](https://github.com/Kruithne/wow.export/issues/488)).
 - Uses features of Blender 5.2 where available, such as texture animations without keyframes.
 - Can be installed from the Blender screen in the app.
@@ -45,7 +46,7 @@ Models are built in Blender directly, without a glTF file in between. A detailed
 ### AI assistants
 AI assistants such as Claude can use the app for you, with an [MCP](https://modelcontextprotocol.io) server that is included. Ask for something like "export a murloc with all of its skins as a .blend file", and the app opens in the background and does it.
 
-They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. To choose between several of them, they look at a picture with up to 16 at once. Everything stays on your computer: files are only created in your export directory, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
+They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. To choose between several of them, they look at a picture with up to 16 at once. They can also export a part of a map, such as a town, as a single `.blend` file. Everything stays on your computer: files are only created in your export directory, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
 
 ### Previews and map viewer
 - Previews of models show their shine, glows and moving textures, such as lanterns and the glowing eyes of blood elves.

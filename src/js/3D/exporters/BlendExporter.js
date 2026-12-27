@@ -104,6 +104,7 @@ class BlendExporter {
 	 * @param {string} staged_ext - Extension of the format to convert from.
 	 * @param {ExportHelper} helper
 	 * @param {function(string): Promise} write - Exports to the given path, which is in the staging directory.
+	 * To have several map tiles in one file, it exports them to the same directory and returns a list of their paths.
 	 * @param {number[]} [origin] - Position on the map which becomes the origin of the file.
 	 */
 	async export(out, staged_ext, helper, write, origin) {
@@ -136,8 +137,9 @@ class BlendExporter {
 			}
 		});
 
+		let sources;
 		try {
-			await write(staged);
+			sources = await write(staged);
 		} finally {
 			ExportHelper.stagingDirectory = null;
 			staging.set_area(null);
@@ -151,7 +153,8 @@ class BlendExporter {
 
 		// OBJ files are always as the game has them, unlike models which have a writer for this.
 		const { units, front } = ExportSpace.from_settings();
-		const warnings = await this._convert(staged, out, { units, front, origin });
+		const join_tiles = Array.isArray(sources);
+		const warnings = await this._convert(join_tiles ? sources : [staged], out, { units, front, origin, join_tiles });
 		for (const warning of warnings)
 			recorder.warn('%s: %s', path.basename(out), warning);
 
@@ -278,14 +281,14 @@ class BlendExporter {
 	}
 
 	/**
-	 * Convert an exported file to a .blend file.
+	 * Convert exported files to a .blend file.
 	 * @private
-	 * @param {string} source
+	 * @param {string[]} sources
 	 * @param {string} out
 	 * @param {object} settings - See ImportSettings of the extension.
 	 * @returns {Promise<string[]>} warnings
 	 */
-	async _convert(source, out, settings) {
+	async _convert(sources, out, settings) {
 		if (this.process === null)
 			throw new Error('Blender exited unexpectedly');
 
@@ -299,7 +302,7 @@ class BlendExporter {
 		}, CANCEL_INTERVAL);
 
 		try {
-			this._send({ id, source, out, settings });
+			this._send({ id, sources, out, settings });
 			return await result;
 		} finally {
 			clearInterval(cancel);

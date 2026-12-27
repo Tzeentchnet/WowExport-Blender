@@ -29,7 +29,7 @@ On the right-hand side, you'll see numerous options to fine-tune your export.
 The button at the bottom sets what is exported:
 
 - **Export OBJ**: Terrain and models for any 3D software, explained below.
-- **Export Blend**: A `.blend` file for each tile with everything in it, see [KB013](::KB013).
+- **Export Blend**: A `.blend` file for each tile with everything in it, see [KB013](::KB013). Objects at the edge of several selected tiles are only in one of the files.
 - **Export PNG**: One image of the selected tiles, seen from above.
 - **Export Minimap Tiles**: The minimap images of the selected tiles.
 - **Export Raw**: The original files of the game.
@@ -40,7 +40,7 @@ Once exported as OBJ, you will have an `.obj` file which contains the geometry o
 ![terrain](res/KB007_terrain.webp)
 
 ## World Models
-You may have noticed in the above that we exported the world models (WMO/M2) but they didn't import. These models are exported as individual models, and then mapped onto the terrain via a `ModelPlacementInformation.csv` file.
+You may have noticed in the above that we exported the world models (WMO/M2) but they didn't import. These models are exported as individual models, and then mapped onto the terrain via a `ModelPlacementInformation.csv` file. Its `SourceFile` and `FileDataID` columns are the file of the game that each model is from.
 
 If you're using Blender, you can use our extension to import the terrain `.obj` and it will automatically use this `.csv` file to load in all of the models as well. See [KB012](::KB012).
 
@@ -71,7 +71,7 @@ Everything on a map tile is where it is in the world, so tiles fit together. Thi
 
 The height is always Z. If you chose metres, also multiply positions by 0.9144. Models exported with the same settings have the right size and direction for the map.
 
-AI assistants can also move the origin of the file to a place on the map, see [KB018](::KB018).
+AI assistants can also move the origin of the file to a place on the map, or only export what is around it, see [KB018](::KB018).
 
 ## Terrain Texture Quality
 WowExport-Blender offers a number of different quality options for terrain exporting.

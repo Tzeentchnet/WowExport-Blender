@@ -954,7 +954,7 @@
 		{
 			"name": "export_map_tiles",
 			"title": "Export tiles of a map",
-			"description": "Export tiles of a map to files, with the terrain, buildings, plants and everything else on it. A tile usually takes 5 to 30 seconds, but over a minute in recent maps, and can be more than 100 MB, so only export those that are needed. Each one is reported separately, so check which of them are ok and whether there are warnings. The tiles fit together if several are imported.",
+			"description": "Export tiles of a map to files, with the terrain, buildings, plants and everything else on it. A tile usually takes 5 to 30 seconds, but over a minute in recent maps, and can be more than 100 MB, so only export those that are needed. Each one is reported separately, so check which of them are ok and whether there are warnings. The tiles fit together if several are imported. For a town or another place, use export_map_area instead.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1093,6 +1093,142 @@
 					"map",
 					"tiles",
 					"format"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"idempotentHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "export_map_area",
+			"title": "Export a part of a map",
+			"description": "Export everything around a position on a map to a single .blend file, such as a town, no matter which tiles it is on. The position is at the origin of the file. Requires Blender 5.0 or newer. The terrain consists of squares of 33 yards, and has all that are at least partly inside of the radius, along with everything on them. Buildings are complete if a part of them is inside, and some cities are a single building. Usually takes 5 to 60 seconds.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"map": {
+						"type": [
+							"string",
+							"integer"
+						],
+						"description": "Directory of a map, such as azeroth, its ID, or its name if there is only one with this name. See search_maps."
+					},
+					"position": {
+						"type": "array",
+						"items": {
+							"type": "number"
+						},
+						"minItems": 2,
+						"maxItems": 3,
+						"description": "Position in the game, such as that of a place from search_maps. The third number is the height, which is 0 if left out. Files which are exported with the same position fit together, and so do tiles of export_map_tiles which have it as their origin."
+					},
+					"radius": {
+						"type": "number",
+						"minimum": 1,
+						"maximum": 500,
+						"description": "How far to go from the position, in yards. Small towns need about 100 to 150, large ones 200 to 300."
+					},
+					"name": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Name of the file, such as goldshire. It is named after the position if left out."
+					},
+					"terrain_textures": {
+						"type": "string",
+						"enum": [
+							"NONE",
+							"ALPHA_MAPS",
+							"MINIMAP",
+							"LOD",
+							"BAKED_1K",
+							"BAKED_4K",
+							"BAKED_8K",
+							"BAKED_16K"
+						],
+						"description": "ALPHA_MAPS looks the best, and like the game, but only works in Blender. BAKED are images of the terrain in the given size, which work everywhere. MINIMAP is a small image that also shows buildings. LOD is what the game shows in the distance. The setting of the user if left out."
+					},
+					"units": {
+						"type": "string",
+						"enum": [
+							"yards",
+							"metres"
+						],
+						"description": "Units of the file. The radius and position are always in yards, like in the game. The setting of the user if left out."
+					},
+					"front": {
+						"type": "string",
+						"enum": [
+							"+X",
+							"+Y",
+							"-Y"
+						],
+						"description": "Turns the file the same way as models which are exported with this front, so that they fit. The game has +X, where north is at -Y in Blender. With +Y it is at +X, and with -Y at -X. The setting of the user if left out."
+					},
+					"folder": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Folder inside of the export directory to export to, such as my_project/creatures. The export directory itself if left out."
+					},
+					"overwrite": {
+						"type": "boolean",
+						"description": "Whether to replace files which already exist. The setting of the user if left out."
+					},
+					"options": {
+						"type": "object",
+						"description": "What to include. The settings of the user apply to everything that is left out.",
+						"properties": {
+							"buildings": {
+								"type": "boolean",
+								"description": "Include buildings, caves and other large structures."
+							},
+							"building_doodads": {
+								"type": "boolean",
+								"description": "Include the furniture and decoration of buildings."
+							},
+							"doodads": {
+								"type": "boolean",
+								"description": "Include trees, rocks, fences and other objects."
+							},
+							"game_objects": {
+								"type": "boolean",
+								"description": "Include signposts and other objects which players can interact with. Not for RAW."
+							},
+							"foliage": {
+								"type": "boolean",
+								"description": "Include grass and other small plants."
+							},
+							"liquids": {
+								"type": "boolean",
+								"description": "Include water and lava. For OBJ and RAW, these are described in a .json file."
+							},
+							"holes": {
+								"type": "boolean",
+								"description": "Leave out terrain where caves and cellars have their entrance. Not for RAW."
+							},
+							"textures": {
+								"type": "boolean",
+								"description": "Include textures of buildings and objects."
+							},
+							"alpha": {
+								"type": "boolean",
+								"description": "Include the alpha channel of textures."
+							},
+							"collision": {
+								"type": "boolean",
+								"description": "Include collision of buildings and objects, which is in a hidden collection of BLEND files."
+							}
+						},
+						"additionalProperties": false
+					}
+				},
+				"required": [
+					"map",
+					"position",
+					"radius"
 				],
 				"additionalProperties": false
 			},

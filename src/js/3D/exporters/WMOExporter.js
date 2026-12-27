@@ -772,7 +772,7 @@ class WMOExporter {
 			const usePosix = core.config.pathFormat === 'posix';
 			const outDir = path.dirname(out);
 			const csv = new CSVWriter(csvPath);
-			csv.addField('ModelFile', 'PositionX', 'PositionY', 'PositionZ', 'RotationW', 'RotationX', 'RotationY', 'RotationZ', 'ScaleFactor', 'DoodadSet', 'FileDataID');
+			csv.addField('ModelFile', 'PositionX', 'PositionY', 'PositionZ', 'RotationW', 'RotationX', 'RotationY', 'RotationZ', 'ScaleFactor', 'DoodadSet', 'FileDataID', 'SourceFile');
 
 			// Doodad sets.
 			const doodadSets = wmo.doodadSets;
@@ -865,6 +865,7 @@ class WMOExporter {
 								ScaleFactor: doodad.scale,
 								DoodadSet: set.name,
 								FileDataID: fileDataID,
+								SourceFile: listfile.getByIDOrUnknown(fileDataID, '.m2')
 							});
 						} catch (e) {
 							recorder.warn('Failed to load doodad %d for %s: %s', fileDataID, set.name, e.message);
@@ -1262,7 +1263,7 @@ class WMOExporter {
 			const useAbsolute = config.enableAbsoluteCSVPaths;
 			const usePosix = config.pathFormat === 'posix';
 			const csv = new CSVWriter(csvPath);
-			csv.addField('ModelFile', 'PositionX', 'PositionY', 'PositionZ', 'RotationW', 'RotationX', 'RotationY', 'RotationZ', 'ScaleFactor', 'DoodadSet', 'FileDataID');
+			csv.addField('ModelFile', 'PositionX', 'PositionY', 'PositionZ', 'RotationW', 'RotationX', 'RotationY', 'RotationZ', 'ScaleFactor', 'DoodadSet', 'FileDataID', 'SourceFile');
 
 			// doodad sets
 			const doodadSets = wmo.doodadSets;
@@ -1347,6 +1348,7 @@ class WMOExporter {
 								ScaleFactor: doodad.scale,
 								DoodadSet: set.name,
 								FileDataID: fileDataID,
+								SourceFile: listfile.getByIDOrUnknown(fileDataID, '.m2')
 							});
 						} catch (e) {
 							log.write('failed to load doodad %d for %s: %s', fileDataID, set.name, e.message);

@@ -114,8 +114,13 @@ def _convert(job, files):
     compat.set_anisotropic_filter(scene, 'FILTER_16')
 
     settings = ImportSettings(pack_textures=True, **job.get('settings', {}))
-    importer = Importer(settings, scene.collection, files)
-    root = importer.import_file(job['source'])
+    collection = scene.collection
+    if settings.join_tiles:
+        collection = bpy.data.collections.new(os.path.splitext(os.path.basename(job['out']))[0])
+        scene.collection.children.link(collection)
+
+    importer = Importer(settings, collection, files)
+    root = [importer.import_file(source) for source in job['sources']][0]
 
     # everything goes in a collection, so that it can be appended to other files as one.
     if scene.collection.objects:

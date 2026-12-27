@@ -8,6 +8,7 @@ import bpy
 import numpy as np
 
 from . import compat
+from .files import mark_source
 from .geometry import build_mesh
 from .nodes import NodeBuilder
 
@@ -63,7 +64,7 @@ def scatter(tile, info, load_source, collection, space):
     positions, triangles, cells = _terrain_cells(tile, space)
     effect_of = np.array(info['cells'], dtype=np.int64)[cells]
 
-    plants = {}
+    plants, sources = {}, {}
     for effect_id, effect in info['effects'].items():
         doodads = effect['doodads']
         total = sum(doodad['weight'] for doodad in doodads)
@@ -74,6 +75,7 @@ def scatter(tile, info, load_source, collection, space):
         for doodad in doodads:
             ranges = (float(doodad[name]) for name in ('scaleMin', 'scaleMax', 'rotationMin', 'rotationMax'))
             key = (doodad['file'], doodad['followSlope'], *ranges)
+            sources[doodad['file']] = doodad
             density = plants.setdefault(key, np.zeros(len(triangles), dtype=np.float32))
             density[effect_of == int(effect_id)] += amount * doodad['weight'] / total
 
@@ -91,6 +93,7 @@ def scatter(tile, info, load_source, collection, space):
 
         obj = bpy.data.objects.new(mesh.name, mesh)
         obj.parent = tile
+        mark_source(obj, sources[path].get('sourceFile'), sources[path].get('fileDataID'))
         collection.objects.link(obj)
 
         modifier = obj.modifiers.new(GROUP_NAME, 'NODES')

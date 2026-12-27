@@ -13,6 +13,7 @@ const constants = require('../../constants');
 const generics = require('../../generics');
 const listfile = require('../../casc/listfile');
 const log = require('../../log');
+const staging = require('../../staging');
 
 const BufferWrapper = require('../../buffer');
 const BLPFile = require('../../casc/blp');
@@ -364,6 +365,7 @@ class ADTExporter {
 		this.tileID = this.tileY + '_' + this.tileX;
 		this.tileIndex = tileIndex;
 		this.origin = null;
+		this.selection = null;
 	}
 
 	/**
@@ -374,6 +376,35 @@ class ADTExporter {
 	 */
 	setOrigin(origin) {
 		this.origin = origin;
+	}
+
+	/**
+	 * Set which parts of the tile are exported, which are all of them by default.
+	 * @param {TileSelection|undefined} selection - See TileSelection.js.
+	 */
+	setSelection(selection) {
+		this.selection = selection ?? null;
+	}
+
+	/**
+	 * Read which models and buildings are on the tile, without exporting it.
+	 * @returns {Promise<ADTLoader>}
+	 */
+	async loadObjects() {
+		const casc = core.view.casc;
+		const prefix = util.format('world/maps/%s/%s', this.mapDir, this.mapDir);
+
+		let wdt = wdtCache.get(this.mapDir);
+		if (!wdt) {
+			wdt = new WDTLoader(await casc.getFileByName(prefix + '.wdt'));
+			await wdt.load();
+			wdtCache.set(this.mapDir, wdt);
+		}
+
+		const fileDataID = wdt.entries[this.tileIndex].obj0ADT || listfile.getByFilename(prefix + '_' + this.tileID + '_obj0.adt');
+		const adt = new ADTLoader(await casc.getFile(fileDataID));
+		adt.loadObj();
+		return adt;
 	}
 
 	/**
@@ -440,6 +471,10 @@ class ADTExporter {
 		const out = { type: isRawExport ? 'ADT_RAW' : 'ADT_OBJ', path: '' };
 
 		const isWritable = async file => config.overwriteFiles || !await generics.fileExists(file);
+
+		const chunkSelection = this.selection?.chunks;
+		const hasChunk = index => chunkSelection === undefined || chunkSelection.has(index);
+		const selectObjects = objects => this.selection === null ? objects : [...objects].filter(object => this.selection.has_object(object));
 
 		const usePosix = config.pathFormat === 'posix';
 		const prefix = util.format('world/maps/%s/%s', this.mapDir, this.mapDir);
@@ -557,7 +592,8 @@ class ADTExporter {
 			const isAlphaMaps = quality === -1;
 			const isTex0 = quality === -2;
 			const isLargeBake = quality >= 8192;
-			const isSplittingAlphaMaps = isAlphaMaps && core.config.splitAlphaMaps;
+			// the Blender extension can only blend the layers of single chunks.
+			const isSplittingAlphaMaps = isAlphaMaps && (core.config.splitAlphaMaps || staging.contains(objOut));
 			const isSplittingTextures = isLargeBake && core.config.splitLargeTerrainBakes;
 			const includeHoles = core.config.mapsIncludeHoles;
 		
@@ -685,13 +721,16 @@ class ADTExporter {
 				
 					ofs = midX;
 
-					if (isSplittingTextures || isSplittingAlphaMaps) {
-						const objName = this.tileID + '_' + chunkID;
-						const matName = 'tex_' + objName;
-						mtl.addMaterial(matName, matName + '.png');
-						obj.addMesh(objName, indices, matName);
-					} else {
-						obj.addMesh(chunkID, indices, 'tex_' + this.tileID);
+					// the vertices of others stay, so that all indices are the same as in the complete tile.
+					if (hasChunk(chunkIndex)) {
+						if (isSplittingTextures || isSplittingAlphaMaps) {
+							const objName = this.tileID + '_' + chunkID;
+							const matName = 'tex_' + objName;
+							mtl.addMaterial(matName, matName + '.png');
+							obj.addMesh(objName, indices, matName);
+						} else {
+							obj.addMesh(chunkID, indices, 'tex_' + this.tileID);
+						}
 					}
 					chunkMeshes[chunkIndex] = indices;
 
@@ -796,6 +835,9 @@ class ADTExporter {
 							return;
 
 						helper.setCurrentTaskValue(chunkIndex);
+
+						if (!hasChunk(chunkIndex))
+							continue;
 
 						const texChunk = texAdt.texChunks[chunkIndex];
 						const rootChunk = rootAdt.chunks[chunkIndex];
@@ -1178,6 +1220,12 @@ class ADTExporter {
 
 								helper.setCurrentTaskValue(chunkID);
 
+								// a single image is baked completely, as the edges of its parts are blended with each other.
+								if (isSplittingTextures && !hasChunk((x * 16) + y)) {
+									chunkID++;
+									continue;
+								}
+
 								const ofsX = -deltaX - (CHUNK_SIZE * 7.5) + (y * CHUNK_SIZE);
 								const ofsY = -deltaY - (CHUNK_SIZE * 7.5) + (x * CHUNK_SIZE);
 
@@ -1357,7 +1405,7 @@ class ADTExporter {
 			const csvPath = path.join(dir, 'adt_' + this.tileID + '_ModelPlacementInformation.csv');
 			if (config.overwriteFiles || !await generics.fileExists(csvPath)) {
 				const csv = new CSVWriter(csvPath);
-				csv.addField('ModelFile', 'PositionX', 'PositionY', 'PositionZ', 'RotationX', 'RotationY', 'RotationZ', 'RotationW', 'ScaleFactor', 'ModelId', 'Type', 'FileDataID', 'DoodadSetIndexes', 'DoodadSetNames');
+				csv.addField('ModelFile', 'PositionX', 'PositionY', 'PositionZ', 'RotationX', 'RotationY', 'RotationZ', 'RotationW', 'ScaleFactor', 'ModelId', 'Type', 'FileDataID', 'DoodadSetIndexes', 'DoodadSetNames', 'SourceFile');
 
 				// There can be hundreds of the same object, which all fail for the same reason.
 				const failedObjects = new Set();
@@ -1434,11 +1482,12 @@ class ADTExporter {
 								RotationZ: rotation[2],
 								RotationW: rotation[3],
 								ScaleFactor: model.Scale ?? (model.scale !== undefined ? model.scale / 1024 : 1),
-								ModelId: model.uniqueId ?? 0,
+								ModelId: model.uniqueId ?? model.ID,
 								Type: csvName,
 								FileDataID: fileDataID,
 								DoodadSetIndexes: 0,
-								DoodadSetNames: ''
+								DoodadSetNames: '',
+								SourceFile: listfile.getByIDOrUnknown(fileDataID, '.m2')
 							});
 						} catch (e) {
 							warnFailedObject(fileName, fileDataID, e);
@@ -1447,22 +1496,23 @@ class ADTExporter {
 				};
 
 				if (config.mapsIncludeGameObjects === true && gameObjects !== undefined && gameObjects.size > 0)
-					await exportObjects('game objects', gameObjects, 'gobj');
+					await exportObjects('game objects', selectObjects(gameObjects), 'gobj');
 
 				if (config.mapsIncludeM2)
-					await exportObjects('doodads', objAdt.models, 'm2');
+					await exportObjects('doodads', selectObjects(objAdt.models), 'm2');
 
 				if (config.mapsIncludeWMO) {
-					log.write('Exporting %d WMOs for ADT...', objAdt.worldModels.length);
+					const worldModels = selectObjects(objAdt.worldModels);
+					log.write('Exporting %d WMOs for ADT...', worldModels.length);
 
 					helper.setCurrentTaskName('Tile ' + this.tileID + ', WMO objects');
-					helper.setCurrentTaskMax(objAdt.worldModels.length);
+					helper.setCurrentTaskMax(worldModels.length);
 
 					const setNameCache = new Map();
 
 					let worldModelIndex = 0;
 					const usingNames = !!objAdt.wmoNames;
-					for (const model of objAdt.worldModels) {
+					for (const model of worldModels) {
 						const doodadSets = objAdt.getDoodadSets(model);
 						helper.setCurrentTaskValue(worldModelIndex++);
 
@@ -1545,7 +1595,8 @@ class ADTExporter {
 								Type: 'wmo',
 								FileDataID: fileDataID,
 								DoodadSetIndexes: doodadSets.join(','),
-								DoodadSetNames: doodadSets.map(e => doodadNames[e]).join(',')
+								DoodadSetNames: doodadSets.map(e => doodadNames[e]).join(','),
+								SourceFile: listfile.getByIDOrUnknown(fileDataID, '.wmo')
 							});
 						} catch (e) {
 							warnFailedObject(fileName, fileDataID, e);
@@ -1571,6 +1622,9 @@ class ADTExporter {
 			}
 
 			const enhancedLiquidChunks = rootAdt.liquidChunks.map((chunk, chunkIndex) => {
+				if (!hasChunk(chunkIndex))
+					return null;
+
 				if (!chunk || !chunk.instances)
 					return chunk;
 
@@ -1621,9 +1675,9 @@ class ADTExporter {
 			
 			log.write('Exporting foliage to %s', foliageDir);
 
-			for (const chunk of texAdt.texChunks) {
+			for (const [chunkIndex, chunk] of texAdt.texChunks.entries()) {
 				// Skip chunks that have no layers?
-				if (!chunk.layers)
+				if (!chunk.layers || !hasChunk(chunkIndex))
 					continue;
 
 				for (const layer of chunk.layers) {
@@ -1661,6 +1715,7 @@ class ADTExporter {
 							doodads.push({
 								file: 'foliage/' + ExportHelper.replaceExtension(getFoliageFileName(modelID), '.obj'),
 								fileDataID: modelID,
+								sourceFile: listfile.getByIDOrUnknown(modelID, '.m2'),
 								weight: groundEffectTexture.DoodadWeight?.[doodadIndex] ?? 1,
 								followSlope: (groundEffectDoodad.Flags & 0x1) === 0x1,
 								scaleMin: groundEffectDoodad.Size_variation_min ?? 1,

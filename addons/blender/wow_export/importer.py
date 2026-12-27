@@ -15,7 +15,7 @@ import numpy as np
 from mathutils import Euler, Matrix, Quaternion
 
 from . import foliage, materials, rig, skins
-from .files import DiskFiles
+from .files import DiskFiles, mark_source
 from .geometry import add_vertex_groups, build_mesh, to_z_up
 from .gltf_reader import Gltf
 from .gltf_scene import read_gltf_scene
@@ -62,6 +62,9 @@ class ImportSettings:
     front: str = '+X'
     origin: tuple | None = None
 
+    # also only for those, if they are for a part of a map rather than its tiles.
+    join_tiles: bool = False
+
     @classmethod
     def from_operator(cls, operator):
         return cls(**{f.name: getattr(operator, f.name) for f in fields(cls) if hasattr(operator, f.name)})
@@ -72,6 +75,7 @@ class Placement:
     model: 'Model'
     matrix: Matrix
     set_name: str = ''
+    source: tuple = ()
 
 
 @dataclass
@@ -121,6 +125,7 @@ class Importer:
         self.images = {}
         self.plants = {}
         self.terrain = {}
+        self.map_collections = {}
         self.placed_ids = set()
         self.warnings = []
         self.objects = []
@@ -164,6 +169,14 @@ class Importer:
         collection = bpy.data.collections.new(name)
         parent.children.link(collection)
         return collection
+
+    def _map_collection(self, root, label):
+        """The collection for one kind of object on a map. Tiles have the same if they have been joined."""
+        key = root.name, label
+        if key not in self.map_collections:
+            self.map_collections[key] = self._child_collection(root, label)
+
+        return self.map_collections[key]
 
     def _image(self, path):
         # terrain repeats the same few textures in every chunk, and Blender compares
@@ -224,7 +237,9 @@ class Importer:
 
                 target = sets[child.set_name]
 
-            self._place(child.model, child.matrix, obj, target, collision=collision)
+            placed = self._place(child.model, child.matrix, obj, target, collision=collision)
+            if child.source:
+                mark_source(placed, *child.source)
 
         return obj
 
@@ -494,7 +509,8 @@ class Importer:
             rotation = Quaternion([_number(row[f'Rotation{axis}']) for axis in 'WXYZ'])
             position = [_number(row[f'Position{axis}']) for axis in 'XYZ']
             matrix = self.space.matrix(Matrix.LocRotScale(position, rotation, (_scale(row),) * 3))
-            placements.append(Placement(model, matrix, row.get('DoodadSet') or ''))
+            source = row.get('SourceFile'), row.get('FileDataID')
+            placements.append(Placement(model, matrix, row.get('DoodadSet') or '', source))
 
         return placements
 
@@ -517,13 +533,18 @@ class Importer:
         base_dir, file_name = os.path.split(path)
         name = os.path.splitext(file_name)[0]
 
-        root = self._child_collection(self.collection, name)
-        tile = self._place(self._load_model(path), Matrix.Identity(4), None, root)
+        root = self.collection if settings.join_tiles else self._child_collection(self.collection, name)
+        try:
+            tile = self._place(self._load_model(path), Matrix.Identity(4), None, root)
+        except EmptyObjError:
+            # a part of a tile can be nothing but the entrance of a cave.
+            tile = bpy.data.objects.new(name, None)
+            root.objects.link(tile)
 
         if settings.import_liquid:
             self._import_liquid(os.path.join(base_dir, name.replace('adt_', 'liquid_', 1) + '.json'), tile, root)
 
-        if settings.import_foliage:
+        if settings.import_foliage and tile.type == 'MESH':
             self._import_foliage(os.path.join(base_dir, name.replace('adt_', 'foliage_', 1) + '.json'), base_dir, tile, root)
 
         csv_path = os.path.join(base_dir, name + '_ModelPlacementInformation.csv')
@@ -535,10 +556,9 @@ class Importer:
             'wmo': ('WMOs', settings.import_wmo),
             'gobj': ('GameObjects', settings.import_gobj),
         }
-        collections = {}
         missing = set()
         # there are hundreds, which would cover everything else if they were visible.
-        collision = self._child_collection(root, 'Collision') if settings.import_collision else None
+        collision = self._map_collection(root, 'Collision') if settings.import_collision else None
 
         for row in self._read_csv(csv_path):
             kind = (row.get('Type') or '').strip().lower()
@@ -557,16 +577,18 @@ class Importer:
                 continue
 
             self.placed_ids.add(unique)
-            if kind not in collections:
-                collections[kind] = self._child_collection(root, label)
-
             matrix = _game_object_matrix(row, self.space) if kind == 'gobj' else _placement_matrix(row, self.space)
-            self._place(model, self.space.matrix(matrix), tile, collections[kind], collision=collision)
+            obj = self._place(model, self.space.matrix(matrix), tile, self._map_collection(root, label), collision=collision)
+
+            # those of game objects are from a table, and can be the same as one of the map.
+            id_name = 'wow_game_object_id' if kind == 'gobj' else 'wow_placement_id'
+            mark_source(obj, row.get('SourceFile'), row.get('FileDataID'), **{id_name: row.get('ModelId')})
 
         if collision is not None:
             if collision.objects:
                 hide_collection(bpy.context.view_layer, collision)
             else:
+                del self.map_collections[root.name, 'Collision']
                 bpy.data.collections.remove(collision)
 
         return tile
@@ -665,7 +687,7 @@ class Importer:
 
             return self.plants[file]
 
-        foliage.scatter(tile, info, load_source, self._child_collection(root, 'Foliage'), self.space)
+        foliage.scatter(tile, info, load_source, self._map_collection(root, 'Foliage'), self.space)
 
     def _import_liquid(self, path, tile, root):
         surfaces = {}
@@ -680,7 +702,7 @@ class Importer:
         if not surfaces:
             return
 
-        collection = self._child_collection(root, 'Liquids')
+        collection = self._map_collection(root, 'Liquids')
         for (liquid_type, category), pieces in surfaces.items():
             mesh, _ = self._liquid_mesh(f'Liquid_Type_{liquid_type}', liquid_type, category, pieces)
             obj = bpy.data.objects.new(mesh.name, mesh)

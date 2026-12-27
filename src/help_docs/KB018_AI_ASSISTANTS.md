@@ -1,4 +1,4 @@
-! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets units metres front origin
+! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets units metres front origin town area
 # KB018: AI Assistants
 AI assistants such as Claude can use WowExport-Blender for you. Describe what you want, for example:
 
@@ -7,6 +7,7 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Export Archmage Arugal and Fenrus with their animations."
 - "Export all mounts and pets from Icecrown Citadel as .blend files."
 - "Export Goldshire as a .blend file, with the best looking terrain."
+- "Export everything within 200 yards of Gadgetzan to one .blend file."
 - "Export three wolves for my game, in metres and facing -Y."
 - "Export the icons of all swords as PNG files."
 - "Find a texture for a muddy road that fits Hyjal."
@@ -64,7 +65,9 @@ Your assistant finds zones, towns and dungeons by name, and exports the map tile
 
 It can choose everything that you can in the `Maps` tab, see [KB007](::KB007), but only exports maps as `.blend`, OBJ or raw files.
 
-Maps are often far away from the origin of the file, as this is where they are in the world. Ask for the origin to be at the tile or at a position in the game instead, which is only possible for `.blend` files. If you need more tiles later, ask for the same origin, so that they fit.
+To get a town or another place without the rest of its map tiles, ask for everything around it, up to 500 yards away. This is a single `.blend` file with the place at its origin, no matter which tiles it is on. Terrain consists of squares of 33 yards, so its edge is not perfectly round, and buildings are always complete.
+
+Map tiles are often far away from the origin of the file, as this is where they are in the world. Ask for the origin to be at the tile or at a position in the game instead, which is only possible for `.blend` files. If you need more tiles later, ask for the same origin, so that they fit.
 
 ## Units and Front
 Your assistant can export in metres instead of yards, and choose which way models face. If you do not mention this, `Units of Exports` and `Front of Exports` in the settings are used. OBJ, STL and raw files always have those of the game. See [KB014](::KB014) for models, and [KB007](::KB007) for which way is north on maps.

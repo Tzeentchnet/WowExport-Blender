@@ -19,6 +19,7 @@ const ADTLoader = require('../3D/loaders/ADTLoader');
 const ExportHelper = require('../casc/export-helper');
 const BlendExporter = require('../3D/exporters/BlendExporter');
 const WMOExporter = require('../3D/exporters/WMOExporter');
+const { select_unique_objects } = require('../3D/exporters/TileSelection');
 const WMOLoader = require('../3D/loaders/WMOLoader');
 const TiledPNGWriter = require('../tiled-png-writer');
 const PNGWriter = require('../png-writer');
@@ -627,11 +628,16 @@ module.exports = {
 			// shared by all tiles, as they often use the same WMOs.
 			WMOExporter.clearCache();
 
-			for (const index of export_tiles) {
+			const tiles = export_tiles.map(index => new ADTExporter(selected_map_id, selected_map_dir, index));
+
+			// for OBJ files, whatever imports them knows which objects are in several tiles.
+			const selections = as_blend ? await select_unique_objects(tiles, helper) : null;
+
+			for (const adt of tiles) {
 				if (helper.isCancelled())
 					break;
 
-				const adt = new ADTExporter(selected_map_id, selected_map_dir, index);
+				adt.setSelection(selections?.get(adt));
 
 				const game_objects = this.$core.view.config.mapsIncludeGameObjects === true
 					? await get_tile_game_objects(selected_map_id, adt.tileX, adt.tileY)

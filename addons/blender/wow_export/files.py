@@ -1,10 +1,20 @@
 # SPDX-FileCopyrightText: 2026 Tzeentchnet
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Where the importer reads exported files from."""
+"""Where the importer reads exported files from, and what they are in the game."""
 
 import os
 
 from . import materials
+
+
+def mark_source(obj, file, file_data_id, **ids):
+    """Add which file of the game an object is, so that scripts can find it. Older exports do not have all of this."""
+    if file:
+        obj['wow_file'] = file
+
+    for name, value in {'wow_file_data_id': file_data_id, **ids}.items():
+        if value and int(value) > 0:
+            obj[name] = int(value)
 
 
 class DiskFiles:

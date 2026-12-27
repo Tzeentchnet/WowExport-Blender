@@ -15,7 +15,7 @@ Click on the arrow of the export button, and choose `Export Blend`. Then export 
 - Opacity, tint and events of animations are included with the animations, see [KB012](::KB012).
 - If you enabled `Export cameras`, press `Numpad 0` to look through the camera of the model.
 - Buildings include the doodad sets you selected.
-- Map tiles are exported to one file each, with everything you enabled in the sidebar. For the best looking terrain, set `Terrain Texture Quality` to `Alpha Maps`.
+- Map tiles are exported to one file each, with everything you enabled in the sidebar. If you export neighbouring tiles together, objects at their edges are only in one of the files. For the best looking terrain, set `Terrain Texture Quality` to `Alpha Maps`.
 - Collision of buildings is included if `Export Model Collision` is enabled in the settings. Map tiles also have that of all other objects, in a hidden collection. Click on the eye next to `Collision` in the Outliner to show it.
 - Everything is in yards and faces +X, as in the game. To change this, use `Units of Exports` and `Front of Exports` in the settings, see [KB014](::KB014) for models and [KB007](::KB007) for maps.
 
