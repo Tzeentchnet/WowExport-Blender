@@ -1,3 +1,8 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const core = require('../core');
 const constants = require('../constants');
 const listfile = require('../casc/listfile');
@@ -425,6 +430,12 @@ module.exports = {
 				const dt = Math.min(now - this._last_time, 0.1);
 				this._last_time = now;
 
+				if (core.view.isMinimized) {
+					this._load_map();
+					requestAnimationFrame(frame);
+					return;
+				}
+
 				this._controls.update(dt);
 				this._gl_ctx.clear(true, true);
 
@@ -536,6 +547,17 @@ module.exports = {
 			};
 
 			requestAnimationFrame(frame);
+		},
+
+		/**
+		 * Continue to load what is around the camera, without drawing anything.
+		 */
+		_load_map() {
+			const cam = this._camera.position;
+			this._terrain?.update(cam);
+			this._liquid_renderer?.update();
+			this._wmo_renderer?.update(cam);
+			this._m2_renderer?.update(cam);
 		},
 
 		_stop_render_loop() {

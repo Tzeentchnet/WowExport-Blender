@@ -488,6 +488,11 @@ document.addEventListener('click', function(e) {
 	modules.register_components(app);
 	app.mount('#container');
 
+	// systems differ in what they report when a window is opened again, but not in that it gets the focus.
+	win.on('minimize', () => core.view.isMinimized = true);
+	for (const event of ['restore', 'maximize', 'focus'])
+		win.on(event, () => core.view.isMinimized = false);
+
 	// dynamic interface scaling for smaller displays
 	const SCALE_THRESHOLD_W = 1120;
 	const SCALE_THRESHOLD_H = 700;

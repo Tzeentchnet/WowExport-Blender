@@ -132,7 +132,25 @@ module.exports = {
 			if (activeRenderer)
 				render_worn_models(activeRenderer, worn_models, worn_delta, this.camera.view_matrix, this.camera.projection_matrix);
 
-			requestAnimationFrame(() => this.render());
+			this.frame_request = requestAnimationFrame(() => this.render());
+		},
+
+		/**
+		 * Start drawing, unless nobody would see it. Can be called at any time.
+		 */
+		start_rendering: function() {
+			if (this.isRendering || core.view.isMinimized || !this.$el.isConnected)
+				return;
+
+			// animations would otherwise skip ahead by the time it was not drawing.
+			this.lastTime = undefined;
+			this.isRendering = true;
+			this.render();
+		},
+
+		stop_rendering: function() {
+			this.isRendering = false;
+			cancelAnimationFrame(this.frame_request);
 		},
 
 		recreate_controls: function() {
@@ -259,7 +277,8 @@ module.exports = {
 			core.view.$watch('config.modelViewerOrthographic', () => {
 				this.camera.orthographic = core.view.config.modelViewerOrthographic;
 				this.camera.update_projection();
-			})
+			}),
+			core.view.$watch('isMinimized', is_minimized => is_minimized ? this.stop_rendering() : this.start_rendering())
 		);
 
 		if (this.context.useCharacterControls) {
@@ -276,6 +295,10 @@ module.exports = {
 			const width = rect.width;
 			const height = rect.height;
 
+			// tabs have no size while another one is open, see activated().
+			if (width === 0 || height === 0)
+				return;
+
 			canvas.width = width * window.devicePixelRatio;
 			canvas.height = height * window.devicePixelRatio;
 			canvas.style.width = width + 'px';
@@ -290,13 +313,26 @@ module.exports = {
 		this.onResize();
 		window.addEventListener('resize', this.onResize);
 
-		// start render loop
-		this.isRendering = true;
-		this.render();
+		this.start_rendering();
+	},
+
+	/**
+	 * Invoked when the tab is opened again (keep-alive).
+	 */
+	activated: function() {
+		this.onResize();
+		this.start_rendering();
+	},
+
+	/**
+	 * Invoked when another tab is opened (keep-alive).
+	 */
+	deactivated: function() {
+		this.stop_rendering();
 	},
 
 	beforeUnmount: function() {
-		this.isRendering = false;
+		this.stop_rendering();
 		this.controls.dispose();
 		this.grid_renderer.dispose();
 		this.shadow_renderer?.dispose();
