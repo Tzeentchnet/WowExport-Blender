@@ -158,6 +158,9 @@ Download the [latest release](https://github.com/Tzeentchnet/WowExport-Blender/r
 | Linux | `WowExport-Blender-linux-x64` |
 | macOS (Apple Silicon) | `WowExport-Blender-osx-arm64` |
 
+> [!NOTE]
+> The files for macOS are built separately, so they can be added to a release later than the others. Until then, use the last of the [earlier releases](https://github.com/Tzeentchnet/WowExport-Blender/releases) that has them, or [build it yourself](#building-from-source).
+
 Extract the whole archive and run the installer inside it. Macs with an Intel processor are not supported. The files starting with `portable` can be used without installing. The app is not signed with a paid certificate, so your system may warn you about it.
 
 Then choose **Install Blender Add-on** from the top-right menu of the app.
