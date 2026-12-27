@@ -16,7 +16,7 @@ Click on the arrow of the export button, and choose `Export Blend`. Then export 
 - If you enabled `Export cameras`, press `Numpad 0` to look through the camera of the model.
 - Buildings include the doodad sets you selected.
 - Map tiles are exported to one file each, with everything you enabled in the sidebar. For the best looking terrain, set `Terrain Texture Quality` to `Alpha Maps`.
-- Collision of buildings is included if `Export Model Collision` is enabled in the settings.
+- Collision of buildings is included if `Export Model Collision` is enabled in the settings. Map tiles also have that of all other objects, in a hidden collection. Click on the eye next to `Collision` in the Outliner to show it.
 
 The first file takes a few seconds longer, while Blender starts.
 

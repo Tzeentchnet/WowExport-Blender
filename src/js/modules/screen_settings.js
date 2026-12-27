@@ -178,7 +178,7 @@ module.exports = {
 			<div>
 				<h1>Export Model Collision</h1>
 				<p>If enabled, M2 and WMO models exported as OBJ or STL will also have their collision exported into a .phys.obj or .phys.stl file.</p>
-				<p>For WMOs, this also applies to glTF, and .blend files will include the collision.</p>
+				<p>For WMOs, this also applies to glTF, and .blend files will include the collision. Those of map tiles also have that of all other objects.</p>
 				<label class="ui-checkbox">
 					<input type="checkbox" v-model="$core.view.configEdit.modelsExportCollision"/>
 					<span>Enable</span>

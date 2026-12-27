@@ -1,5 +1,6 @@
 ## Unreleased
 - Fixed terrain being lit from the wrong side in exports of maps, which made some mountains black in renders. Maps have to be exported again for this.
+- Fixed collision of buildings and objects missing from map tiles in Blender, even if `Export Model Collision` is enabled. It is in a hidden collection.
 
 ## 0.3.3 (26-12-2026)
 - Added a `Mounts & Pets` tab with everything players can collect. It can be filtered by where they come from, by type of mount and by family of pet, shows this next to the preview, and has a list of looks for those with more than one.

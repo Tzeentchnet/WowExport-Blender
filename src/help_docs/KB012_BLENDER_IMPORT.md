@@ -27,7 +27,7 @@ The import dialog has these sections. The most useful options are:
 - `Billboards`: Has flares, beams and similar parts always face the camera, see below.
 - `Particle Emitters`: Adds empties with the settings of particle effects, if they were exported. See below.
 - `Cameras`: Adds the cameras of the game, if they were exported.
-- `Collision`: Adds the collision as a wireframe that is not rendered, if it was exported.
+- `Collision`: Adds the collision as a wireframe that is not rendered, if it was exported. For map tiles, it is in a collection which is hidden at first.
 - `Separate Geosets`: Creates one object for each part of the model, such as hairstyles and gloves.
 
 **Materials**

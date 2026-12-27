@@ -75,12 +75,30 @@ class Model:
     mesh: bpy.types.Mesh
     used: np.ndarray
     groups: list
+    path: str = ''
     children: list = field(default_factory=list)
 
 
 def collision_path(path):
     """Where the collision of a model is exported to."""
     return os.path.splitext(path)[0] + '.phys.obj'
+
+
+def layer_collections(parent):
+    """All collections of a view layer below another one, which have what is only true for this view layer."""
+    for child in parent.children:
+        yield child
+        yield from layer_collections(child)
+
+
+def hide_collection(view_layer, collection):
+    """Hide a collection, the same as the eye in the Outliner.
+
+    With the other ways, Blender does not update the objects in it. Scripts would get wrong positions.
+    """
+    for layer in layer_collections(view_layer.layer_collection):
+        if layer.collection == collection:
+            layer.hide_viewport = True
 
 
 class Importer:
@@ -91,6 +109,7 @@ class Importer:
         self.files = files or DiskFiles()
         self.collection = collection or bpy.context.collection
         self.models = {}
+        self.collisions = {}
         self.materials = {}
         self.images = {}
         self.plants = {}
@@ -162,12 +181,10 @@ class Importer:
         text = io.StringIO(self.files.read(path).decode('utf-8'), newline='')
         return csv.DictReader(text, delimiter=';')
 
-    def _place(self, model, matrix, parent, collection, by_set=False):
+    def _create_object(self, model, parent, collection):
         obj = bpy.data.objects.new(model.name, model.mesh)
         obj.parent = parent
-        obj.matrix_basis = matrix
         collection.objects.link(obj)
-        self.objects.append(obj)
 
         if self.settings.geoset_groups and model.groups:
             if model.mesh.users == 1:
@@ -178,6 +195,17 @@ class Importer:
                     if len(triangles):
                         obj.vertex_groups.new(name=name)
 
+        return obj
+
+    def _place(self, model, matrix, parent, collection, by_set=False, collision=None):
+        """collision is the collection for that of the model and its children, which is left out otherwise."""
+        obj = self._create_object(model, parent, collection)
+        obj.matrix_basis = matrix
+        self.objects.append(obj)
+
+        if collision is not None and model.path:
+            self._import_collision(model.path, model.name, obj, collision)
+
         sets = {}
         for child in model.children:
             target = collection
@@ -187,36 +215,37 @@ class Importer:
 
                 target = sets[child.set_name]
 
-            self._place(child.model, child.matrix, obj, target)
+            self._place(child.model, child.matrix, obj, target, collision=collision)
 
         return obj
 
-    def _import_collision(self, model_path, name, root, collection):
+    def _import_collision(self, model_path, name, parent, collection):
         path = collision_path(model_path)
-        if not self.settings.import_collision or not self.files.exists(path):
+        if not self.settings.import_collision:
             return
 
+        if path not in self.collisions:
+            self.collisions[path] = self._read_collision(path, f'{name}_Collision') if self.files.exists(path) else None
+
+        model = self.collisions[path]
+        if model is not None:
+            obj = self._create_object(model, parent, collection)
+            obj.display_type = 'WIRE'
+            obj.hide_render = True
+
+    def _read_collision(self, path, name):
         try:
             source = read_obj(self.files.read(path))
         except EmptyObjError:
-            return
+            return None
         except ValueError as error:
             self.warn(f'could not read {os.path.basename(path)}: {error}')
-            return
+            return None
 
-        name = f'{name}_Collision'
         parts = [(group.triangles, None) for group in source.groups]
         mesh, used = build_mesh(name, to_z_up(source.positions), None, (), parts)
         mesh.materials.clear()
-
-        obj = bpy.data.objects.new(name, mesh)
-        obj.parent = root
-        obj.display_type = 'WIRE'
-        obj.hide_render = True
-        collection.objects.link(obj)
-
-        if self.settings.geoset_groups:
-            add_vertex_groups(obj, used, [(group.name, group.triangles) for group in source.groups])
+        return Model(name, mesh, used, [(group.name, group.triangles) for group in source.groups])
 
     # -- OBJ ----------------------------------------------------------------
 
@@ -268,6 +297,7 @@ class Importer:
             models.append(Model(model_name, mesh, used, [(group.name, group.triangles) for group, _ in batch]))
 
         model = models[0]
+        model.path = path
         model.children = [Placement(geoset, Matrix.Identity(4)) for geoset in models[1:]]
 
         if self.settings.import_wmo_sets and has_doodads:
@@ -498,6 +528,8 @@ class Importer:
         }
         collections = {}
         missing = set()
+        # there are hundreds, which would cover everything else if they were visible.
+        collision = self._child_collection(root, 'Collision') if settings.import_collision else None
 
         for row in self._read_csv(csv_path):
             kind = (row.get('Type') or '').strip().lower()
@@ -520,7 +552,13 @@ class Importer:
                 collections[kind] = self._child_collection(root, label)
 
             matrix = _game_object_matrix(row) if kind == 'gobj' else _placement_matrix(row)
-            self._place(model, matrix, tile, collections[kind])
+            self._place(model, matrix, tile, collections[kind], collision=collision)
+
+        if collision is not None:
+            if collision.objects:
+                hide_collection(bpy.context.view_layer, collision)
+            else:
+                bpy.data.collections.remove(collision)
 
         return tile
 

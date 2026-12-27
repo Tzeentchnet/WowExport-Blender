@@ -11,7 +11,9 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { require_source, start, preload } = require('./headless');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const { ROOT, require_source, start, preload } = require('./headless');
 
 const GAME_PATH = process.env.TEST_GAME_PATH;
 const MURLOC = 'creature/murloc2/murloc2.m2';
@@ -23,6 +25,33 @@ const MECHANOCAT = 'mount:1239';
 
 // Goldshire
 const TILE = '31_49';
+
+// lists the objects of .blend files, and then those which the extension adds when importing the first of them.
+const LIST_OBJECTS = `
+import json, sys
+import bpy
+
+directory, *files = sys.argv[sys.argv.index('--') + 1:]
+sys.path.insert(0, directory)
+sys.dont_write_bytecode = True
+from wow_export import ui
+
+def list_objects():
+    bpy.context.view_layer.update()
+    print('OBJECTS ' + json.dumps([{
+        'name': obj.name, 'mesh': obj.data and obj.data.name, 'collections': [collection.name for collection in obj.users_collection],
+        'is_visible': obj.visible_get(), 'is_rendered': not obj.hide_render,
+        'is_at_parent': obj.parent is not None and obj.matrix_world == obj.parent.matrix_world,
+    } for obj in bpy.context.scene.objects]), flush=True)
+
+for file in files:
+    bpy.ops.wm.open_mainfile(filepath=file, load_ui=False)
+    list_objects()
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+ui._append_blend(bpy.context, files[0])
+list_objects()
+`;
 
 describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' }, () => {
 	let core;
@@ -394,6 +423,33 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		// it has a few sharp edges, where a normal is for triangles in very different directions.
 		assert.ok(cosines.length > 60000 && cosines.every(Number.isFinite));
 		assert.ok(cosines.filter(cosine => cosine < 0.5).length < 10);
+	});
+
+	test('map tiles in .blend files have the collision of what is on them', async t => {
+		const [install] = await require_source('blender').find_supported_installations();
+		if (install === undefined)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		const files = [];
+		for (const collision of [true, false]) {
+			const options = { collision, textures: false, doodads: false, foliage: false, liquids: false, buildings: true, building_doodads: true, game_objects: true };
+			const report = await call('export_map_tiles', { map: 'azeroth', tiles: [TILE], format: 'BLEND', terrain_textures: 'NONE', folder: 'collision_' + collision, options });
+			files.push(report.results[0].output);
+		}
+
+		const args = ['--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', LIST_OBJECTS, '--', path.join(ROOT, 'addons', 'blender'), ...files];
+		const { stdout } = await promisify(execFile)(install.executable, args, { maxBuffer: 64 * 1024 * 1024 });
+		const [complete, plain, imported] = stdout.split('\n').filter(line => line.startsWith('OBJECTS ')).map(line => JSON.parse(line.substring(8)));
+
+		const is_collision = object => object.mesh.endsWith('_Collision');
+		const collision = complete.filter(is_collision);
+		assert.ok(collision.length > 100);
+		assert.ok(new Set(collision.map(object => object.mesh)).size < collision.length);
+		assert.ok(collision.every(object => object.collections.join() === 'Collision' && object.is_at_parent && !object.is_visible && !object.is_rendered));
+
+		assert.deepEqual(complete.filter(object => !is_collision(object)), plain);
+		assert.ok(plain.every(object => object.is_visible));
+		assert.deepEqual(imported, complete);
 	});
 
 	test('creatures have their own skin and name', async () => {

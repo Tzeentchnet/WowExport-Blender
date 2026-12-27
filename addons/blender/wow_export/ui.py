@@ -11,7 +11,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProp
 from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
 
 from . import compat, foliage, rig, skins
-from .importer import Importer, ImportSettings, collision_path
+from .importer import Importer, ImportSettings, collision_path, hide_collection, layer_collections
 
 
 def last_export_path():
@@ -43,9 +43,16 @@ def _append_blend(context, path):
 
     root = None
     for scene in target.scenes:
+        # this is not part of the collections themselves.
+        layers = [layer for view_layer in scene.view_layers for layer in layer_collections(view_layer.layer_collection)]
+        hidden = [layer.collection for layer in layers if layer.hide_viewport]
+
         for collection in scene.collection.children:
             context.collection.children.link(collection)
             root = root or next((obj for obj in collection.all_objects if obj.parent is None), None)
+
+        for collection in hidden:
+            hide_collection(context.view_layer, collection)
 
         bpy.data.scenes.remove(scene)
 

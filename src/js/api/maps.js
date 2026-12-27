@@ -59,7 +59,7 @@ const MAP_OPTIONS = {
 	holes: { settings: ['mapsIncludeHoles'], formats: CONVERTED_FORMATS, description: 'Leave out terrain where caves and cellars have their entrance. Not for RAW.' },
 	textures: { ...MODEL_OPTIONS.textures, formats: MAP_FORMATS, description: 'Include textures of buildings and objects.' },
 	alpha: MODEL_OPTIONS.alpha,
-	collision: { ...MODEL_OPTIONS.collision, formats: CONVERTED_FORMATS, description: 'Include collision of buildings and objects.' },
+	collision: { ...MODEL_OPTIONS.collision, formats: CONVERTED_FORMATS, description: 'Include collision of buildings and objects, which is in a hidden collection of BLEND files.' },
 	related_files: { ...MODEL_OPTIONS.related_files, description: 'Include the files which buildings and objects consist of, such as their textures and skeletons, if the format is RAW.' }
 };
 
