@@ -1,4 +1,4 @@
-## Unreleased
+## 0.3.4 (26-12-2026)
 - Added pictures for AI assistants. They can look at up to 16 models, creatures, NPCs, mounts, pets or textures at once, and choose between them without exporting any.
 - Added `Units of Exports` and `Front of Exports` to the settings, to export in metres instead of yards, and with models facing +Y or -Y instead of +X. They are for models in .blend, glTF and GLB files, and for map tiles in .blend files. AI assistants can choose them for each export.
 - Added a choice of the origin for map tiles which AI assistants export as .blend files. Without it, they can be thousands of yards away from the center of the scene.
@@ -10,6 +10,7 @@
 - Added more details about maps for AI assistants. For map tiles or the surroundings of a place, they can look up which textures the ground has, how many buildings and objects there are, how high it is, and how much is below water, without exporting anything.
 - Added a UV map to water and other liquids in Blender, for using your own textures.
 - Added which file of the game each object is to buildings and map tiles in Blender, as custom properties. Scripts can use them to find or replace objects.
+- Added more about maps, units, game engines and AI assistants to existing help articles.
 - Fixed previews in other tabs not working until the app is restarted, after choosing certain races in the Characters tab such as Dracthyr.
 - Fixed terrain being lit from the wrong side in exports of maps, which made some mountains black in renders. Maps have to be exported again for this.
 - Fixed collision of buildings and objects missing from map tiles in Blender, even if `Export Model Collision` is enabled. It is in a hidden collection.
