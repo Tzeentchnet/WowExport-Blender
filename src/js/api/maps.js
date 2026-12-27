@@ -18,7 +18,7 @@ const ApiError = require('./api-error');
 const { get_page_params } = require('./params');
 const { search, suggest, get_page, format_float } = require('./search');
 const { get_game } = require('./game');
-const { FOLDER_PARAM, OVERWRITE_PARAM, MODEL_OPTIONS, get_options_param, export_items, get_export_options } = require('./export-session');
+const { FOLDER_PARAM, OVERWRITE_PARAM, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, get_options_param, export_items, get_export_options } = require('./export-session');
 
 const { MAP_SIZE, TILE_SIZE } = constants.GAME;
 
@@ -48,6 +48,12 @@ const TERRAIN_TEXTURES = new Map([
 
 const MAP_FORMATS = ['BLEND', 'OBJ', 'RAW'];
 const CONVERTED_FORMATS = ['BLEND', 'OBJ'];
+
+// those which can have other units, another front and another origin than the game.
+const PLACED_FORMATS = ['BLEND'];
+
+// which way north is for each front.
+const NORTH = { '+X': '-Y', '+Y': '+X', '-Y': '-X' };
 
 const MAP_OPTIONS = {
 	buildings: { settings: ['mapsIncludeWMO'], formats: MAP_FORMATS, description: 'Include buildings, caves and other large structures.' },
@@ -84,6 +90,33 @@ const get_tile_name = index => Math.floor(index / MAP_SIZE) + '_' + (index % MAP
  * @returns {[number, number]}
  */
 const get_tile_position = (x, y) => [MAP_SIZE / 2 - y / TILE_SIZE, MAP_SIZE / 2 - x / TILE_SIZE];
+
+/**
+ * Get the position in the middle of a tile, at the height that the game starts to count from.
+ * @param {string} name
+ * @returns {number[]}
+ */
+const get_tile_center = (name) => {
+	const [row, column] = name.split('_').map(Number);
+	return [(MAP_SIZE / 2 - column - 0.5) * TILE_SIZE, (MAP_SIZE / 2 - row - 0.5) * TILE_SIZE, 0];
+};
+
+/**
+ * Get the position on a map which becomes the origin of files.
+ * @param {string|number[]} origin - "world", "tile" or a position
+ * @param {string|undefined} tile - Name of the first tile
+ * @returns {number[]|undefined} undefined to leave everything where it is on the map
+ */
+const get_origin = (origin, tile) => {
+	if (Array.isArray(origin))
+		return [origin[0], origin[1], origin[2] ?? 0];
+
+	const name = origin.trim().toLowerCase();
+	if (name !== 'world' && name !== 'tile')
+		throw new ApiError('INVALID', 'origin has to be world, tile or a position such as [-9460, 62, 56].');
+
+	return name === 'tile' && tile !== undefined ? get_tile_center(tile) : undefined;
+};
 
 /**
  * Get zones along with the area that is shown on their map in the game.
@@ -349,6 +382,16 @@ const export_map_tiles = {
 				enum: [...TERRAIN_TEXTURES.keys()],
 				description: 'ALPHA_MAPS looks the best, and like the game, but only works in Blender. BAKED are images of the terrain in the given size, which work everywhere. MINIMAP is a small image that also shows buildings. LOD is what the game shows in the distance. The setting of the user if left out. Not for RAW, which always has the original textures.'
 			},
+			units: { ...MODEL_EXPORT_PARAMS.units, description: 'Units of BLEND files. The others always have those of the game, which are yards. The setting of the user if left out.' },
+			front: { ...MODEL_EXPORT_PARAMS.front, description: 'Turns BLEND files the same way as models which are exported with this front, so that they fit. The game has +X, where north is at -Y in Blender. With +Y it is at +X, and with -Y at -X. The setting of the user if left out.' },
+			origin: {
+				type: ['string', 'array'],
+				items: { type: 'number' },
+				minItems: 2,
+				maxItems: 3,
+				default: 'world',
+				description: 'What is at the origin of BLEND files. "world" leaves everything where it is on the map, which can be thousands of yards away. "tile" is the middle of the first tile. A position such as [-9460, 62] or [-9460, 62, 56] is one of the game, like those of search_maps. Heights only change with the last one. All tiles of a call have the same origin. The result has it as a position, which makes further tiles fit if it is used for them.'
+			},
 			folder: FOLDER_PARAM,
 			overwrite: OVERWRITE_PARAM,
 			options: get_options_param(MAP_OPTIONS)
@@ -375,6 +418,9 @@ const export_map_tiles = {
 		const names = new Set(tiles.map(get_tile_name));
 		const wanted = [...new Set(params.tiles.map(tile => tile.trim()))];
 
+		const asked_origin = get_origin(params.origin, wanted.find(tile => names.has(tile)));
+		const origin = PLACED_FORMATS.includes(format) ? asked_origin : undefined;
+
 		// shared by all tiles, as they often have the same buildings.
 		WMOExporter.clearCache();
 
@@ -393,8 +439,11 @@ const export_map_tiles = {
 					? await get_tile_game_objects(map.id, adt.tileX, adt.tileY)
 					: undefined;
 
+				if (origin !== undefined)
+					adt.setOrigin(origin);
+
 				if (format === 'BLEND')
-					await session.blend.export(out, '.obj', session.helper, staged => adt.export(path.dirname(staged), quality, game_objects, session.helper));
+					await session.blend.export(out, '.obj', session.helper, staged => adt.export(path.dirname(staged), quality, game_objects, session.helper), origin);
 				else
 					await adt.export(path.dirname(out), quality, game_objects, session.helper);
 
@@ -408,7 +457,21 @@ const export_map_tiles = {
 			});
 
 			const terrain_textures = [...TERRAIN_TEXTURES].find(([, value]) => value === quality)?.[0];
-			return { map: map.directory, ...report, terrain_textures: format === 'RAW' ? undefined : terrain_textures, ...get_export_options(params, MAP_OPTIONS) };
+			const { units, front, options, ignored_options = [] } = get_export_options(params, MAP_OPTIONS, PLACED_FORMATS);
+			if (asked_origin !== origin)
+				ignored_options.push('origin');
+
+			return {
+				map: map.directory,
+				...report,
+				terrain_textures: format === 'RAW' ? undefined : terrain_textures,
+				units,
+				front,
+				north: format === 'BLEND' ? NORTH[front] : undefined,
+				origin: origin ?? [0, 0, 0],
+				options,
+				ignored_options: ignored_options.length > 0 ? ignored_options : undefined
+			};
 		} finally {
 			ADTExporter.clearCache();
 		}

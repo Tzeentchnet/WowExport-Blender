@@ -37,9 +37,10 @@ const get_state = (image, extra) => ({ blend: 0, flags: 0, shader: 0, textureCou
  * Fill a writer with a model that has something of everything.
  * @param {typeof ModelWriter} Writer
  * @param {string} name
+ * @param {number} [billboard] - Flag for how one of its bones faces the camera
  * @returns {ModelWriter}
  */
-const create_model = (Writer, name) => {
+const create_model = (Writer, name, billboard = 0x8) => {
 	const writer = new Writer(path.join(directory, name), name);
 	const body = get_triangle(0);
 	writer.setVerticesArray(body.vertices);
@@ -58,7 +59,7 @@ const create_model = (Writer, name) => {
 			scale: get_track([[0]], [[[2, 2, 2]]])
 		}),
 		get_bone(0, [0, 1, 0], { rotation: get_track([[], [0, 400, 800]], [[], [[0, 0, 0, 1], [0, 0, -0.6, -0.8], [0, 0, 1, 0]]], { interpolation: 0 }) }),
-		get_bone(1, [1, 1, 0.5], { flags: 0x8, rotation: get_track([[0, 300]], [[[0, 0, 0, 1], [0, 1, 0, 0]]], { globalSeq: 0 }) })
+		get_bone(1, [1, 1, 0.5], { flags: billboard, rotation: get_track([[0, 300]], [[[0, 0, 0, 1], [0, 1, 0, 0]]], { globalSeq: 0 }) })
 	]);
 	writer.setGlobalLoops([300]);
 	writer.setAnimations([get_animation(0), get_animation(4), get_animation(5, 1), get_animation(6)]);
@@ -76,7 +77,7 @@ const create_model = (Writer, name) => {
 	writer.addEquipmentModel({ name: 'Head_Item2', ...get_triangle(4), boneIndices: null, boneWeights: null, meshes, attachment: { bone: 1, position: [0, 1.5, 0] } });
 
 	writer.setAttachments([{ id: 11, bone: 1, position: [0, 2, 0] }, { id: 12, bone: 99, position: [0, 0, 0] }]);
-	writer.setParticleEmitters([{ bone: 2, position: [1, 1, 1], info: { type: 1, rate: 10, images: [1], colors: [{ time: 0, value: [1, 0.5, 0] }], opacity: [], sizes: [] } }]);
+	writer.setParticleEmitters([{ bone: 2, position: [1, 1, 1], info: { type: 1, rate: 10, speed: 2, gravity: [0, 0, -4], images: [1], colors: [{ time: 0, value: [1, 0.5, 0] }], opacity: [], sizes: [{ time: 0, value: [1, 2] }] } }]);
 	writer.setCameras([{ type: 0, name: 'Portrait', position: [3, 1, 0], target: [0, 1, 0], near: 0.1, far: 50, fov: 0.6, aspect: 1 }]);
 	return writer;
 };
@@ -211,4 +212,97 @@ test('Blender creates the same from this as from a GLB file', async t => {
 	const { stdout } = await promisify(execFile)(install.executable, ['--background', '--factory-startup', '--python-exit-code', '1', '--python', script, '--', path.dirname(files[0]), path.dirname(files[1])]);
 	assert.match(stdout, /SAME 2 of 2/, stdout);
 	assert.match(stdout, /4 actions/, stdout);
+});
+
+test('models have the units and front which were chosen', async () => {
+	const write = settings => core.with_config(settings, async () => {
+		await create_model(SceneWriter, 'space', 0x10).write();
+		return read_scene('space');
+	});
+
+	const original = await write({});
+	assert.deepEqual([original.units, original.front], ['yards', '+X']);
+	assert.equal(original.bones[2].billboard, 'x');
+
+	// these are like in glTF, where Y is up and -Z is what Blender has as +Y.
+	const converted = await write({ exportUnits: 'metres', exportFront: '+Y' });
+	const turn = ([x, y, z], scale = Math.fround(0.9144)) => [z, y, -x].map(value => Math.fround(value * scale) + 0);
+	const is_near = (values, expected) => values.flat().forEach((value, i) => assert.ok(Math.abs(value - expected.flat()[i]) < 1e-6, values + ' instead of ' + expected));
+
+	is_near(converted.vertices[0].positions, original.vertices[0].positions.map(position => turn(position)));
+	is_near(converted.vertices[0].normals, original.vertices[0].normals.map(normal => turn(normal, 1)));
+	is_near(converted.bones.map(bone => bone.pivot), original.bones.map(bone => turn(bone.pivot)));
+	is_near(converted.keyframes[0].values, original.keyframes[0].values.map(value => turn(value)));
+	is_near(converted.keyframes[1].values, original.keyframes[1].values.map(([x, y, z, w]) => [z, y, -x, w]));
+	assert.deepEqual(converted.keyframes.map(({ times }) => times), original.keyframes.map(({ times }) => times));
+	assert.equal(converted.bones[2].billboard, 'y');
+
+	is_near([converted.attachments[0].position], [turn(original.attachments[0].position)]);
+	is_near([converted.cameras[0].position], [turn(original.cameras[0].position)]);
+	is_near([[converted.cameras[0].far, converted.animations[0].info.moveSpeed]], [[50, 2.5].map(value => Math.fround(value * 0.9144))]);
+
+	// the size of a creature is not part of its units, and what emitters are set to refers to the axes of the game.
+	assert.equal(converted.scale, original.scale);
+	const [{ info, rotation }] = converted.emitters;
+	is_near([[info.speed, ...info.gravity, ...info.sizes[0].value]], [[2, 0, 0, -4, 1, 2].map(value => value * 0.9144)]);
+	is_near([rotation], [[0, Math.SQRT1_2, 0, Math.SQRT1_2]]);
+	assert.equal(original.emitters[0].rotation, undefined);
+});
+
+test('files only say what their units and front are if these are not those of the game', async () => {
+	const write = async settings => {
+		await core.with_config(settings, () => create_model(GLTFWriter, 'space').write());
+		return JSON.parse(fs.readFileSync(path.join(directory, 'space.gltf'), 'utf8')).extras.wow_export;
+	};
+
+	const original = await write({});
+	assert.deepEqual(Object.keys(original), ['tracks']);
+	assert.deepEqual(await write({ exportFront: '-Y' }), { units: 'yards', front: '-Y', ...original });
+});
+
+test('Blender shows the same model with all units and fronts', async t => {
+	const [install] = await require_source('blender').find_supported_installations();
+	if (install === undefined)
+		return t.skip('Blender 5.0 or newer is not installed');
+
+	const BlendExporter = require_source('3D/exporters/BlendExporter');
+	const helper = { clearCurrentTask: () => {}, setCurrentTaskName: () => {} };
+	const exporter = await BlendExporter.start();
+
+	// each with another kind of billboard.
+	const spaces = [['metres', '+Y', 0x8], ['yards', '-Y', 0x40], ['metres', '-Y', 0x10], ['yards', '+Y', 0x20], ['metres', '+X', 0x40]];
+	const runs = [];
+
+	try {
+		for (const [index, [exportUnits, exportFront, billboard]] of spaces.entries()) {
+			const write = async (name, settings, Writer, format) => {
+				const file = path.join(directory, name + index, 'model.blend');
+				await core.with_config(settings, () => exporter.export(file, '.' + format, helper, staged => {
+					const writer = create_model(Writer, 'model', billboard);
+					writer.out = staged;
+					return writer.write(true, format);
+				}));
+
+				return file;
+			};
+
+			const settings = { exportUnits, exportFront };
+			runs.push([await write('original', {}, SceneWriter, 'scene'), await write('scene', settings, SceneWriter, 'scene'), await write('glb', settings, GLTFWriter, 'glb')]);
+		}
+	} finally {
+		await exporter.close();
+	}
+
+	const script = path.join(__dirname, 'compare_space.py');
+	await Promise.all(runs.map(async (files, index) => {
+		const { stdout } = await promisify(execFile)(install.executable, ['--background', '--factory-startup', '--python-exit-code', '1', '--python', script, '--', '1e-5', ...files]);
+		const results = [...stdout.matchAll(/^SPACE (.+)$/gm)].map(match => JSON.parse(match[1]));
+
+		assert.equal(results.length, 2, stdout);
+		for (const { units, front, compared, missing, wrong, examples } of results) {
+			assert.deepEqual([units, front], spaces[index].slice(0, 2));
+			assert.ok(compared > 100);
+			assert.deepEqual([missing, wrong, examples], [[], 0, []]);
+		}
+	}));
 });

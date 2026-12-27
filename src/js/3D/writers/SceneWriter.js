@@ -114,6 +114,8 @@ class SceneWriter extends ModelWriter {
 
 		const { materials, indices } = this._get_materials();
 		const model = {
+			units: this.space.units,
+			front: this.space.front,
 			scale: this.scale,
 			skins: this.skins,
 			tracks: this.surface_tracks,
@@ -196,7 +198,7 @@ class SceneWriter extends ModelWriter {
 				name: BoneMapper.get_bone_name(bone.boneID, i, bone.boneNameCRC),
 				parent: bone.parentBone,
 				pivot: Array.from(bone.pivot),
-				billboard: get_billboard(bone.flags),
+				billboard: get_billboard(bone.flags, this.space),
 				pose: posed_bones.has(i) ? this._get_pose(bone) : undefined
 			})),
 			attachments: this.attachments.filter(has_bone).map(({ id, bone, position }) => ({

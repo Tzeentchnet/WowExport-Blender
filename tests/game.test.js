@@ -453,6 +453,57 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.deepEqual(imported, complete);
 	});
 
+	test('models and map tiles only differ in their units, front and origin', async t => {
+		const [install] = await require_source('blender').find_supported_installations();
+		if (install === undefined)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		// this tile has shading, which depends on where vertices are on the map.
+		const export_tile = params => call('export_map_tiles', { map: 'kalimdor', tiles: ['0_0', '39_45'], format: 'BLEND', terrain_textures: 'ALPHA_MAPS', ...params });
+		const export_models = params => call('export_models', { models: [{ model: MURLOC }, { model: FARM, doodad_sets: ['Set_A'] }], format: 'BLEND', ...params, options: { animations: true, attachments: true, particles: true, cameras: true, collision: true } });
+		const get_files = ({ results }) => results.filter(result => result.ok).map(result => result.output);
+
+		const metres = { units: 'metres', front: '+Y', folder: 'space_metres' };
+		const original_tile = await export_tile({ folder: 'space' });
+		const tile = await export_tile({ ...metres, origin: 'tile' });
+		const files = [...get_files(await export_models({ folder: 'space' })), ...get_files(original_tile)];
+		const converted = [...get_files(await export_models(metres)), ...get_files(tile)];
+
+		assert.deepEqual([original_tile.units, original_tile.front, original_tile.north, original_tile.origin], ['yards', '+X', '-Y', [0, 0, 0]]);
+		assert.deepEqual([tile.units, tile.front, tile.north, tile.ignored_options], ['metres', '+Y', '+X', undefined]);
+		assert.deepEqual(tile.origin.map(Math.round), [-7200, -4000, 0]);
+
+		const script = path.join(ROOT, 'tests', 'compare_space.py');
+		await Promise.all(files.map(async (file, i) => {
+			const args = ['--background', '--factory-startup', '--python-exit-code', '1', '--python', script, '--', i === 2 ? '1e-3' : '1e-5', file, converted[i]];
+			const { stdout } = await promisify(execFile)(install.executable, args);
+			const { units, front, origin, compared, colored, missing, wrong, examples } = JSON.parse(stdout.match(/^SPACE (.+)$/m)[1]);
+
+			assert.deepEqual([units, front], ['metres', '+Y']);
+			assert.deepEqual(origin.map(value => Math.round(value) + 0), i === 2 ? [-4000, 7200, 0] : [0, 0, 0]);
+			assert.ok(compared > 50 && (i === 0 || colored > 0));
+			assert.deepEqual([missing, wrong, examples], [[], 0, []]);
+		}));
+	});
+
+	test('collision of buildings has the units of its .glb file, but .obj files always have those of the game', async () => {
+		const read_vertices = file => fs.readFileSync(file, 'utf8').split('\n').filter(line => line.startsWith('v ')).map(line => line.trim().split(' ').slice(1).map(Number));
+		const export_farm = (format, folder, params) => call('export_models', { models: [{ model: FARM }], format, folder, ...params, options: { collision: true } });
+		const get_collision = report => read_vertices(report.results[0].output.replace(/\.\w+$/, '.phys.obj'));
+
+		const original = get_collision(await export_farm('GLB', 'units'));
+		const converted = get_collision(await export_farm('GLB', 'units_metres', { units: 'metres', front: '-Y' }));
+		assert.ok(original.length > 100 && converted.length === original.length);
+		original.forEach(([x, y, z], i) => [-z, y, x].forEach((value, axis) => assert.ok(Math.abs(value * 0.9144 - converted[i][axis]) < 1e-5)));
+
+		const report = await export_farm('OBJ', 'units_obj', { units: 'metres' });
+		assert.deepEqual([report.units, report.ignored_options], ['yards', ['units']]);
+		assert.deepEqual(get_collision(report), original);
+
+		await assert.rejects(call('export_map_tiles', { map: 'azeroth', tiles: [TILE], format: 'BLEND', terrain_textures: 'NONE', origin: 'here' }), { code: 'INVALID' });
+		await assert.rejects(call('export_map_tiles', { map: 'azeroth', tiles: [TILE], format: 'BLEND', terrain_textures: 'NONE', origin: [1] }), { code: 'INVALID' });
+	});
+
 	test('creatures have their own skin and name', async () => {
 		const { creatures } = await call('search_creatures', { query: 'baby murloc' });
 		const [first, second] = creatures;

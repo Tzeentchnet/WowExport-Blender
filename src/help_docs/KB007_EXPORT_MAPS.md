@@ -1,4 +1,4 @@
-! export maps terrain world tiles minimap foliage grass liquids water adt
+! export maps terrain world tiles minimap foliage grass liquids water adt north direction position coordinates origin units metres yards
 # KB007: Exporting Maps
 To export a map (or sections of a map) from WowExport-Blender, navigate to the `Maps` tab and find a map of your choosing.
 
@@ -59,6 +59,19 @@ For Blender users, our extension and the original add-on will automatically impo
 Grass and other small plants are too numerous to export one by one. Instead, their models are exported to a `foliage` folder, along with a `foliage_x_y.json` file which describes where they grow.
 
 The Blender extension uses this to scatter the plants over the terrain. This does not work yet for terrain with more than four texture layers, which is new in Midnight.
+
+## Direction and Position
+Everything on a map tile is where it is in the world, so tiles fit together. This is often far away from the center of your scene. To see it in Blender, select it and press `Numpad .` in the 3D viewport.
+
+`Units of Exports` and `Front of Exports` in the settings also apply to map tiles exported as `.blend`. The front decides which way the map is turned, and how to get from a position in the game to one in Blender:
+
+- `+X`: North is at -Y. X in Blender is the Y of the game, and Y is its X with the opposite sign. This is the default, and what all other files of maps have.
+- `+Y`: North is at +X. X and Y are the same as in the game.
+- `-Y`: North is at -X. X and Y are those of the game with the opposite sign.
+
+The height is always Z. If you chose metres, also multiply positions by 0.9144. Models exported with the same settings have the right size and direction for the map.
+
+AI assistants can also move the origin of the file to a place on the map, see [KB018](::KB018).
 
 ## Terrain Texture Quality
 WowExport-Blender offers a number of different quality options for terrain exporting.

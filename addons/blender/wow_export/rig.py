@@ -12,6 +12,7 @@ from mathutils import Matrix, Vector
 from .geometry import to_z_up
 from .materials import linear_color
 from .scene import ROTATION, SCALE, TRACK_WIDTHS, TRANSLATION
+from .space import Space
 
 # properties of bones for each kind of track, and their value at rest.
 _PROPERTIES = ('location', 'rotation_quaternion', 'scale')
@@ -47,7 +48,13 @@ _EMITTER_DESCRIPTIONS = {
 }
 
 # billboards which only turn around one of their axes: (axis to turn around, axis which faces the camera)
-_TURNING_BILLBOARDS = {'x': ('LOCK_X', 'TRACK_NEGATIVE_Z'), 'y': ('LOCK_Y', 'TRACK_NEGATIVE_Z'), 'z': ('LOCK_Z', 'TRACK_X')}
+# None stands for the front of the model.
+_TURNING_BILLBOARDS = {'x': ('LOCK_X', 'TRACK_NEGATIVE_Z'), 'y': ('LOCK_Y', 'TRACK_NEGATIVE_Z'), 'z': ('LOCK_Z', None)}
+_FRONT_TRACKS = {'+X': 'TRACK_X', '+Y': 'TRACK_Y', '-Y': 'TRACK_NEGATIVE_Y'}
+
+# axes of the camera, and their sign, which the X, Y and Z axes of billboards have to have for each front. The
+# front faces the viewer, which is Z of the camera.
+_FACING_AXES = {'+X': ((2, 1), (0, 1), (1, 1)), '+Y': ((0, -1), (2, 1), (1, 1)), '-Y': ((0, 1), (2, -1), (1, 1))}
 
 
 @dataclass
@@ -143,6 +150,10 @@ def _create_empties(rig, collection, display_type, points):
         empty.parent_bone = bone.name
         # children of bones are relative to the tail. Bones are not rotated, see create_rig().
         empty.location = Vector(_position(point.position)) - bone.tail_local
+        if point.rotation:
+            empty.rotation_mode = 'QUATERNION'
+            empty.rotation_quaternion = _convert(ROTATION, np.array([point.rotation], dtype=np.float32))[0].tolist()
+
         collection.objects.link(empty)
         empties.append(empty)
 
@@ -202,23 +213,30 @@ def _follow_camera(obj, path, axis, expression, fallbacks):
     driver.expression = expression
 
 
-def create_billboards(rig, bones, name, collection):
+def create_billboards(rig, bones, name, collection, front='+X'):
     """Have bones face the active camera, which the game uses for flares, beams and similar.
 
     They follow an empty, as constraints can only have a certain camera as their target. It is where
-    the camera is, with X towards the viewer, Y to the right and Z upwards. Without any camera it is far
-    in front of the model, so that everything stays as it is.
+    the camera is, with the front of the model towards the viewer and Z upwards. Without any camera it is
+    far in front of the model, so that everything stays as it is.
     """
     view = bpy.data.objects.new(f'{name}_Billboards', None)
     # still used while hidden, and otherwise part of what is framed by View All.
     view.hide_viewport = view.hide_render = True
     collection.objects.link(view)
 
-    # the angles of a matrix with the Z, X and Y axes of the camera as its columns.
-    _follow_camera(view, 'rotation_euler', 0, 'atan2(a, b)', {(0, 2): 0.0, (1, 2): 1.0})
-    _follow_camera(view, 'rotation_euler', 1, 'atan2(-c, sqrt(a * a + b * b))', {(0, 2): 0.0, (1, 2): 1.0, (2, 2): 0.0})
-    _follow_camera(view, 'rotation_euler', 2, 'atan2(a, b)', {(2, 1): 0.0, (2, 0): 1.0})
-    for axis, fallback in enumerate((1000.0, 0.0, 0.0)):
+    # the angles of a matrix with axes of the camera as its columns, which are the axes of the empty.
+    axes = _FACING_AXES[front]
+    x, y = ('-' if sign < 0 else '' for _, sign in axes[:2])
+
+    def entry(axis, row):
+        column, sign = axes[axis]
+        return (column, row), float(sign) if row == axis else 0.0
+
+    _follow_camera(view, 'rotation_euler', 0, f'atan2({y}a, b)', dict((entry(1, 2), entry(2, 2))))
+    _follow_camera(view, 'rotation_euler', 1, f'atan2({"" if x else "-"}c, sqrt(a * a + b * b))', dict((entry(1, 2), entry(2, 2), entry(0, 2))))
+    _follow_camera(view, 'rotation_euler', 2, f'atan2({x}a, {x}b)', dict((entry(0, 1), entry(0, 0))))
+    for axis, fallback in enumerate(Space(front=front).directions(np.array([(1000.0, 0.0, 0.0)]))[0].tolist()):
         _follow_camera(view, 'location', axis, 'a', {(3, axis): fallback})
 
     for bone, bone_name in zip(bones, rig.bone_names):
@@ -228,7 +246,8 @@ def create_billboards(rig, bones, name, collection):
         constraints = rig.object.pose.bones[bone_name].constraints
         if bone.billboard in _TURNING_BILLBOARDS:
             constraint = constraints.new('LOCKED_TRACK')
-            constraint.lock_axis, constraint.track_axis = _TURNING_BILLBOARDS[bone.billboard]
+            constraint.lock_axis, track_axis = _TURNING_BILLBOARDS[bone.billboard]
+            constraint.track_axis = track_axis or _FRONT_TRACKS[front]
         else:
             constraint = constraints.new('COPY_ROTATION')
 

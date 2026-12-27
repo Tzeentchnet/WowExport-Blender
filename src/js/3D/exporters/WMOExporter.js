@@ -22,6 +22,7 @@ const STLWriter = require('../writers/STLWriter');
 const CSVWriter = require('../writers/CSVWriter');
 const GLTFWriter = require('../writers/GLTFWriter');
 const JSONWriter = require('../writers/JSONWriter');
+const { ExportSpace } = require('../ExportSpace');
 const ExportHelper = require('../../casc/export-helper');
 const M2Exporter = require('./M2Exporter');
 const M3Exporter = require('./M3Exporter');
@@ -394,8 +395,9 @@ class WMOExporter {
 	 * @param {Array<WMOLoader>} groups
 	 * @param {string} type - Type of the file in the manifest.
 	 * @param {Array} [fileManifest]
+	 * @param {ExportSpace} [space] - Units and front to export it with, for files that belong to a converted model.
 	 */
-	async exportCollision(writer, groups, type, fileManifest) {
+	async exportCollision(writer, groups, type, fileManifest, space = new ExportSpace()) {
 		if (!core.config.modelsExportCollision)
 			return;
 
@@ -431,8 +433,8 @@ class WMOExporter {
 		if (vertices.length === 0)
 			return;
 
-		writer.setVertArray(vertices);
-		writer.setNormalArray(normals);
+		writer.setVertArray(space.positions(vertices));
+		writer.setNormalArray(space.normals(normals));
 
 		await writer.write(core.config.overwriteFiles);
 		fileManifest?.push({ type, fileDataID: this.wmo.fileDataID, file: writer.out });
@@ -589,7 +591,7 @@ class WMOExporter {
 		// TODO: Add support for exporting doodads inside a GLTF WMO.
 
 		await gltf.write(core.config.overwriteFiles, format);
-		await this.exportCollision(new OBJWriter(ExportHelper.replaceExtension(out, '.phys.obj')), groups, 'PHYS_OBJ');
+		await this.exportCollision(new OBJWriter(ExportHelper.replaceExtension(out, '.phys.obj')), groups, 'PHYS_OBJ', undefined, gltf.space);
 	}
 
 	/**

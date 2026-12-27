@@ -11,6 +11,7 @@ const generics = require('../generics');
 const recorder = require('../export-recorder');
 const ExportHelper = require('../casc/export-helper');
 const BlendExporter = require('../3D/exporters/BlendExporter');
+const { UNITS, FRONTS, GAME_UNITS, GAME_FRONT } = require('../3D/ExportSpace');
 const ApiError = require('./api-error');
 const { get_page } = require('./search');
 
@@ -57,6 +58,8 @@ const MODEL_EXPORT_PARAMS = {
 		enum: ['BLEND', 'GLB', 'GLTF', 'OBJ', 'STL', 'RAW'],
 		description: 'BLEND requires Blender 5.0 or newer. GLB and GLTF include skeletons, OBJ and STL do not. RAW are the files of the game.'
 	},
+	units: { type: 'string', enum: Object.keys(UNITS), description: 'Units of BLEND, GLB and GLTF files. The others always have those of the game, which are yards. The setting of the user if left out.' },
+	front: { type: 'string', enum: Object.keys(FRONTS), description: 'Which way models face in BLEND, GLB and GLTF files, as an axis in Blender. The others always have that of the game, which is +X. In Blender and glTF it is usually -Y. The setting of the user if left out.' },
 	folder: FOLDER_PARAM,
 	overwrite: OVERWRITE_PARAM,
 	options: get_options_param(MODEL_OPTIONS)
@@ -83,14 +86,16 @@ const get_directory = (folder) => {
 
 /**
  * Get the settings for an export.
- * @param {{ folder?: string, overwrite?: boolean, options?: object }} params
+ * @param {{ folder?: string, overwrite?: boolean, units?: string, front?: string, options?: object }} params
  * @param {Object<string, { settings: string[] }>} available_options
  * @returns {object}
  */
-const get_settings = ({ folder, overwrite, options = {} }, available_options) => {
+const get_settings = ({ folder, overwrite, units, front, options = {} }, available_options) => {
 	const settings = {
 		exportDirectory: get_directory(folder),
 		overwriteFiles: overwrite ?? core.view.config.overwriteFiles,
+		exportUnits: units ?? core.view.config.exportUnits,
+		exportFront: front ?? core.view.config.exportFront,
 
 		// always export to a single file, so that there is one to return.
 		modelsExportSplitGeosets: false,
@@ -196,6 +201,8 @@ const start_blender = async () => {
  * @param {string} params.format
  * @param {string} [params.folder]
  * @param {boolean} [params.overwrite]
+ * @param {string} [params.units]
+ * @param {string} [params.front]
  * @param {object} [params.options]
  * @param {T[]} items
  * @param {function(T): object} get_reference - How the caller refers to an item
@@ -307,11 +314,12 @@ const export_items = async (params, items, get_reference, context, export_item, 
 /**
  * Get the options that something is exported with, which only includes those that make a
  * difference for its format. If others were asked for, the caller has to know that they did not.
- * @param {{ format: string, options?: object }} params
+ * @param {{ format: string, units?: string, front?: string, options?: object }} params
  * @param {Object<string, { settings: string[], formats: string[] }>} [available_options]
- * @returns {{ options: object, ignored_options?: string[] }}
+ * @param {string[]} [converted_formats] - Those which can have other units and another front than the game
+ * @returns {{ units: string, front: string, options: object, ignored_options?: string[] }}
  */
-const get_export_options = ({ format, options = {} }, available_options = MODEL_OPTIONS) => {
+const get_export_options = ({ format, options = {}, ...params }, available_options = MODEL_OPTIONS, converted_formats = RIGGED_FORMATS) => {
 	const used = {};
 	const ignored = [];
 
@@ -322,7 +330,17 @@ const get_export_options = ({ format, options = {} }, available_options = MODEL_
 			ignored.push(key);
 	}
 
-	return { options: used, ...(ignored.length > 0 && { ignored_options: ignored }) };
+	const { exportUnits: units, exportFront: front } = core.view.config;
+	const space = converted_formats.includes(format)
+		? { units: params.units ?? units, front: params.front ?? front }
+		: { units: GAME_UNITS, front: GAME_FRONT };
+
+	for (const [key, value] of Object.entries(space)) {
+		if ((params[key] ?? value) !== value)
+			ignored.push(key);
+	}
+
+	return { ...space, options: used, ...(ignored.length > 0 && { ignored_options: ignored }) };
 };
 
 module.exports = { FOLDER_PARAM, OVERWRITE_PARAM, RIGGED_FORMATS, MODEL_OPTIONS, MODEL_EXPORT_PARAMS, get_options_param, export_items, get_export_options, get_directory };

@@ -16,6 +16,7 @@ const generics = require('../../generics');
 const blender = require('../../blender');
 const staging = require('../../staging');
 const ExportHelper = require('../../casc/export-helper');
+const { ExportSpace } = require('../ExportSpace');
 const WMOExporter = require('./WMOExporter');
 
 const MESSAGE_PREFIX = 'WOW_EXPORT ';
@@ -103,8 +104,9 @@ class BlendExporter {
 	 * @param {string} staged_ext - Extension of the format to convert from.
 	 * @param {ExportHelper} helper
 	 * @param {function(string): Promise} write - Exports to the given path, which is in the staging directory.
+	 * @param {number[]} [origin] - Position on the map which becomes the origin of the file.
 	 */
-	async export(out, staged_ext, helper, write) {
+	async export(out, staged_ext, helper, write, origin) {
 		if (!core.config.overwriteFiles && await generics.fileExists(out)) {
 			log.write('Skipping export of %s (file exists, overwrite disabled)', out);
 			return;
@@ -147,7 +149,9 @@ class BlendExporter {
 		helper.clearCurrentTask();
 		helper.setCurrentTaskName(path.basename(out) + ', saving with ' + this.install.name);
 
-		const warnings = await this._convert(staged, out);
+		// OBJ files are always as the game has them, unlike models which have a writer for this.
+		const { units, front } = ExportSpace.from_settings();
+		const warnings = await this._convert(staged, out, { units, front, origin });
 		for (const warning of warnings)
 			recorder.warn('%s: %s', path.basename(out), warning);
 
@@ -278,9 +282,10 @@ class BlendExporter {
 	 * @private
 	 * @param {string} source
 	 * @param {string} out
+	 * @param {object} settings - See ImportSettings of the extension.
 	 * @returns {Promise<string[]>} warnings
 	 */
-	async _convert(source, out) {
+	async _convert(source, out, settings) {
 		if (this.process === null)
 			throw new Error('Blender exited unexpectedly');
 
@@ -294,7 +299,7 @@ class BlendExporter {
 		}, CANCEL_INTERVAL);
 
 		try {
-			this._send({ id, source, out });
+			this._send({ id, source, out, settings });
 			return await result;
 		} finally {
 			clearInterval(cancel);

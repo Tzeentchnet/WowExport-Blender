@@ -1,5 +1,7 @@
 ## Unreleased
 - Added pictures for AI assistants. They can look at up to 16 models, creatures, NPCs, mounts, pets or textures at once, and choose between them without exporting any.
+- Added `Units of Exports` and `Front of Exports` to the settings, to export in metres instead of yards, and with models facing +Y or -Y instead of +X. They are for models in .blend, glTF and GLB files, and for map tiles in .blend files. AI assistants can choose them for each export.
+- Added a choice of the origin for map tiles which AI assistants export as .blend files. Without it, they can be thousands of yards away from the center of the scene.
 - Fixed previews in other tabs not working until the app is restarted, after choosing certain races in the Characters tab such as Dracthyr.
 - Fixed terrain being lit from the wrong side in exports of maps, which made some mountains black in renders. Maps have to be exported again for this.
 - Fixed collision of buildings and objects missing from map tiles in Blender, even if `Export Model Collision` is enabled. It is in a hidden collection.

@@ -363,6 +363,17 @@ class ADTExporter {
 		this.tileY = Math.floor(tileIndex / MAP_SIZE);
 		this.tileID = this.tileY + '_' + this.tileX;
 		this.tileIndex = tileIndex;
+		this.origin = null;
+	}
+
+	/**
+	 * Set the position which becomes the origin of the terrain. This is only for .blend exports, where the
+	 * extension does the same for everything else. Terrain has to be moved here, as it is sent as 32-bit
+	 * numbers, which are not accurate this far away from the origin of the map.
+	 * @param {number[]} origin - Position in the game.
+	 */
+	setOrigin(origin) {
+		this.origin = origin;
 	}
 
 	/**
@@ -691,7 +702,9 @@ class ADTExporter {
 			if (quality !== 0 && ((!isAlphaMaps && !isSplittingTextures) || (isAlphaMaps && !isSplittingAlphaMaps)))
 				mtl.addMaterial('tex_' + this.tileID, 'tex_' + this.tileID + '.png');
 
-			obj.setVertArray(vertices);
+			const [north, west, height] = this.origin ?? [0, 0, 0];
+			const offset = [west, height, north];
+			obj.setVertArray(this.origin ? vertices.map((v, i) => v - offset[i % 3]) : vertices);
 			obj.setNormalArray(normals);
 			obj.addUVArray(uvs);
 

@@ -24,6 +24,7 @@ def read_gltf_scene(gltf):
     info = _extras(root)
     scene = Scene(
         meshes=[], vertices=[], images=_read_images(gltf), materials=_read_materials(root),
+        units=info.get('units', 'yards'), front=info.get('front', '+X'),
         scale=root['nodes'][0].get('scale', (1.0,))[0],
         skins={key: info[key] for key in ('skins', 'selected')} if info.get('skins') else None,
         tracks=info.get('tracks', ()),
@@ -111,7 +112,7 @@ def _read_bones(gltf, scene, joints):
             info = _extras(nodes[child])
             position = (pivot + np.array(nodes[child].get('translation', (0, 0, 0)), dtype=np.float32)).tolist()
             if 'particles' in info:
-                scene.emitters.append(Point(nodes[child]['name'], index, position, info['particles']))
+                scene.emitters.append(Point(nodes[child]['name'], index, position, info['particles'], nodes[child].get('rotation')))
             elif info.get('attachment') is not None:
                 scene.attachments.append(Point(nodes[child]['name'], index, position, info['attachment']))
             elif 'mesh' in nodes[child]:

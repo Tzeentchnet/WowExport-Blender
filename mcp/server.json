@@ -294,6 +294,23 @@
 						],
 						"description": "BLEND requires Blender 5.0 or newer. GLB and GLTF include skeletons, OBJ and STL do not. RAW are the files of the game."
 					},
+					"units": {
+						"type": "string",
+						"enum": [
+							"yards",
+							"metres"
+						],
+						"description": "Units of BLEND, GLB and GLTF files. The others always have those of the game, which are yards. The setting of the user if left out."
+					},
+					"front": {
+						"type": "string",
+						"enum": [
+							"+X",
+							"+Y",
+							"-Y"
+						],
+						"description": "Which way models face in BLEND, GLB and GLTF files, as an axis in Blender. The others always have that of the game, which is +X. In Blender and glTF it is usually -Y. The setting of the user if left out."
+					},
 					"folder": {
 						"type": "string",
 						"minLength": 1,
@@ -499,6 +516,23 @@
 							"RAW"
 						],
 						"description": "BLEND requires Blender 5.0 or newer. GLB and GLTF include skeletons, OBJ and STL do not. RAW are the files of the game."
+					},
+					"units": {
+						"type": "string",
+						"enum": [
+							"yards",
+							"metres"
+						],
+						"description": "Units of BLEND, GLB and GLTF files. The others always have those of the game, which are yards. The setting of the user if left out."
+					},
+					"front": {
+						"type": "string",
+						"enum": [
+							"+X",
+							"+Y",
+							"-Y"
+						],
+						"description": "Which way models face in BLEND, GLB and GLTF files, as an axis in Blender. The others always have that of the game, which is +X. In Blender and glTF it is usually -Y. The setting of the user if left out."
 					},
 					"folder": {
 						"type": "string",
@@ -963,6 +997,36 @@
 							"BAKED_16K"
 						],
 						"description": "ALPHA_MAPS looks the best, and like the game, but only works in Blender. BAKED are images of the terrain in the given size, which work everywhere. MINIMAP is a small image that also shows buildings. LOD is what the game shows in the distance. The setting of the user if left out. Not for RAW, which always has the original textures."
+					},
+					"units": {
+						"type": "string",
+						"enum": [
+							"yards",
+							"metres"
+						],
+						"description": "Units of BLEND files. The others always have those of the game, which are yards. The setting of the user if left out."
+					},
+					"front": {
+						"type": "string",
+						"enum": [
+							"+X",
+							"+Y",
+							"-Y"
+						],
+						"description": "Turns BLEND files the same way as models which are exported with this front, so that they fit. The game has +X, where north is at -Y in Blender. With +Y it is at +X, and with -Y at -X. The setting of the user if left out."
+					},
+					"origin": {
+						"type": [
+							"string",
+							"array"
+						],
+						"items": {
+							"type": "number"
+						},
+						"minItems": 2,
+						"maxItems": 3,
+						"default": "world",
+						"description": "What is at the origin of BLEND files. \"world\" leaves everything where it is on the map, which can be thousands of yards away. \"tile\" is the middle of the first tile. A position such as [-9460, 62] or [-9460, 62, 56] is one of the game, like those of search_maps. Heights only change with the last one. All tiles of a call have the same origin. The result has it as a position, which makes further tiles fit if it is used for them."
 					},
 					"folder": {
 						"type": "string",

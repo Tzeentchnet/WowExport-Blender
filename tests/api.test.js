@@ -187,6 +187,26 @@ test('only options which make a difference for a format are reported', () => {
 	assert.equal(obj.ignored_options, undefined);
 });
 
+test('units and front are those of the files, which not all formats can change', () => {
+	const { get_export_options } = require_source('api/export-session');
+	const get = params => {
+		const { units, front, ignored_options } = get_export_options(params);
+		return [units, front, ignored_options];
+	};
+
+	assert.deepEqual(get({ format: 'GLB' }), ['yards', '+X', undefined]);
+	assert.deepEqual(get({ format: 'GLB', units: 'metres', front: '-Y' }), ['metres', '-Y', undefined]);
+	assert.deepEqual(get({ format: 'OBJ', units: 'metres', front: '+X' }), ['yards', '+X', ['units']]);
+
+	try {
+		Object.assign(core.view.config, { exportUnits: 'metres', exportFront: '+Y' });
+		assert.deepEqual(get({ format: 'BLEND', units: 'yards' }), ['yards', '+Y', undefined]);
+		assert.deepEqual(get({ format: 'STL' }), ['yards', '+X', undefined]);
+	} finally {
+		Object.assign(core.view.config, { exportUnits: 'yards', exportFront: '+X' });
+	}
+});
+
 test('textures which fail do not stop the others', async () => {
 	const { exportFiles } = require_source('ui/texture-exporter');
 	const BLPFile = require_source('casc/blp');

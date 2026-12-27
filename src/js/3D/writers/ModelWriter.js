@@ -8,6 +8,7 @@
  */
 const path = require('path');
 const EventMapper = require('../EventMapper');
+const { ExportSpace } = require('../ExportSpace');
 const { NO_GLOBAL_SEQUENCE } = require('../loaders/M2Generics');
 
 const TRACKS = ['translation', 'rotation', 'scale'];
@@ -18,12 +19,19 @@ const MAX_INTERPOLATION = 1;
 // Flags of bones which face the camera, either completely or by only turning around one of their axes.
 const BONE_BILLBOARDS = [[0x8, 'spherical'], [0x10, 'x'], [0x20, 'y'], [0x40, 'z']];
 
+// Settings of particle emitters which are measured in yards.
+const EMITTER_LENGTHS = ['speed', 'areaLength', 'areaWidth', 'gravity'];
+
 /**
  * Get how a bone faces the camera.
  * @param {number} flags
+ * @param {ExportSpace} space
  * @returns {string|undefined} "spherical" or the axis it turns around, undefined for most bones.
  */
-const get_billboard = flags => BONE_BILLBOARDS.find(([flag]) => (flags & flag) !== 0)?.[1];
+const get_billboard = (flags, space) => {
+	const axis = BONE_BILLBOARDS.find(([flag]) => (flags & flag) !== 0)?.[1];
+	return space.turn === 0 ? axis : { x: 'y', y: 'x' }[axis] ?? axis;
+};
 
 /**
  * Check if a track loops on its own, no matter which animation is playing.
@@ -144,6 +152,9 @@ function repeat_loop(track, loop, duration) {
 
 /**
  * What exporters know about a model with a skeleton, for the writers of files which can have one.
+ *
+ * It is given to this as the game has it, in yards and facing +X. Everything is converted to the units and
+ * front of the file as it is added, so the rest of the writers does not have to know about them.
  */
 class ModelWriter {
 	/**
@@ -154,6 +165,7 @@ class ModelWriter {
 	constructor(out, name) {
 		this.out = out;
 		this.name = name;
+		this.space = ExportSpace.from_settings();
 
 		this.vertices = [];
 		this.normals = [];
@@ -230,7 +242,16 @@ class ModelWriter {
 	 * @param {Array} bones 
 	 */
 	setBonesArray(bones) {
-		this.bones = bones;
+		const { space } = this;
+		const convert = (track, convert_value) => ({ ...track, values: track.values.map(values => values.map(convert_value)) });
+
+		this.bones = space.is_default ? bones : bones.map(bone => ({
+			...bone,
+			pivot: space.position(bone.pivot),
+			translation: convert(bone.translation, value => space.position(value)),
+			rotation: convert(bone.rotation, value => space.rotation(value)),
+			scale: convert(bone.scale, value => space.axis_scale(value))
+		}));
 	}
 
 	/**
@@ -238,7 +259,7 @@ class ModelWriter {
 	 * @param {Array} vertices 
 	 */
 	setVerticesArray(vertices) {
-		this.vertices = vertices;
+		this.vertices = this.space.positions(vertices);
 	}
 
 	/**
@@ -246,7 +267,7 @@ class ModelWriter {
 	 * @param {Array} normals 
 	 */
 	setNormalArray(normals) {
-		this.normals = normals;
+		this.normals = this.space.normals(normals);
 	}
 
 	/**
@@ -278,7 +299,8 @@ class ModelWriter {
 	 * @param {Array} animations
 	 */
 	setAnimations(animations) {
-		this.animations = animations;
+		const { space } = this;
+		this.animations = space.is_default ? animations : animations.map(animation => ({ ...animation, movespeed: space.length(animation.movespeed) }));
 	}
 
 	/**
@@ -302,15 +324,27 @@ class ModelWriter {
 	 * @param {Array} attachments - Array of {id, bone, position}, in the space of the model.
 	 */
 	setAttachments(attachments) {
-		this.attachments = attachments;
+		const { space } = this;
+		this.attachments = space.is_default ? attachments : attachments.map(attachment => ({ ...attachment, position: space.position(attachment.position) }));
 	}
 
 	/**
-	 * Set the particle emitters, which are exported as nodes with their settings.
+	 * Set the particle emitters, which are exported as nodes with their settings. These refer to the axes
+	 * of the game, so if the model is turned, the nodes are as well.
 	 * @param {Array<{ bone: number, position: number[], info: object }>} emitters - In the space of the model.
 	 */
 	setParticleEmitters(emitters) {
-		this.emitters = emitters;
+		const { space } = this;
+		this.emitters = space.is_default ? emitters : emitters.map(({ bone, position, info }) => ({
+			bone,
+			position: space.position(position),
+			rotation: space.get_game_axes(),
+			info: {
+				...info,
+				...Object.fromEntries(EMITTER_LENGTHS.map(key => [key, space.length(info[key])])),
+				sizes: info.sizes.map(({ time, value }) => ({ time, value: space.length(value) }))
+			}
+		}));
 	}
 
 	/**
@@ -318,7 +352,14 @@ class ModelWriter {
 	 * @param {Array<{ type: number, name: string, position: number[], target: number[], near: number, far: number, fov: number, aspect: number }>} cameras
 	 */
 	setCameras(cameras) {
-		this.cameras = cameras;
+		const { space } = this;
+		this.cameras = space.is_default ? cameras : cameras.map(camera => ({
+			...camera,
+			position: space.position(camera.position),
+			target: space.position(camera.target),
+			near: space.length(camera.near),
+			far: space.length(camera.far)
+		}));
 	}
 
 	/**
@@ -510,7 +551,14 @@ class ModelWriter {
 	 * @param {object} [equip.attachment] - Bone index and position of the attachment point (non-skinned equipment)
 	 */
 	addEquipmentModel(equip) {
-		this.equipment_models.push(equip);
+		const { space } = this;
+		const { vertices, normals, attachment } = equip;
+		this.equipment_models.push(space.is_default ? equip : {
+			...equip,
+			vertices: space.positions(vertices),
+			normals: space.normals(normals),
+			attachment: attachment && { ...attachment, position: space.position(attachment.position) }
+		});
 	}
 }
 

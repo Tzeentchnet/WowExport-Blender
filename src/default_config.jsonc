@@ -98,6 +98,8 @@
 	"chrExportApplyPose": true,
 	"modelsExportApplyPose": true,
 	"modelsExportWithBonePrefix": true,
+	"exportUnits": "yards",
+	"exportFront": "+X",
 	"soundPlayerVolume": 0.7,
 	"soundPlayerAutoPlay": true,
 	"soundPlayerLoop": false,

@@ -156,6 +156,8 @@ class GLTFWriter extends ModelWriter {
 		if (!overwrite && format === 'gltf' && await generics.fileExists(outBIN))
 			return;
 
+		// only files which differ from those of earlier versions say so.
+		const space = this.space.is_default ? undefined : { units: this.space.units, front: this.space.front };
 		const manifest = nw.App.manifest;
 		const root = {
 			asset: {
@@ -218,7 +220,7 @@ class GLTFWriter extends ModelWriter {
 			],
 			meshes: [],
 			scene: 0,
-			extras: this.skins || this.surface_tracks.length > 0 ? { wow_export: { ...this.skins, tracks: this.surface_tracks } } : undefined
+			extras: space || this.skins || this.surface_tracks.length > 0 ? { wow_export: { ...space, ...this.skins, tracks: this.surface_tracks } } : undefined
 		};
 
 		const primitive_attributes = {
@@ -386,7 +388,7 @@ class GLTFWriter extends ModelWriter {
 				
 				bone_lookup_map.set(bi, node);
 
-				const billboard = get_billboard(bone.flags);
+				const billboard = get_billboard(bone.flags, this.space);
 				if (billboard !== undefined)
 					node.extras = { wow_export: { billboard } };
 
@@ -542,21 +544,21 @@ class GLTFWriter extends ModelWriter {
 				}) } };
 			}
 
-			const add_point = (name, bone, position, extras) => {
+			const add_point = (name, bone, position, extras, rotation) => {
 				const bone_node = bone_lookup_map.get(bone);
 				if (bone_node === undefined)
 					return;
 
 				bone_node.children ??= [];
 				bone_node.children.push(nodes.length);
-				nodes.push({ name, translation: position.map((v, i) => v - bones[bone].pivot[i]), extras: { wow_export: extras } });
+				nodes.push({ name, translation: position.map((v, i) => v - bones[bone].pivot[i]), rotation, extras: { wow_export: extras } });
 			};
 
 			for (const { id, bone, position } of this.attachments)
 				add_point(AttachmentMapper.get_attachment_name(id), bone, position, { attachment: id });
 
-			for (const [index, { bone, position, info }] of this.emitters.entries())
-				add_point('Particles_' + index, bone, position, { particles: info });
+			for (const [index, { bone, position, rotation, info }] of this.emitters.entries())
+				add_point('Particles_' + index, bone, position, { particles: info }, rotation);
 		}
 
 		if (this.cameras.length > 0) {

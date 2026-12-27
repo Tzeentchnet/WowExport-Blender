@@ -34,7 +34,7 @@ _INPUTS = (
 )
 
 
-def _terrain_cells(tile):
+def _terrain_cells(tile, space):
     """Vertex positions, triangles, and for each triangle the detail cell of the tile it is in."""
     mesh = tile.data
     positions = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
@@ -46,7 +46,7 @@ def _terrain_cells(tile):
 
     # tiles are where they are on the map, and no triangle spans several cells. Vertex indexes
     # do not tell the cell, as those which are only used by holes in the terrain are missing.
-    centers = positions[triangles, :2].mean(axis=1, dtype=np.float64) / _TILE_SIZE
+    centers = space.to_map(positions)[triangles, :2].mean(axis=1, dtype=np.float64) / _TILE_SIZE
     column, row = ((centers - np.floor(centers)) * 128).astype(np.int64).T
     column = 127 - column
     cells = (row // 8 * 16 + column // 8) * 64 + row % 8 * 8 + column % 8
@@ -54,13 +54,13 @@ def _terrain_cells(tile):
     return positions, triangles, cells
 
 
-def scatter(tile, info, load_source, collection):
+def scatter(tile, info, load_source, collection, space):
     """Create an object for each plant, with the parts of the terrain which it grows on.
 
     info is the exported metadata and load_source turns the path of a model into an object, or
-    None if it is not available.
+    None if it is not available. The terrain and models have already been converted to space.
     """
-    positions, triangles, cells = _terrain_cells(tile)
+    positions, triangles, cells = _terrain_cells(tile, space)
     effect_of = np.array(info['cells'], dtype=np.int64)[cells]
 
     plants = {}
@@ -70,7 +70,7 @@ def scatter(tile, info, load_source, collection):
         if not total:
             continue
 
-        amount = min(effect['density'], _MAX_DENSITY) / _CELL_AREA
+        amount = min(effect['density'], _MAX_DENSITY) / (_CELL_AREA * space.scale ** 2)
         for doodad in doodads:
             ranges = (float(doodad[name]) for name in ('scaleMin', 'scaleMax', 'rotationMin', 'rotationMax'))
             key = (doodad['file'], doodad['followSlope'], *ranges)

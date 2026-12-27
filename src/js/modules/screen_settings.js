@@ -82,6 +82,23 @@ module.exports = {
 				</label>
 			</div>
 			<div>
+				<h1>Units of Exports</h1>
+				<p>World of Warcraft uses yards. Choose metres if the exports are for a scene or game that uses these.</p>
+				<p>This is for models in .blend, glTF and GLB files, and map tiles in .blend files. All others are in yards.</p>
+				<ul class="ui-multi-button">
+					<li :class="{ selected: $core.view.configEdit.exportUnits == 'yards' }" @click.stop="$core.view.configEdit.exportUnits = 'yards'">Yards</li>
+					<li :class="{ selected: $core.view.configEdit.exportUnits == 'metres' }" @click.stop="$core.view.configEdit.exportUnits = 'metres'">Metres</li>
+				</ul>
+			</div>
+			<div>
+				<h1>Front of Exports</h1>
+				<p>The axis in Blender which models face, for the same files as the units. In the game this is +X. In Blender and glTF it is usually -Y.</p>
+				<p>Map tiles are turned in the same way, so that models still fit. With +X, north is at -Y. With +Y it is at +X, and with -Y at -X.</p>
+				<ul class="ui-multi-button">
+					<li v-for="front in ['+X', '+Y', '-Y']" :class="{ selected: $core.view.configEdit.exportFront == front }" @click.stop="$core.view.configEdit.exportFront = front">{{ front }}</li>
+				</ul>
+			</div>
+			<div>
 				<h1>Include Bone Prefixes</h1>
 				<p>If enabled, WowExport-Blender will Include _p Bone prefixes in model skeleton/armature.</p>
 				<p>Disabling this will break backwards compatibility with previous glTF model and animation exports.</p>

@@ -32,6 +32,7 @@ class Point:
     bone: int
     position: list
     info: object  # ID of an attachment point, or the settings of a particle emitter
+    rotation: list | None = None  # for those which do not have the axes of the model
 
 
 @dataclass
@@ -105,6 +106,8 @@ class Scene:
     vertices: list
     images: list
     materials: list
+    units: str = 'yards'  # everything has already been converted to these, see space.py
+    front: str = '+X'
     scale: float = 1.0
     skins: dict | None = None  # names of all "skins" and which of them is "selected"
     tracks: list = field(default_factory=list)  # opacity and tint of surfaces, which the state of meshes refers to

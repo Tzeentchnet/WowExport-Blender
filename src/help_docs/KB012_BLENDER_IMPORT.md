@@ -1,4 +1,4 @@
-! blender extension import animations events sky skies time day night glow emission windows night light dark rooms interior vertex colors billboards flares cameras particles foliage geosets collision materials
+! blender extension import animations events sky skies time day night glow emission windows night light dark rooms interior vertex colors billboards flares cameras particles foliage geosets collision materials units metres front origin
 # KB012: Importing into Blender
 This article is about our extension for Blender 5.0 and newer. If you do not have it yet, see [KB011](::KB011).
 
@@ -106,6 +106,14 @@ The settings are in the `Custom Properties` of the empty. The most useful are:
 - `wow_active_in_stand`: Whether the effect is visible while standing. The others are for attacks, spells and similar.
 
 Settings which change during animations have the value from the start of the `Stand` animation. Some creatures have effects with other colors in the game, which are not included.
+
+## Units, Front and Origin
+Files exported with other `Units of Exports` or another `Front of Exports` than those of the game are imported as they are, so nothing has to be scaled or turned. To let you tell them apart, the main object of these files has them in its `Custom Properties`:
+
+- `wow_units` and `wow_front`: What was chosen in the settings. Without these, it is in yards and faces +X.
+- `wow_origin`: For map tiles, the position in the game which is at the origin of the file. Without this, everything is where it is on the map.
+
+OBJ files are always in yards and face +X. See [KB014](::KB014) for models, and [KB007](::KB007) for the direction of maps.
 
 ## Changing the Foliage
 Select the terrain or one of its plants, and open the `wow.export` tab in the sidebar.

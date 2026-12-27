@@ -21,6 +21,7 @@ from .gltf_reader import Gltf
 from .gltf_scene import read_gltf_scene
 from .obj_reader import EmptyObjError, ObjError, read_mtl, read_obj
 from .scene import read_scene
+from .space import Space
 
 MAP_HALF = 51200 / 3
 LIQUID_UNIT = 33.33333 / 8
@@ -56,9 +57,14 @@ class ImportSettings:
     set_collections: bool = False
     allow_duplicates: bool = False
 
+    # these are only for .blend exports, and do not apply to models which have been converted already.
+    units: str = 'yards'
+    front: str = '+X'
+    origin: tuple | None = None
+
     @classmethod
     def from_operator(cls, operator):
-        return cls(**{f.name: getattr(operator, f.name) for f in fields(cls)})
+        return cls(**{f.name: getattr(operator, f.name) for f in fields(cls) if hasattr(operator, f.name)})
 
 
 @dataclass
@@ -106,6 +112,7 @@ class Importer:
 
     def __init__(self, settings, collection=None, files=None):
         self.settings = settings
+        self.space = Space(settings.units, settings.front, settings.origin)
         self.files = files or DiskFiles()
         self.collection = collection or bpy.context.collection
         self.models = {}
@@ -136,9 +143,11 @@ class Importer:
         if extension != '.obj':
             raise ValueError(f'unsupported file type: {extension}')
 
-        if os.path.basename(path).startswith('adt_'):
-            return self._import_adt(path)
+        root = self._import_adt(path) if os.path.basename(path).startswith('adt_') else self._import_obj(path)
+        self.space.mark(root)
+        return root
 
+    def _import_obj(self, path):
         name = os.path.splitext(os.path.basename(path))[0]
         model = self._load_model(path, self.settings.separate_geosets)
         collection = self.collection
@@ -243,7 +252,7 @@ class Importer:
             return None
 
         parts = [(group.triangles, None) for group in source.groups]
-        mesh, used = build_mesh(name, to_z_up(source.positions), None, (), parts)
+        mesh, used = build_mesh(name, self.space.positions(to_z_up(source.positions)), None, (), parts)
         mesh.materials.clear()
         return Model(name, mesh, used, [(group.name, group.triangles) for group in source.groups])
 
@@ -275,8 +284,8 @@ class Importer:
             textures = {k: _join(base_dir, v) for k, v in textures.items()}
             group_materials = self._group_materials(name, obj.groups, meta, textures, base_dir, len(uvs) > 1, attributes)
 
-        positions = to_z_up(obj.positions)
-        normals = None if obj.normals is None else to_z_up(obj.normals)
+        positions = self.space.positions(to_z_up(obj.positions))
+        normals = None if obj.normals is None else self.space.directions(to_z_up(obj.normals))
         csv_path = os.path.splitext(path)[0] + '_ModelPlacementInformation.csv'
         has_doodads = not name.startswith('adt_') and self.files.exists(csv_path)
 
@@ -484,7 +493,7 @@ class Importer:
 
             rotation = Quaternion([_number(row[f'Rotation{axis}']) for axis in 'WXYZ'])
             position = [_number(row[f'Position{axis}']) for axis in 'XYZ']
-            matrix = Matrix.LocRotScale(position, rotation, (_scale(row),) * 3)
+            matrix = self.space.matrix(Matrix.LocRotScale(position, rotation, (_scale(row),) * 3))
             placements.append(Placement(model, matrix, row.get('DoodadSet') or ''))
 
         return placements
@@ -551,8 +560,8 @@ class Importer:
             if kind not in collections:
                 collections[kind] = self._child_collection(root, label)
 
-            matrix = _game_object_matrix(row) if kind == 'gobj' else _placement_matrix(row)
-            self._place(model, matrix, tile, collections[kind], collision=collision)
+            matrix = _game_object_matrix(row, self.space) if kind == 'gobj' else _placement_matrix(row, self.space)
+            self._place(model, self.space.matrix(matrix), tile, collections[kind], collision=collision)
 
         if collision is not None:
             if collision.objects:
@@ -579,7 +588,8 @@ class Importer:
 
         # vertices are 17 rows of alternately 9 and 8 for each chunk, but those which are only used by
         # holes can be missing. Their distance from the corner of the map tells which one it is.
-        columns, rows = np.rint((MAP_HALF - obj.positions[:, (0, 2)]) / TERRAIN_UNIT).astype(np.int64).T
+        north, west, _ = self.space.origin or (0.0, 0.0, 0.0)
+        columns, rows = np.rint((MAP_HALF - np.array((west, north)) - obj.positions[:, (0, 2)]) / TERRAIN_UNIT).astype(np.int64).T
 
         for group in obj.groups:
             colors = self._terrain_info(base_dir, group.material).get('vertexColors')
@@ -655,14 +665,15 @@ class Importer:
 
             return self.plants[file]
 
-        foliage.scatter(tile, info, load_source, self._child_collection(root, 'Foliage'))
+        foliage.scatter(tile, info, load_source, self._child_collection(root, 'Foliage'), self.space)
 
     def _import_liquid(self, path, tile, root):
         surfaces = {}
         for chunk in self._read_json(path).get('liquidChunks') or ():
             for instance in (chunk or {}).get('instances') or ():
                 if instance and instance['width'] > 0 and instance['height'] > 0 and instance.get('worldPosition'):
-                    surface = _liquid_surface(instance)
+                    positions, triangles = _liquid_surface(instance)
+                    surface = self.space.from_map(positions), triangles
                     key = instance.get('liquidType', 2), instance.get('category')
                     surfaces.setdefault(key, []).append(surface)
 
@@ -683,8 +694,9 @@ class Importer:
             if not liquid or not group.get('enabled', True):
                 continue
 
-            surface = _wmo_liquid_surface(liquid)
-            if len(surface[1]):
+            positions, triangles = _wmo_liquid_surface(liquid)
+            if len(triangles):
+                surface = self.space.positions(positions), triangles
                 surfaces.setdefault((liquid.get('typeID', 13), liquid.get('category')), []).append(surface)
 
         placements = []
@@ -760,7 +772,7 @@ class Importer:
             rig.create_attachment_points(skeleton, scene.attachments, self._child_collection(collection, 'Attachment Points'))
 
         if settings.import_billboards and any(bone.billboard for bone in scene.bones):
-            rig.create_billboards(skeleton, scene.bones, name, collection)
+            rig.create_billboards(skeleton, scene.bones, name, collection, scene.front)
 
         if skeleton and scene.emitters and settings.import_particles:
             rig.create_particle_emitters(
@@ -779,6 +791,7 @@ class Importer:
         if root is not None:
             # the size of creatures, which is not part of the model.
             root.scale = (scene.scale,) * 3
+            Space(scene.units, scene.front).mark(root)
             self.objects.append(root)
             self._import_collision(path, name, root, collection)
 
@@ -988,13 +1001,13 @@ def _scale(row):
     return _number(row.get('ScaleFactor')) or 1.0
 
 
-def _placement_matrix(row):
+def _placement_matrix(row, space):
     """ADT placements are relative to the corner of the map, with degrees for angles."""
-    location = (
+    location = space.location_on_map((
         MAP_HALF - _number(row['PositionX']),
         _number(row['PositionZ']) - MAP_HALF,
         _number(row['PositionY']),
-    )
+    ))
     pitch = radians(_number(row['RotationZ']))
     roll = radians(_number(row['RotationX']))
     yaw = radians(90 + _number(row['RotationY']))
@@ -1003,9 +1016,9 @@ def _placement_matrix(row):
     return Matrix.Translation(location) @ Euler((pitch, roll, yaw)).to_matrix().to_4x4() @ scale
 
 
-def _game_object_matrix(row):
+def _game_object_matrix(row, space):
     """Game objects use world coordinates and a quaternion."""
-    location = (_number(row['PositionY']), -_number(row['PositionX']), _number(row['PositionZ']))
+    location = space.location_on_map((_number(row['PositionY']), -_number(row['PositionX']), _number(row['PositionZ'])))
     rotation = Quaternion([_number(row[f'Rotation{axis}']) for axis in 'WXYZ'])
     return Matrix.Translation(location) @ _WORLD_YAW @ rotation.to_matrix().to_4x4() @ Matrix.Scale(_scale(row), 4)
 
@@ -1036,7 +1049,7 @@ def _liquid_surface(instance):
     count = x.size
 
     world_x, world_height, world_z = instance['worldPosition']
-    positions = np.empty((count, 3), dtype=np.float32)
+    positions = np.empty((count, 3), dtype=np.float64)
     positions[:, 0] = world_x - (x.ravel() - width / 2) * LIQUID_UNIT
     positions[:, 1] = -(world_z - (y.ravel() - height / 2) * LIQUID_UNIT)
 

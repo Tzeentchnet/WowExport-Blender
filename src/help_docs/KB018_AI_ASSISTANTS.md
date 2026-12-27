@@ -1,4 +1,4 @@
-! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets
+! ai assistant claude mcp server cursor agent automation script llm chat maps textures icons mounts pets units metres front origin
 # KB018: AI Assistants
 AI assistants such as Claude can use WowExport-Blender for you. Describe what you want, for example:
 
@@ -7,6 +7,7 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Export Archmage Arugal and Fenrus with their animations."
 - "Export all mounts and pets from Icecrown Citadel as .blend files."
 - "Export Goldshire as a .blend file, with the best looking terrain."
+- "Export three wolves for my game, in metres and facing -Y."
 - "Export the icons of all swords as PNG files."
 - "Find a texture for a muddy road that fits Hyjal."
 - "Export the names of all maps to a CSV file."
@@ -62,6 +63,11 @@ Textures such as icons are found by their name, and exported as PNG, WebP or BLP
 Your assistant finds zones, towns and dungeons by name, and exports the map tiles they are on. Each tile is a separate file, which usually takes up to half a minute, or longer in recent maps, and can be more than 100 MB, so ask for a town rather than an entire zone at first.
 
 It can choose everything that you can in the `Maps` tab, see [KB007](::KB007), but only exports maps as `.blend`, OBJ or raw files.
+
+Maps are often far away from the origin of the file, as this is where they are in the world. Ask for the origin to be at the tile or at a position in the game instead, which is only possible for `.blend` files. If you need more tiles later, ask for the same origin, so that they fit.
+
+## Units and Front
+Your assistant can export in metres instead of yards, and choose which way models face. If you do not mention this, `Units of Exports` and `Front of Exports` in the settings are used. OBJ, STL and raw files always have those of the game. See [KB014](::KB014) for models, and [KB007](::KB007) for which way is north on maps.
 
 ## Common Problems
 - **A creature can't be found**: The game only knows some of its creatures by name, as the others are only known to its servers. Ask for its model instead.
