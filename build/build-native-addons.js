@@ -1,7 +1,12 @@
 #!/usr/bin/env bun
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 
 import { execFileSync } from 'child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'fs';
 import { join, resolve } from 'path';
 import { log, log_color } from './log.js';
 
@@ -25,6 +30,7 @@ const headers_path = resolve(gyp_dir, `nw-headers-v${nw_version}.tar.gz`);
 const node_dir = resolve(gyp_dir, 'node');
 const node_lib_url = `https://nodejs.org/dist/v${node_version}/win-x64/node.lib`;
 const node_lib_path = resolve(gyp_dir, 'node.lib');
+const MACOS_VERSION = '12.0'; // oldest version that NW.js supports, see LSMinimumSystemVersion in its Info.plist.
 const delay_hook_url = 'https://raw.githubusercontent.com/nwjs/nw.js/nw18/tools/win_delay_load_hook.cc';
 
 async function download_headers() {
@@ -140,36 +146,6 @@ async function extract_headers() {
 	log.success('Headers extracted');
 }
 
-async function patch_common_gypi() {
-	const common_gypi_path = resolve(node_dir, 'common.gypi');
-
-	if (!existsSync(common_gypi_path)) {
-		log.warn('common.gypi not found, skipping patch');
-		return;
-	}
-
-	log.info('Patching common.gypi for linker compatibility...');
-
-	let content = await Bun.file(common_gypi_path).text();
-
-	if (process.platform === 'darwin') {
-		// remove -fuse-ld=lld from macOS xcode_settings
-		content = content.replace(
-			"'-fuse-ld=lld -Wl,-search_paths_first'",
-			"'-Wl,-search_paths_first'"
-		);
-	} else if (process.platform === 'linux') {
-		// remove -fuse-ld=lld from linux ldflags
-		content = content.replace(
-			"'ldflags': [ '-pthread', '-fuse-ld=lld' ],",
-			"'ldflags': [ '-pthread' ],"
-		);
-	}
-
-	await Bun.write(common_gypi_path, content);
-	log.success('common.gypi patched');
-}
-
 function install_deps(addon_dir) {
 	const addon_name = join(addon_dir).split(/[/\\]/).pop();
 	log.info('Installing dependencies for *%s*...', addon_name);
@@ -198,6 +174,43 @@ function rebuild_addon(addon_dir) {
 			npm_config_runtime: 'node-webkit',
 			npm_config_target: nw_version
 		}
+	});
+}
+
+/**
+ * Build an add-on with only a compiler, which is enough for those that use nothing but Node-API.
+ * Windows needs node-gyp instead, to find Visual Studio and link the add-on to NW.js.
+ * @param {string} addon_dir
+ */
+function compile_addon(addon_dir) {
+	const addon_name = join(addon_dir).split(/[/\\]/).pop();
+	log.info('Compiling addon *%s* for *%s*...', addon_name, target_arch);
+
+	// binding.gyp has to stay valid JSON for this.
+	const [target] = JSON.parse(readFileSync(join(addon_dir, 'binding.gyp'), 'utf8')).targets;
+	const out_dir = join(addon_dir, 'build/Release');
+
+	rmSync(out_dir, { recursive: true, force: true });
+	mkdirSync(out_dir, { recursive: true });
+
+	// functions of Node-API are provided by NW.js once it loads the add-on.
+	const platform_args = process.platform === 'darwin'
+		? ['-arch', target_arch === 'x64' ? 'x86_64' : target_arch, `-mmacosx-version-min=${MACOS_VERSION}`, '-bundle', '-undefined', 'dynamic_lookup']
+		: ['-shared', '-pthread'];
+
+	execFileSync(process.env.CXX || 'c++', [
+		'-std=c++17', '-O3', '-fPIC', '-fvisibility=hidden',
+		...platform_args,
+		...target.defines.map(define => `-D${define}`),
+		'-DBUILDING_NODE_EXTENSION',
+		`-DNODE_GYP_MODULE_NAME=${target.target_name}`,
+		'-I', join(node_dir, 'src'),
+		'-I', 'node_modules/node-addon-api',
+		...target.sources,
+		'-o', join(out_dir, `${target.target_name}.node`)
+	], {
+		cwd: addon_dir,
+		stdio: 'inherit'
 	});
 }
 
@@ -235,15 +248,17 @@ async function main() {
 
 		await extract_headers();
 
-		if (process.platform !== 'win32')
-			await patch_common_gypi();
-
 		if (process.platform === 'win32')
 			copy_libs();
 
 		for (const addon_dir of addon_dirs) {
 			install_deps(addon_dir);
-			rebuild_addon(addon_dir);
+
+			if (process.platform === 'win32')
+				rebuild_addon(addon_dir);
+			else
+				compile_addon(addon_dir);
+
 			const addon_name = join(addon_dir).split(/[/\\]/).pop();
 			log.success('Built *%s* -> *%s*', addon_name, join(addon_dir, 'build/Release'));
 		}
