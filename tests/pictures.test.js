@@ -159,6 +159,61 @@ test('hands are only closed around what is held in them', () => {
 	update_hand_grip({}, new Map());
 });
 
+test('hands close around weapons no matter when they load, and which skeleton has the animation', async () => {
+	const STAND = 0, HANDS_CLOSED = 15, RIGHT_FINGER = 8, LEFT_FINGER = 13;
+	const bent = angle => [0, 0, Math.sin(angle / 2), Math.cos(angle / 2)];
+	const none = { timestamps: [], values: [] };
+
+	/**
+	 * @param {Object<number, number>} angles - of the fingers, by ID of the animation
+	 * @returns {object} skeleton with one finger for each hand
+	 */
+	const create_skeleton = angles => ({
+		globalLoops: [],
+		animations: Object.keys(angles).map(id => ({ id: Number(id), variationIndex: 0, duration: 1000 })),
+		bones: [RIGHT_FINGER, LEFT_FINGER].map(boneID => ({
+			boneID,
+			parentBone: -1,
+			pivot: [0, 0, 0],
+			translation: none,
+			scale: none,
+			rotation: { timestamps: Object.keys(angles).map(() => [0]), values: Object.values(angles).map(angle => [bent(angle)]) }
+		}))
+	});
+
+	const create_renderer = async (m2, childSkelLoader) => {
+		const renderer = Object.assign(new M2RendererGL(null, accept_all({ gl: accept_all({}) })), { m2, childSkelLoader, effects: accept_all({}), bone_matrices: new Float32Array(32) });
+		await renderer._create_skeleton();
+		return renderer;
+	};
+
+	const get_angles = ({ bone_matrices }) => [0, 16].map(offset => Number(Math.atan2(bone_matrices[offset + 1], bone_matrices[offset]).toFixed(3)));
+	const model = create_skeleton({ [STAND]: 0.25, [HANDS_CLOSED]: 1.5 });
+
+	// without an animation, the pose is only calculated once.
+	const resting = await create_renderer(model);
+	resting.stopAnimation();
+	assert.deepEqual(get_angles(resting), [0.25, 0.25]);
+
+	resting.setHandGrip(true, false);
+	assert.deepEqual(get_angles(resting), [1.5, 0.25]);
+	resting.setHandGrip(false, true);
+	assert.deepEqual(get_angles(resting), [0.25, 1.5]);
+
+	// models which were never posed stay as they are.
+	const unposed = await create_renderer(model);
+	unposed.bone_matrices.fill(7);
+	unposed.setHandGrip(true, true);
+	assert.ok(unposed.bone_matrices.every(value => value === 7));
+
+	// allied races have some animations of their own, with other indices.
+	const allied = await create_renderer(model, create_skeleton({ 4: 0.75, [STAND]: 0.5, 5: 1 }));
+	allied.setHandGrip(true, false);
+	await allied.playAnimation(0);
+	allied.updateAnimation(0);
+	assert.deepEqual(get_angles(allied), [1.5, 0.5]);
+});
+
 test('pictures need the application', async () => {
 	await assert.rejects(create_picture(['a'], () => ({}), {}, () => assert.fail()), { code: 'GPU_REQUIRED' });
 });

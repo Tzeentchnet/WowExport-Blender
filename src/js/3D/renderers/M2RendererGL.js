@@ -102,6 +102,8 @@ class M2RendererGL {
 		this.close_right_hand = false;
 		this.close_left_hand = false;
 		this.hands_closed_anim_idx = null;
+		this.hands_closed_bones = null;
+		this.is_resting = false;
 
 		// collection model support
 		this.bone_remap_table = null;
@@ -417,15 +419,16 @@ class M2RendererGL {
 
 		this.bones = bone_data;
 
-		// find HandsClosed animation (ID 15) for hand grip
-		const anim_source = this.skelLoader || this.m2;
-		if (anim_source.animations) {
-			for (let i = 0; i < anim_source.animations.length; i++) {
-				if (anim_source.animations[i].id === 15) {
-					this.hands_closed_anim_idx = i;
-					break;
-				}
-			}
+		// find HandsClosed animation (ID 15) for hand grip. Other animations can be from the child
+		// skeleton, which has different indices and usually doesn't have this one.
+		for (const anim_source of [this.childSkelLoader, this.skelLoader || this.m2]) {
+			const index = anim_source?.animations?.findIndex(animation => animation.id === 15) ?? -1;
+			if (index === -1)
+				continue;
+
+			this.hands_closed_anim_idx = index;
+			this.hands_closed_bones = anim_source.bones;
+			break;
 		}
 	}
 
@@ -475,6 +478,7 @@ class M2RendererGL {
 		this.current_anim_source = anim_source;
 		this.current_anim_index = anim_index;
 		this.current_animation = index;
+		this.is_resting = false;
 		this.animation_time = 0;
 		this.global_seq_times = new Float32Array(anim_source.globalLoops.length);
 	}
@@ -484,23 +488,24 @@ class M2RendererGL {
 		this.animation_paused = false;
 		this.global_seq_times.fill(0);
 		this.effects.reset();
+		this._apply_rest_pose();
+	}
+
+	_apply_rest_pose() {
+		if (!this.bones)
+			return;
 
 		// calculate bone matrices using animation 0 (stand) at time 0 for rest pose
-		if (this.bones) {
-			const prev_anim = this.current_animation;
-			const prev_anim_idx = this.current_anim_index;
-			const prev_source = this.current_anim_source;
+		this.current_animation = 0;
+		this.current_anim_index = 0;
+		this.current_anim_source = this.skelLoader || this.m2;
+		this._update_bone_matrices();
+		this._update_effects();
 
-			this.current_animation = 0;
-			this.current_anim_index = 0;
-			this.current_anim_source = this.skelLoader || this.m2;
-			this._update_bone_matrices();
-			this._update_effects();
-
-			this.current_animation = null;
-			this.current_anim_index = null;
-			this.current_anim_source = null;
-		}
+		this.current_animation = null;
+		this.current_anim_index = null;
+		this.current_anim_source = null;
+		this.is_resting = true;
 	}
 
 	/**
@@ -658,7 +663,6 @@ class M2RendererGL {
 				return;
 
 			const bone = bones[idx];
-			const anim_bone = anim_bones[idx]; // animation data may come from different skeleton
 			const parent_idx = bone.parentBone;
 
 			// calculate parent first
@@ -678,6 +682,7 @@ class M2RendererGL {
 			const use_closed_hand = (is_right_finger && close_r) || (is_left_finger && close_l);
 			const effective_anim_idx = use_closed_hand ? hands_closed_idx : anim_idx;
 			const effective_time_ms = use_closed_hand ? 0 : time_ms; // use frame 0 for HandsClosed
+			const anim_bone = (use_closed_hand ? this.hands_closed_bones : anim_bones)[idx]; // animation data may come from different skeleton
 
 			// check if bone has any animation data for this animation (from anim_bone)
 			const has_trans = anim_bone?.translation?.timestamps?.[effective_anim_idx]?.length > 0;
@@ -979,8 +984,15 @@ class M2RendererGL {
 	 * @param {boolean} close_left - close left hand
 	 */
 	setHandGrip(close_right, close_left) {
+		if (this.close_right_hand === close_right && this.close_left_hand === close_left)
+			return;
+
 		this.close_right_hand = close_right;
 		this.close_left_hand = close_left;
+
+		// nothing else updates the pose without an animation, and weapons can load after it was set.
+		if (this.is_resting)
+			this._apply_rest_pose();
 	}
 
 	_update_model_matrix() {
