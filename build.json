@@ -105,7 +105,7 @@
 				"resources/icon.png": "res/icon.png",
 				"addons/blender/io_scene_wowobj/*": "addon/io_scene_wowobj",
 				"addons/blender/wow_export/*": "addon/wow_export",
-				"node_modules/webp-wasm/webp_node_enc.wasm": "src/webp_node_enc.wasm",
+				"node_modules/webp-wasm/webp_node_enc.wasm": "webp_node_enc.wasm",
 				"node_addons/mmap/build/Release/mmap.node": "mmap.node",
 				"src/js/workers/cache-collector.js": "src/js/workers/cache-collector.js"
 			},
@@ -171,7 +171,7 @@
 				"resources/icon.png": "res/icon.png",
 				"addons/blender/io_scene_wowobj/*": "addon/io_scene_wowobj",
 				"addons/blender/wow_export/*": "addon/wow_export",
-				"node_modules/webp-wasm/webp_node_enc.wasm": "src/webp_node_enc.wasm",
+				"node_modules/webp-wasm/webp_node_enc.wasm": "webp_node_enc.wasm",
 				"node_addons/mmap/build/Release/mmap.node": "mmap.node",
 				"src/js/workers/cache-collector.js": "src/js/workers/cache-collector.js"
 			},
@@ -245,7 +245,7 @@
 				"CHANGELOG.md": "./WowExport-Blender.app/Contents/Resources/app.nw/src/CHANGELOG.md",
 				"addons/blender/io_scene_wowobj/*": "./WowExport-Blender.app/Contents/Resources/app.nw/addon/io_scene_wowobj",
 				"addons/blender/wow_export/*": "./WowExport-Blender.app/Contents/Resources/app.nw/addon/wow_export",
-				"node_modules/webp-wasm/webp_node_enc.wasm": "./WowExport-Blender.app/Contents/Resources/app.nw/src/webp_node_enc.wasm",
+				"node_modules/webp-wasm/webp_node_enc.wasm": "./WowExport-Blender.app/Contents/Resources/app.nw/webp_node_enc.wasm",
 				"node_addons/mmap/build/Release/mmap.node": "./WowExport-Blender.app/Contents/Resources/app.nw/mmap.node",
 				"src/js/workers/cache-collector.js": "./WowExport-Blender.app/Contents/Resources/app.nw/src/js/workers/cache-collector.js"
 			},

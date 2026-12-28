@@ -508,7 +508,10 @@ const deflateBuffer = util.promisify(zlib.deflate);
 				format: 'cjs',
 				minify: { whitespace: true, syntax: true }, // names are kept, for readable errors.
 				define: {
-					'process.env.BUILD_RELEASE': '"true"'
+					'process.env.BUILD_RELEASE': '"true"',
+
+					// modules would otherwise look for their files where they are on this computer.
+					'__dirname': 'nw.__dirname'
 				}
 			});
 
