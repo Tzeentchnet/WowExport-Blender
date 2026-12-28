@@ -18,6 +18,7 @@ const EventMapper = require('../3D/EventMapper');
 const M2Exporter = require('../3D/exporters/M2Exporter');
 const sound_exporter = require('../ui/sound-exporter');
 const { get_audio_info } = require('../audio-info');
+const { measure_loudness } = require('../audio-loudness');
 const ApiError = require('./api-error');
 const { get_page_params } = require('./params');
 const { get_terms, create_word_rank, suggest, find_common_part, get_page, round } = require('./search');
@@ -452,20 +453,53 @@ const find_sound = async (reference, context) => {
 
 const read_sound = async (file_data_id) => {
 	const data = await get_game().getFile(file_data_id);
-	const info = get_audio_info(data.readBuffer(undefined, false));
+	const contents = data.readBuffer(undefined, false);
+	const info = get_audio_info(contents);
 	data.seek(0);
 
 	if (info === undefined)
 		throw new ApiError('INVALID', get_file_name(file_data_id) + ' is not a sound.');
 
-	return { data, info: { ...info, seconds: round(info.seconds) } };
+	const sample_count = Math.round(info.seconds * info.sample_rate);
+	return { data, contents, sample_count, info: { ...info, seconds: round(info.seconds) } };
+};
+
+const round_level = level => Math.round(level * 10) / 10 + 0;
+
+/**
+ * Describe how loud a file is. It has to be decoded for this, which only the application itself can do.
+ * @param {Buffer} contents
+ * @param {AudioInfo} info
+ * @param {number} sample_count
+ * @returns {Promise<object>}
+ */
+const describe_loudness = async (contents, { channels, sample_rate }, sample_count) => {
+	if (typeof OfflineAudioContext === 'undefined')
+		return {};
+
+	// samples are only the ones in the file at the same rate. Decoding empties what it gets, so this is a copy.
+	const audio = await new OfflineAudioContext(channels, 1, sample_rate).decodeAudioData(new Uint8Array(contents).buffer);
+
+	// OGG files have some more samples than they should be played with, to fill their last block.
+	const samples = Array.from({ length: audio.numberOfChannels }, (_, index) => audio.getChannelData(index).subarray(0, sample_count));
+	const result = measure_loudness(samples, sample_rate);
+	if (result === undefined)
+		return { is_silent: true };
+
+	const { loudness, loudest, peak, silence } = result;
+	return {
+		loudness: round_level(loudness),
+		loudest: round_level(loudest),
+		peak: round_level(peak),
+		silence: { start: round(silence.start), end: round(silence.end) }
+	};
 };
 
 const describe_file = async (file_data_id) => {
 	const entry = { file: get_file_name(file_data_id), file_data_id };
 	try {
-		const { data, info } = await read_sound(file_data_id);
-		return { ...entry, ...info, file_size: data.byteLength };
+		const { contents, sample_count, info } = await read_sound(file_data_id);
+		return { ...entry, ...info, ...await describe_loudness(contents, info, sample_count), file_size: contents.length };
 	} catch (e) {
 		return { ...entry, error: ApiError.from(e) };
 	}
@@ -534,7 +568,7 @@ const list_sounds = {
 
 const describe_sounds = {
 	title: 'Describe sounds',
-	description: 'Get the length and size of sounds, to choose between them without exporting any. There is no way to listen to them here, but the user can do so in the Audio tab of the application.',
+	description: 'Get the length, size and loudness of sounds, to choose between them without exporting any, or to give them the same loudness in a game. loudness is the average of a file and loudest that of its loudest 0.4 seconds, both in LUFS like in other audio software. Closer to 0 is louder, and 10 more sounds about twice as loud. peak is the highest sample in dBFS, and can be a little above 0. silence has the seconds at the start and end which are below -60 dBFS, such as gaps to cut off before repeating a sound. is_silent means that nothing can be heard at all. All of this is about the file itself. The volume of a sound is how loud the game plays it, where 0.5 is 6 dB less. There is no way to listen to sounds here, but the user can do so in the Audio tab of the application.',
 	params: {
 		type: 'object',
 		properties: { sounds: { type: 'array', minItems: 1, maxItems: MAX_DESCRIBED_FILES, items: SOUND_PARAM } },

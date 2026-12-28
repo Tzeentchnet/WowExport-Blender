@@ -1,3 +1,7 @@
+## Unreleased
+- Added loudness to what AI assistants know about sounds: on average, at the loudest moment and at the highest peak, along with the silence at both ends. This helps them to choose between sounds, or to give all sounds of a game the same loudness.
+- Fixed textures not being saved as WebP, which always failed unless you built the app yourself.
+
 ## 0.3.5 (27-12-2026)
 - Added characters to what AI assistants can look at and export. They choose the race, appearance and equipment that you ask for, and everything else is random. Each random character has a number, which creates the same one again.
 - Added characters from `My Characters` to what AI assistants can export.

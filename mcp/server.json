@@ -1643,7 +1643,7 @@
 		{
 			"name": "describe_sounds",
 			"title": "Describe sounds",
-			"description": "Get the length and size of sounds, to choose between them without exporting any. There is no way to listen to them here, but the user can do so in the Audio tab of the application.",
+			"description": "Get the length, size and loudness of sounds, to choose between them without exporting any, or to give them the same loudness in a game. loudness is the average of a file and loudest that of its loudest 0.4 seconds, both in LUFS like in other audio software. Closer to 0 is louder, and 10 more sounds about twice as loud. peak is the highest sample in dBFS, and can be a little above 0. silence has the seconds at the start and end which are below -60 dBFS, such as gaps to cut off before repeating a sound. is_silent means that nothing can be heard at all. All of this is about the file itself. The volume of a sound is how loud the game plays it, where 0.5 is 6 dB less. There is no way to listen to sounds here, but the user can do so in the Audio tab of the application.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {

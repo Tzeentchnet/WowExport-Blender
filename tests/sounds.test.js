@@ -18,6 +18,7 @@ after(() => fs.rmSync(directory, { recursive: true, force: true }));
 
 const BufferWrapper = require_source('buffer');
 const { get_audio_info } = require_source('audio-info');
+const { measure_loudness } = require_source('audio-loudness');
 const { get_export_name } = require_source('ui/sound-exporter');
 const { MapBuilding, get_terrain_height } = require_source('3D/MapGround');
 
@@ -161,4 +162,62 @@ test('positions are in the room of a building whose floor is below them', async 
 	// everything above and below counts if the height is not known.
 	const building = new MapBuilding({ position: [17000, 30, 16000], rotation: [0, 0, 0], scale: 1024 }, wmo);
 	assert.deepEqual(building.get_groups_around([51200 / 3 - 16000, 51200 / 3 - 17000], 0.1), [0, 1]);
+});
+
+/**
+ * Create a tone of 1 kHz.
+ * @param {number} sample_rate
+ * @param {Array<[number, number]>} parts - Level in dBFS and seconds of each
+ */
+const create_tone = (sample_rate, parts) => {
+	const ends = parts.map((_, index) => Math.round(parts.slice(0, index + 1).reduce((sum, [, seconds]) => sum + seconds, 0) * sample_rate));
+	const samples = new Float32Array(ends.at(-1));
+
+	for (const [index, [level]] of parts.entries()) {
+		for (let i = ends[index - 1] ?? 0; i < ends[index]; i++)
+			samples[i] = 10 ** (level / 20) * Math.sin(2 * Math.PI * 1000 * i / sample_rate);
+	}
+
+	return samples;
+};
+
+const assert_close = (value, expected, tolerance) => assert.ok(Math.abs(value - expected) <= tolerance, value + ' is not close to ' + expected);
+
+test('loudness is the same as in other software', () => {
+	// these are the ones that the EBU publishes for this (Tech 3341), which allows a difference of 0.1.
+	const signals = [
+		[-23, [[-23, 20]]],
+		[-33, [[-33, 20]]],
+		[-23, [[-36, 10], [-23, 60], [-36, 10]]],
+		[-23, [[-72, 10], [-36, 10], [-23, 60], [-36, 10], [-72, 10]]],
+		[-23, [[-26, 20], [-20, 20.1], [-26, 20]]]
+	];
+
+	for (const sample_rate of [22050, 48000]) {
+		for (const [expected, parts] of signals) {
+			const tone = create_tone(sample_rate, parts);
+			const { loudness, loudest, peak } = measure_loudness([tone, tone], sample_rate);
+			const highest = Math.max(...parts.map(([level]) => level));
+			assert_close(loudness, expected, 0.1);
+			assert_close(loudest, highest, 0.1);
+			assert_close(peak, highest, 0.1);
+		}
+	}
+
+	// half of the channels are half of the power.
+	assert_close(measure_loudness([create_tone(48000, [[-23, 2]])], 48000).loudness, -26, 0.1);
+});
+
+test('short sounds are measured with the silence around them', () => {
+	const long = measure_loudness([create_tone(44100, [[-6, 1]])], 44100);
+	const short = measure_loudness([create_tone(44100, [[-100, 0.1], [-6, 0.1], [-100, 0.05]])], 44100);
+
+	// a quarter of the 0.4 seconds that a block has.
+	assert_close(short.loudness, long.loudness - 6, 0.2);
+	assert.equal(short.loudness, short.loudest);
+	assert_close(short.silence.start, 0.1, 0.001);
+	assert_close(short.silence.end, 0.05, 0.001);
+
+	assert.equal(measure_loudness([create_tone(44100, [[-70, 1]])], 44100), undefined);
+	assert.equal(measure_loudness([new Float32Array(0)], 44100), undefined);
 });

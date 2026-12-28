@@ -1,4 +1,4 @@
-! ai assistant claude mcp server folder directory path project cursor agent automation script llm chat maps textures icons sounds music audio ogg mp3 ambience voice footsteps mounts pets characters race equipment items armor weapons sets random seed units metres front origin town area game engine animations simple materials attachment points bones events triangles polygons file size ground street
+! ai assistant claude mcp server folder directory path project cursor agent automation script llm chat maps textures icons sounds music audio ogg mp3 loudness volume silence lufs ambience voice footsteps mounts pets characters race equipment items armor weapons sets random seed units metres front origin town area game engine animations simple materials attachment points bones events triangles polygons file size ground street
 # KB018: AI Assistants
 AI assistants such as Claude can use WowExport-Blender for you. Describe what you want, for example:
 
@@ -95,6 +95,8 @@ Sounds are exported as the original OGG and MP3 files of the game, which most pr
 - **Animations**: Which animations play a sound, such as the wing flaps of a gryphon. Together with the times of these events, this is what you need to use them in a game.
 
 A sound often has several files, of which the game plays a random one. Your assistant can look up how long each of them is, whether it repeats, and how loud and how high the game plays it, but can't listen to them. To choose between them yourself, search for their names in the `Audio` tab.
+
+It also knows how loud the files themselves are, and how much silence they start and end with. Ask for this if some sounds of your game are too loud next to others, or if there is a gap when a sound repeats. Loudness is in LUFS, which most audio programs show as well: closer to 0 is louder, and 10 more sounds about twice as loud.
 
 Sounds have the same folders as in the game. You can also choose a folder and a name for each of them, such as `gryphon/wing_flap` for all wing flaps of a gryphon. If several files would have the same name, they are numbered.
 

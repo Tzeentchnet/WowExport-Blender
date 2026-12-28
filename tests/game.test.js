@@ -568,6 +568,42 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.equal(nothing.error.code, 'NOT_FOUND');
 	});
 
+	test('sounds have how loud they are inside of the application', async () => {
+		const describe = async (...sounds) => (await call('describe_sounds', { sounds })).sounds;
+		const decoded = [];
+		const flap_samples = 16608;
+
+		// only a browser can decode them. It returns more samples than files have, which do not count.
+		globalThis.OfflineAudioContext = class {
+			constructor(channels, length, sample_rate) {
+				Object.assign(this, { channels, sample_rate });
+			}
+
+			async decodeAudioData(data) {
+				decoded.push([this.channels, this.sample_rate, data.byteLength]);
+				const samples = new Float32Array(this.sample_rate);
+				if (this.channels === 1)
+					samples.fill(0.5, 1000, 16000).fill(0.5, flap_samples);
+
+				return { numberOfChannels: this.channels, getChannelData: () => samples };
+			}
+		};
+
+		try {
+			const [music, flap] = await describe('sound/music/zonemusic/forest/dayforest01.mp3', 'sound/creature/wingflaps/giantwingflap1.ogg');
+			assert.deepEqual([music.is_silent, music.loudness, music.silence], [true, undefined, undefined]);
+			assert.deepEqual([flap.is_silent, flap.peak], [undefined, -6]);
+			assert.deepEqual(flap.silence, { start: 0.045, end: 0.028 });
+			assert.ok(flap.loudness < flap.peak && flap.loudest >= flap.loudness);
+			assert.deepEqual(decoded, [music, flap].map(({ channels, sample_rate, file_size }) => [channels, sample_rate, file_size]));
+		} finally {
+			delete globalThis.OfflineAudioContext;
+		}
+
+		const [music] = await describe('sound/music/zonemusic/forest/dayforest01.mp3');
+		assert.ok(music.seconds > 10 && !('loudness' in music) && !('is_silent' in music));
+	});
+
 	test('sounds of places are those of what they are in, unless they have their own', async () => {
 		const get_uses = ({ sounds }) => Object.fromEntries(sounds.map(({ use, sound, from }) => [use, { sound, from }]));
 
