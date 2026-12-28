@@ -405,9 +405,8 @@ class Importer:
         kind = meta.get('fileType')
 
         if model_name.startswith('adt_'):
-            extension = 'EXTEND' if any(len(m.split('_')) == 4 for m in textures) else 'CLIP'
             has_shading = materials.SHADING_ATTRIBUTE in attributes
-            return [self._terrain_material(group.material, textures, base_dir, extension, has_shading) for group in groups]
+            return [self._terrain_material(group.material, textures, base_dir, has_shading) for group in groups]
 
         if kind == 'm2':
             # groups are written in submesh order, skipping disabled geosets; any
@@ -801,7 +800,7 @@ class Importer:
             if not image.users:
                 bpy.data.images.remove(image)
 
-    def _terrain_material(self, name, textures, base_dir, extension, has_shading):
+    def _terrain_material(self, name, textures, base_dir, has_shading):
         path = textures.get(name)
         if path is None:
             return None
@@ -809,7 +808,8 @@ class Importer:
         def create():
             layers = self._terrain_info(base_dir, name).get('layers') if self.settings.terrain_blending else None
             if not layers:
-                return materials.create_textured_material(name, self._image(path), self.settings, extension=extension)
+                # anything else than the last pixels would be a line between tiles.
+                return materials.create_textured_material(name, self._image(path), self.settings, extension='EXTEND')
 
             if self.settings.simple_materials:
                 self._warn_once('the ground has several textures, which simple materials can not have. Export it with baked textures instead')

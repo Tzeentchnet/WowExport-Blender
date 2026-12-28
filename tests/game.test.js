@@ -120,6 +120,7 @@ for path in paths:
         'faces': hashlib.md5(read(mesh.polygons, 'material_index', 1, np.int32).tobytes()).hexdigest(),
         'looks': looks,
         'images': sorted(images.values()),
+        'edges': sorted({node.extension for material in mesh.materials for node in material.node_tree.nodes if node.type == 'TEX_IMAGE'}),
         'warnings': importer.warnings,
     }), flush=True)
 `;
@@ -958,13 +959,18 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.ok(fs.existsSync(path.join(path.dirname(files[1]), 'tex_30_31_1.png')));
 		assert.ok(!fs.existsSync(path.join(path.dirname(files[1]), 'tex_30_31_2.png')));
 
+		// a single texture for the tile must not end before its edges, which would be a line between tiles.
+		const simple = await call('export_map_tiles', { map: 'azeroth', tiles: [TILE], format: 'OBJ', terrain_textures: 'LOD', folder: 'edges', options: nothing });
+		files.push(simple.results[0].output);
+
 		const args = ['--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', LIST_TERRAIN, '--', path.join(ROOT, 'addons', 'blender'), ...files];
 		const { stdout } = await promisify(execFile)(install.executable, args, { maxBuffer: 64 * 1024 * 1024 });
-		const [split, whole] = stdout.split('\n').filter(line => line.startsWith('TERRAIN ')).map(line => JSON.parse(line.substring(8)));
+		const [split, whole, single] = stdout.split('\n').filter(line => line.startsWith('TERRAIN ')).map(line => JSON.parse(line.substring(8)));
 
 		assert.deepEqual(split.warnings, []);
 		assert.ok(new Set(split.looks.map(([, look]) => look)).size > 100);
 		assert.deepEqual(whole, split);
+		assert.deepEqual(single.edges, ['EXTEND']);
 	});
 
 	test('normals of terrain fit its triangles', async () => {
