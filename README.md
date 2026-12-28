@@ -39,7 +39,7 @@ Lists every mount and battle pet that players can collect, rather than having to
 ### Export to .blend
 Models, creatures, mounts, pets, decor, characters and maps can be exported straight to `.blend` files with their textures packed inside. This needs Blender 5.0 or newer installed, which the app runs in the background. The extension is not needed for it.
 
-Models are built in Blender directly, without a glTF file in between. Characters with all of their animations take about a third less time than in version 0.3.0, see [Faster app](#faster-app).
+Models are built in Blender directly, without a glTF file in between. A human with all of their animations takes about 4 seconds, see [Faster app](#faster-app).
 
 For game engines, the settings can change units to metres, turn models to another front, and give each surface a single texture and UV map with **Simple Materials**. This also applies to glTF and GLB files.
 
@@ -55,7 +55,7 @@ They can search, describe and export models, creatures, NPCs, mounts, pets, text
 
 ### Previews and map viewer
 - Previews of models show their shine, glows and moving textures, such as lanterns and the glowing eyes of blood elves.
-- The map viewer is about four times as fast in cities, and has the light, fog, sky and color of water of each zone.
+- The map viewer is more than four times as fast in cities, and has the light, fog, sky and color of water of each zone.
 - Skies change with the time of day, and waterfalls, portals and magic move like in the game.
 
 See [KB019](src/help_docs/KB019_MAP_VIEWER.md) for how to use the map viewer.
@@ -64,28 +64,28 @@ See [KB019](src/help_docs/KB019_MAP_VIEWER.md) for how to use the map viewer.
 Nine map tiles around Stormwind (about 16,800 objects) import in about 30 seconds, compared with about 13 minutes using the original add-on. This was measured in Blender 5.2.2 on a Ryzen 7 9800X3D, without foliage and game objects; your times will vary.
 
 ### Faster app
-**Map tiles export in about half the time, the map viewer is about four times as fast in cities**, and tabs with a lot of content open sooner:
+**Map tiles export in less than a quarter of the time of the original, and the map viewer is more than four times as fast in cities.** Tabs with a lot of content open sooner:
 
-| | Version 0.3.0 | Now | |
+| | wow.export 0.2.21 | WowExport-Blender | |
 | --- | --- | --- | --- |
-| Export a map tile as OBJ (2,193 files) | 15.7 s | **8.2 s** | **48% less time** |
-| Export the same tile as `.blend` | 5.4 s | **3.9 s** | **28% less time** |
-| Export a human with all animations as `.blend` | 6.5 s | **4.0 s** | **38% less time** |
-| Open the Creatures tab | 7.7 s | **4.9 s** | **36% less time** |
-| Open the Items tab | 4.2 s | **2.3 s** | **45% less time** |
-| Open the Models tab | 2.7 s | **1.6 s** | **41% less time** |
-| Draw Stormwind City in the map viewer | 51 ms | **12 ms** | **78% less time** |
+| Export a map tile as OBJ (about 2,200 files) | 36.0 s | **8.0 s** | **78% less time** |
+| Export the same tile as `.blend` | not available | **3.7 s** | |
+| Export a human with all animations as `.blend` | not available | **4.1 s** | |
+| Open the Creatures tab | 8.0 s | **4.9 s** | **39% less time** |
+| Open the Items tab | 4.5 s | **2.3 s** | **49% less time** |
+| Open the Models tab | 2.7 s | **1.7 s** | **39% less time** |
+| Draw Stormwind City in the map viewer | 51 ms | **8 ms** | **84% less time** |
 
+- Textures are decoded and saved as PNG with less work, and only once for each export, no matter how many objects share them. OBJ files are written in large pieces instead of line by line.
 - File names are looked up without reserving memory for the whole list each time, which kept the app busy cleaning up.
 - Rows of game data tables are found with an index, instead of searching the table for each of them.
-- Textures are decoded and saved as PNG with less work, and only once for each export, no matter how many objects share them. OBJ files are written in large pieces instead of line by line.
 - Models are built in Blender directly for `.blend` files, without a glTF file in between. Blender is only searched for the first time.
 - The map viewer only draws what is in view, and draws water together instead of each square on its own.
 - Previews of models are only drawn again if something in them changes, and not at all while another tab is open.
 
-Both versions export the same files with the same textures, apart from what was fixed since then, such as the shading of terrain. PNG files are about 2% larger.
+Both apps export the tile with the same models and textures, apart from what was fixed, such as the shading of terrain. PNG files are about 2% larger, and there is one more file, for placing foliage in Blender.
 
-These are the middle of three runs on a Ryzen 7 9800X3D with a GeForce RTX 5070, using a local installation of the game. Exports to `.blend` include starting Blender 5.3. The tile is in Elwynn Forest and has all of its buildings and objects. The map viewer looks over the whole city in a window of 2055 x 1312 pixels.
+Each was measured once, with caches already filled, on a Ryzen 7 9800X3D with a GeForce RTX 5070, using a local installation of the game. Exports to `.blend` include starting Blender 5.3. The tile is in Elwynn Forest and has all of its buildings and objects. The map viewer looks over the whole city in a window of 2055 x 1312 pixels.
 
 ### Character and NPC fixes
 - Weapons, helmets and shoulders are placed correctly in glTF and posed OBJ character exports, and keep the right size during glTF animations ([#437](https://github.com/Kruithne/wow.export/issues/437)).
