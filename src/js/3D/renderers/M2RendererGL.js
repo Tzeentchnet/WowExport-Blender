@@ -103,6 +103,7 @@ class M2RendererGL {
 		this.close_left_hand = false;
 		this.hands_closed_anim_idx = null;
 		this.hands_closed_bones = null;
+		this.rest_pose = null;
 		this.is_resting = false;
 
 		// collection model support
@@ -418,6 +419,7 @@ class M2RendererGL {
 		}
 
 		this.bones = bone_data;
+		this.rest_pose = await this._find_rest_pose();
 
 		// find HandsClosed animation (ID 15) for hand grip. Other animations can be from the child
 		// skeleton, which has different indices and usually doesn't have this one.
@@ -430,6 +432,33 @@ class M2RendererGL {
 			this.hands_closed_bones = anim_source.bones;
 			break;
 		}
+	}
+
+	/**
+	 * Find the animation which has the pose of this model when nothing plays. This is how it
+	 * stands, which many characters do not have as their first animation.
+	 * @returns {Promise<{ source: M2Loader|SKELLoader, index: number }>}
+	 */
+	async _find_rest_pose() {
+		const main_source = this.skelLoader || this.m2;
+
+		for (const source of [this.childSkelLoader, main_source]) {
+			const stand = source?.animations?.findIndex(animation => animation.id === ANIM_STAND && animation.variationIndex === 0) ?? -1;
+			if (stand === -1)
+				continue;
+
+			const index = resolve_animation_alias(source.animations, stand);
+
+			try {
+				await source.loadAnimsForIndex?.(index);
+			} catch (e) {
+				log.write('Failed to load the pose of a model: %s', e.message);
+			}
+
+			return { source, index };
+		}
+
+		return { source: main_source, index: 0 };
 	}
 
 	_create_bones_ubo() {
@@ -495,10 +524,9 @@ class M2RendererGL {
 		if (!this.bones)
 			return;
 
-		// calculate bone matrices using animation 0 (stand) at time 0 for rest pose
-		this.current_animation = 0;
-		this.current_anim_index = 0;
-		this.current_anim_source = this.skelLoader || this.m2;
+		this.current_animation = this.rest_pose.index;
+		this.current_anim_index = this.rest_pose.index;
+		this.current_anim_source = this.rest_pose.source;
 		this._update_bone_matrices();
 		this._update_effects();
 

@@ -208,6 +208,9 @@ test('hands close around weapons no matter when they load, and which skeleton ha
 
 	// allied races have some animations of their own, with other indices.
 	const allied = await create_renderer(model, create_skeleton({ 4: 0.75, [STAND]: 0.5, 5: 1 }));
+	allied.stopAnimation();
+	assert.deepEqual(get_angles(allied), [0.5, 0.5]);
+
 	allied.setHandGrip(true, false);
 	await allied.playAnimation(0);
 	allied.updateAnimation(0);
