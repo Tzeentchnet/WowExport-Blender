@@ -1,6 +1,7 @@
 ## Unreleased
 - Map tiles export in about half the time, measured on a Mac. Textures which several objects have in common are only saved once, and PNG files are saved faster but are 2 to 7% larger.
 - The map viewer needs less work from the processor. Measured on a Mac without a limit of 60 frames per second, Stormwind City has 60% more of them, mainly due to its water, and Suramar City 12% more.
+- 3D previews are only drawn again if something in them changes. A model which does not move needs about a third of the processor time it did, measured on a Mac.
 - Added the Cmd key on macOS for selecting several entries of lists and tables, copying them, and selecting all tiles of a map. It does the same as Ctrl.
 - Fixed 3D previews being drawn while another tab is open or the window is minimized, which kept the graphics card busy.
 - Fixed 3D previews being empty after changing the size of the window in another tab.
