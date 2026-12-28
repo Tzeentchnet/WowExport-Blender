@@ -1160,7 +1160,7 @@ class TerrainRenderer {
 
 				if (!job.alpha_tex) {
 					job.alpha_tex = gl.createTexture();
-					gl.bindTexture(gl.TEXTURE_2D_ARRAY, job.alpha_tex);
+					this.ctx.edit_texture(job.alpha_tex, gl.TEXTURE_2D_ARRAY);
 					gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, 64, 64, job.total_alpha_layers, 0, gl.RED, gl.UNSIGNED_BYTE, null);
 					gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
 					gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -1172,7 +1172,7 @@ class TerrainRenderer {
 						break;
 				}
 
-				gl.bindTexture(gl.TEXTURE_2D_ARRAY, job.alpha_tex);
+				this.ctx.edit_texture(job.alpha_tex, gl.TEXTURE_2D_ARRAY);
 
 				while (budget > 0 && job.alpha_upload_index < job.alpha_uploads.length) {
 					const batch_end = Math.min(job.alpha_upload_index + ALPHA_UPLOAD_BATCH, job.alpha_uploads.length);
@@ -1189,7 +1189,7 @@ class TerrainRenderer {
 				if (job.alpha_upload_index < job.alpha_uploads.length)
 					break;
 
-				gl.bindTexture(gl.TEXTURE_2D_ARRAY, job.alpha_tex);
+				this.ctx.edit_texture(job.alpha_tex, gl.TEXTURE_2D_ARRAY);
 				gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
 
 				if (this.ctx.ext_aniso)

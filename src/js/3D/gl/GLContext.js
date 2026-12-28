@@ -400,6 +400,16 @@ class GLContext {
 	}
 
 	/**
+	 * Bind a texture for changing it. Binding it directly would leave it in place of the one that
+	 * the active unit is known to have, which the next draw calls would then use.
+	 * @param {WebGLTexture} texture
+	 * @param {number} [target=gl.TEXTURE_2D]
+	 */
+	edit_texture(texture, target = this.gl.TEXTURE_2D) {
+		this.bind_texture(this._active_texture_unit, texture, target);
+	}
+
+	/**
 	 * @param {number} mode
 	 * @param {number} count
 	 * @param {number} type

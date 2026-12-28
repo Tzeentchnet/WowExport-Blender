@@ -2,6 +2,8 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const ShaderProgram = require('../gl/ShaderProgram');
@@ -121,9 +123,9 @@ class ShadowPlaneRenderer {
 		const gl = this.gl;
 
 		// enable blending for transparency
-		gl.enable(gl.BLEND);
-		gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-		gl.depthMask(false);
+		this.ctx.set_blend(true);
+		this.ctx.set_blend_func(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+		this.ctx.set_depth_write(false);
 
 		this.shader.use();
 		this.shader.set_uniform_mat4('u_view_matrix', false, view_matrix);
@@ -134,8 +136,8 @@ class ShadowPlaneRenderer {
 		gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
 
 		// restore state
-		gl.depthMask(true);
-		gl.disable(gl.BLEND);
+		this.ctx.set_depth_write(true);
+		this.ctx.set_blend(false);
 	}
 
 	dispose() {

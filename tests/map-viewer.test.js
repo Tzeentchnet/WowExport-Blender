@@ -355,7 +355,7 @@ test('textures with too little data for a small level are complete', () => {
 	});
 	const upload = (format, ...mipmaps) => {
 		levels.length = 0;
-		new GLTexture({ gl, ext_s3tc: true }).set_compressed(mipmaps.map(([width, height, ...data]) => ({ width, height, data: Uint8Array.from(data) })), format);
+		new GLTexture({ gl, ext_s3tc: true, edit_texture: () => {} }).set_compressed(mipmaps.map(([width, height, ...data]) => ({ width, height, data: Uint8Array.from(data) })), format);
 		return levels;
 	};
 

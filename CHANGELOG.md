@@ -25,6 +25,7 @@
 - Fixed horns, blindfolds and similar parts of characters missing their textures in exports.
 - Fixed 3D previews being drawn while another tab is open or the window is minimized, which kept the graphics card busy.
 - Fixed 3D previews being empty after changing the size of the window in another tab.
+- Fixed 3D previews showing wrong textures in some cases, such as a bright blue saddle on a mount.
 - Fixed updates on macOS, after which the app did not start again. Copies of 0.3.4 and older do not find this version, so it has to be downloaded and installed once.
 - Fixed macOS listing the app as a web browser and a viewer for images and documents, and showing the wrong version.
 - Fixed the installer failing on macOS if the app is already installed.

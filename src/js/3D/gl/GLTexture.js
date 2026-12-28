@@ -63,7 +63,7 @@ class GLTexture {
 		this.height = height;
 		this.has_alpha = options.has_alpha ?? true;
 
-		gl.bindTexture(gl.TEXTURE_2D, this.texture);
+		this.ctx.edit_texture(this.texture);
 
 		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
 
@@ -86,7 +86,7 @@ class GLTexture {
 		this.height = canvas.height;
 		this.has_alpha = true;
 
-		gl.bindTexture(gl.TEXTURE_2D, this.texture);
+		this.ctx.edit_texture(this.texture);
 
 		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
 
@@ -108,7 +108,7 @@ class GLTexture {
 		if (!this.ctx.ext_s3tc)
 			throw new Error('S3TC compression not supported');
 
-		gl.bindTexture(gl.TEXTURE_2D, this.texture);
+		this.ctx.edit_texture(this.texture);
 
 		for (let i = 0; i < mipmaps.length; i++) {
 			const mip = mipmaps[i];
@@ -163,7 +163,7 @@ class GLTexture {
 	set_wrap(wrap_s, wrap_t) {
 		const gl = this.gl;
 
-		gl.bindTexture(gl.TEXTURE_2D, this.texture);
+		this.ctx.edit_texture(this.texture);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap_s);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap_t);
 	}
