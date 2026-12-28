@@ -20,13 +20,22 @@ const { parse_version, compare_versions } = require('./blender');
 let updateManifest;
 
 /**
+ * Get the address of the latest update for this build.
+ * @returns {string}
+ */
+const getUpdateURL = () => {
+	const { updateName, flavour } = nw.App.manifest;
+	return util.format(core.view.config.updateURL, updateName ?? flavour);
+};
+
+/**
  * Check if there are any available updates.
  * Returns a Promise that resolves to true if an update is available.
  */
 const checkForUpdates = async () => {
 	try {
 		const localManifest = nw.App.manifest;
-		const manifestURL = util.format(core.view.config.updateURL, localManifest.flavour) + '.json';
+		const manifestURL = getUpdateURL() + '.json';
 		log.write('Checking for updates (%s)...', manifestURL);
 
 		const manifest = await generics.getJSON(manifestURL);
@@ -110,7 +119,7 @@ const applyUpdate = async () => {
 	if (!await generics.directoryIsWritable(constants.UPDATE.DIRECTORY))
 		throw new Error('.update directory does not exist or is not writable');
 
-	const remoteEndpoint = util.format(core.view.config.updateURL, nw.App.manifest.flavour);
+	const remoteEndpoint = getUpdateURL();
 	for (let i = 0, n = requiredFiles.length; i < n; i++) {
 		const node = requiredFiles[i];
 		const localFile = path.join(constants.UPDATE.DIRECTORY, node.file);

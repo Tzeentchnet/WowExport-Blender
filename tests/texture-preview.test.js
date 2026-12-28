@@ -12,6 +12,7 @@ const { ROOT, require_source, start } = require('./headless');
 
 const M2Effects = require_source('3D/M2Effects');
 const M2Loader = require_source('3D/loaders/M2Loader');
+const FrameState = require_source('3D/renderers/FrameState');
 const M2RendererGL = require_source('3D/renderers/M2RendererGL');
 const WMORendererGL = require_source('3D/renderers/WMORendererGL');
 const { PIXEL_SHADER_IDS, SHINE_TEXTURES } = require_source('3D/M2Shaders');
@@ -174,8 +175,13 @@ test('effects of worn items move along with the character, and those of building
 
 	const steps = [];
 	const get_worn = name => ({ render: () => steps.push(name), updateEffects: delta => steps.push(Math.round(delta * 1000)), setTransformMatrix() {} });
+	const equipment = new Map([[1, { renderers: [{ renderer: get_worn('helmet') }] }]]);
+	const collections = new Map([[5, { renderers: [get_worn('robe')] }]]);
+	const skinned = new Map([[7, { renderer: get_worn('horns') }]]);
 	const character = { current_animation: 0, animation_paused: false, model_matrix: [], render() {} };
 	const view = {
+		...ModelViewer.methods,
+		frame_state: new FrameState(),
 		isRendering: true,
 		camera: {},
 		controls: { update() {} },
@@ -183,9 +189,9 @@ test('effects of worn items move along with the character, and those of building
 		context: {
 			useCharacterControls: true,
 			getActiveRenderer: () => character,
-			getEquipmentRenderers: () => new Map([[1, { renderers: [{ renderer: get_worn('helmet') }] }]]),
-			getCollectionRenderers: () => new Map([[5, { renderers: [get_worn('robe')] }]]),
-			getSkinnedRenderers: () => new Map([[7, { renderer: get_worn('horns') }]])
+			getEquipmentRenderers: () => equipment,
+			getCollectionRenderers: () => collections,
+			getSkinnedRenderers: () => skinned
 		}
 	};
 
@@ -198,14 +204,20 @@ test('effects of worn items move along with the character, and those of building
 		Object.assign(character, properties);
 		steps.length = 0;
 		time += 20;
-		ModelViewer.methods.render.call(view);
+		view.render();
 		return [...steps];
 	};
 
 	get_steps();
 	assert.deepEqual(get_steps(), [20, 'helmet', 20, 'robe', 20, 'horns']);
 	assert.deepEqual(get_steps({ animation_paused: true }), [0, 'helmet', 0, 'robe', 0, 'horns']);
-	assert.deepEqual(get_steps({ animation_paused: false, current_animation: null }), [0, 'helmet', 0, 'robe', 0, 'horns']);
+
+	// nothing looks different from here on, until there is a reason to draw it again.
+	assert.deepEqual(get_steps(), []);
+	assert.deepEqual(get_steps({ animation_paused: false, current_animation: null }), []);
+	view.frame_state.reset();
+	assert.deepEqual(get_steps(), [0, 'helmet', 0, 'robe', 0, 'horns']);
+	assert.deepEqual(get_steps({ current_animation: 0 }), [20, 'helmet', 20, 'robe', 20, 'horns']);
 
 	// several lamps with the same model
 	const lamp = get_worn('lamp');

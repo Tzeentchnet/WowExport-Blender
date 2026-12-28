@@ -10,7 +10,7 @@ At the top of the viewer, you can see the controls for navigating and selecting 
 
 - Hold `Shift` and click on a tile, or drag over several tiles.
 - Press `B` to select tiles by drawing a box.
-- Press `Ctrl + A` to select all tiles, or `D` to clear the selection.
+- Press `Ctrl + A` (`Cmd + A` on macOS) to select all tiles, or `D` to clear the selection.
 
 To look at the map before exporting it, click `Open in Map Viewer (3D)`. See [KB019](::KB019).
 

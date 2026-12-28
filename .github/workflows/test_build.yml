@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Install node-gyp dependencies (Linux)
+      - name: Install compiler (Linux)
         if: matrix.os == 'ubuntu-22.04'
         run: |
           sudo apt-get install -y build-essential
@@ -31,7 +31,8 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.3.5'
-      - name: Install node-gyp
+      - name: Install node-gyp (Windows)
+        if: matrix.platform == 'win-x64'
         run: npm install -g node-gyp@latest
       - name: bun install
         run: bun install

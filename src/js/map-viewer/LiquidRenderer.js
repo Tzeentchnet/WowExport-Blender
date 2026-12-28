@@ -25,6 +25,9 @@ const UNIT_SIZE = (TILE_SIZE / 16) / 8;
 const LIQUID_VERTEX_STRIDE = 24; // pos(3f) + uv(2f) + depth(1f)
 const MAX_TEXTURE_LOADS = 2;
 
+// index 65535 has a special meaning in WebGL2, so no vertex can use it.
+const MAX_BATCH_VERTICES = 65535;
+
 const LIQUID_COLORS = {
 	water: new Float32Array([0.0, 0.2, 0.5]),
 	ocean: new Float32Array([0.0, 0.1, 0.4]),
@@ -87,7 +90,7 @@ class LiquidRenderer {
 	get instance_count() {
 		let count = 0;
 		for (const tile of this._tile_data.values())
-			count += tile.instances.length;
+			count += tile.instance_count;
 		return count;
 	}
 
@@ -288,15 +291,7 @@ class LiquidRenderer {
 					continue;
 
 				const info = this._get_liquid_info(inst.liquidType, inst.liquidObject);
-				const vao = this._upload_liquid_vao(geo);
-
-				instances.push({
-					vao,
-					index_count: geo.index_count,
-					info,
-					bounds_min: geo.bounds_min,
-					bounds_max: geo.bounds_max
-				});
+				instances.push({ info, geo });
 
 				// queue texture load
 				const tex_key = info.texture_id || info.texture_path;
@@ -324,28 +319,72 @@ class LiquidRenderer {
 		const tile_max = new Float32Array([-Infinity, -Infinity, -Infinity]);
 
 		for (let i = 0; i < count; i++) {
-			const inst = instances[i];
+			const { bounds_min, bounds_max } = instances[i].geo;
 			const bo = i * 6;
-			bounds[bo] = inst.bounds_min[0];
-			bounds[bo + 1] = inst.bounds_min[1];
-			bounds[bo + 2] = inst.bounds_min[2];
-			bounds[bo + 3] = inst.bounds_max[0];
-			bounds[bo + 4] = inst.bounds_max[1];
-			bounds[bo + 5] = inst.bounds_max[2];
+			bounds[bo] = bounds_min[0];
+			bounds[bo + 1] = bounds_min[1];
+			bounds[bo + 2] = bounds_min[2];
+			bounds[bo + 3] = bounds_max[0];
+			bounds[bo + 4] = bounds_max[1];
+			bounds[bo + 5] = bounds_max[2];
 
 			for (let j = 0; j < 3; j++) {
-				if (inst.bounds_min[j] < tile_min[j])
-					tile_min[j] = inst.bounds_min[j];
-				if (inst.bounds_max[j] > tile_max[j])
-					tile_max[j] = inst.bounds_max[j];
+				if (bounds_min[j] < tile_min[j])
+					tile_min[j] = bounds_min[j];
+				if (bounds_max[j] > tile_max[j])
+					tile_max[j] = bounds_max[j];
 			}
-
-			// free per-instance bounds (now in flat array)
-			delete inst.bounds_min;
-			delete inst.bounds_max;
 		}
 
-		this._tile_data.set(key, { instances, bounds, box: [...tile_min, ...tile_max] });
+		this._tile_data.set(key, { batches: this._create_batches(instances), instance_count: count, bounds, box: [...tile_min, ...tile_max] });
+	}
+
+	/**
+	 * put liquids of the same kind into one buffer. most have only a few triangles, so with a draw
+	 * call for each, preparing thousands of them takes far longer than drawing them.
+	 * @param {Array<{ info: object, geo: object }>} instances - sorted by info
+	 * @returns {Array<{ vao: VertexArray, info: object, first: number, offsets: Uint32Array }>} with
+	 * the index of the first instance, and where the indices of each of them start and the last ends
+	 */
+	_create_batches(instances) {
+		const batches = [];
+
+		for (let first = 0; first < instances.length;) {
+			const { info } = instances[first];
+			const offsets = [0];
+			let vertex_bytes = 0;
+			let end = first;
+
+			for (; end < instances.length && instances[end].info === info; end++) {
+				const { vertex_data, index_count } = instances[end].geo;
+				if (end > first && vertex_bytes + vertex_data.byteLength > MAX_BATCH_VERTICES * LIQUID_VERTEX_STRIDE)
+					break;
+
+				vertex_bytes += vertex_data.byteLength;
+				offsets.push(offsets.at(-1) + index_count);
+			}
+
+			const vertex_data = new Uint8Array(vertex_bytes);
+			const index_data = new Uint16Array(offsets.at(-1));
+			let vertex_ofs = 0;
+
+			for (let i = first; i < end; i++) {
+				const { geo } = instances[i];
+				const first_vertex = vertex_ofs / LIQUID_VERTEX_STRIDE;
+				const index_ofs = offsets[i - first];
+
+				for (let j = 0; j < geo.index_count; j++)
+					index_data[index_ofs + j] = geo.index_data[j] + first_vertex;
+
+				vertex_data.set(new Uint8Array(geo.vertex_data), vertex_ofs);
+				vertex_ofs += geo.vertex_data.byteLength;
+			}
+
+			batches.push({ vao: this._upload_liquid_vao({ vertex_data, index_data }), info, first, offsets: Uint32Array.from(offsets) });
+			first = end;
+		}
+
+		return batches;
 	}
 
 	on_tile_unloaded(key) {
@@ -355,10 +394,8 @@ class LiquidRenderer {
 		if (!data)
 			return;
 
-		for (const inst of data.instances) {
-			if (inst.vao)
-				inst.vao.dispose();
-		}
+		for (const batch of data.batches)
+			batch.vao.dispose();
 
 		this._tile_data.delete(key);
 	}
@@ -577,15 +614,13 @@ class LiquidRenderer {
 			if (!is_box_visible(planes, tile.box))
 				continue;
 
-			const bounds = tile.bounds;
-			for (let i = 0; i < tile.instances.length; i++) {
-				if (!is_box_visible(planes, bounds, i * 6))
+			for (const batch of tile.batches) {
+				const ranges = this._get_visible_ranges(planes, tile.bounds, batch);
+				if (ranges.length === 0)
 					continue;
 
-				const inst = tile.instances[i];
-
-				if (inst.info !== last_info) {
-					last_info = inst.info;
+				if (batch.info !== last_info) {
+					last_info = batch.info;
 					shader.set_uniform_1i('u_material_id', last_info.material_id);
 					shader.set_uniform_1i('u_liquid_flags', last_info.flags);
 					shader.set_uniform_3fv('u_liquid_color', last_info.color);
@@ -600,9 +635,12 @@ class LiquidRenderer {
 					tex.bind(0);
 				}
 
-				inst.vao.bind();
-				gl.drawElements(gl.TRIANGLES, inst.index_count, gl.UNSIGNED_SHORT, 0);
-				drawn++;
+				batch.vao.bind();
+
+				for (const { start, end, count } of ranges) {
+					gl.drawElements(gl.TRIANGLES, end - start, gl.UNSIGNED_SHORT, start * 2);
+					drawn += count;
+				}
 			}
 		}
 
@@ -611,6 +649,35 @@ class LiquidRenderer {
 		ctx.set_depth_write(true);
 
 		return drawn;
+	}
+
+	/**
+	 * get the parts of a batch which are in view, with those next to each other as one.
+	 * @param {Float32Array} planes
+	 * @param {Float32Array} bounds - of all instances of the tile
+	 * @param {object} batch
+	 * @returns {Array<{ start: number, end: number, count: number }>} in indices, and how many instances it has
+	 */
+	_get_visible_ranges(planes, bounds, { first, offsets }) {
+		const ranges = [];
+		let range = null;
+
+		for (let i = 0; i < offsets.length - 1; i++) {
+			if (!is_box_visible(planes, bounds, (first + i) * 6)) {
+				range = null;
+				continue;
+			}
+
+			if (range === null) {
+				range = { start: offsets[i], end: 0, count: 0 };
+				ranges.push(range);
+			}
+
+			range.end = offsets[i + 1];
+			range.count++;
+		}
+
+		return ranges;
 	}
 
 	set_enabled(val) {
@@ -624,10 +691,8 @@ class LiquidRenderer {
 		this._texture_loading.clear();
 
 		for (const tile of this._tile_data.values()) {
-			for (const inst of tile.instances) {
-				if (inst.vao)
-					inst.vao.dispose();
-			}
+			for (const batch of tile.batches)
+				batch.vao.dispose();
 		}
 		this._tile_data.clear();
 

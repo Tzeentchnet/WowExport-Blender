@@ -21,13 +21,15 @@ jobs:
             os: windows-latest
           - platform: linux-x64
             os: ubuntu-22.04
+          # copies of up to 0.3.4 look for osx-arm64, but macOS does not let them install updates.
           - platform: osx-arm64
+            update: macos-arm64 # same as in build.json
             os: macos-latest
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Install node-gyp dependencies (Linux)
+      - name: Install compiler (Linux)
         if: matrix.os == 'ubuntu-22.04'
         run: |
           sudo apt-get install -y build-essential
@@ -39,7 +41,8 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.3.5'
-      - name: Install node-gyp
+      - name: Install node-gyp (Windows)
+        if: matrix.platform == 'win-x64'
         run: npm install -g node-gyp@latest
       - name: bun install
         run: bun install
@@ -53,7 +56,7 @@ jobs:
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: publish/${{ matrix.platform }}/update
-          asset_name: update-${{ matrix.platform }}
+          asset_name: update-${{ matrix.update || matrix.platform }}
           tag: ${{ github.ref }}
       - name: Upload update.json file
         id: upload-manifest
@@ -61,7 +64,7 @@ jobs:
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: publish/${{ matrix.platform }}/update.json
-          asset_name: update-${{ matrix.platform }}.json
+          asset_name: update-${{ matrix.update || matrix.platform }}.json
           tag: ${{ github.ref }}
       - name: Upload package
         id: upload-package

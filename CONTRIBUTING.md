@@ -53,15 +53,12 @@ New files in `addons/blender/wow_export` use the `SPDX` lines found in its other
 
 ### Prerequisites
 - **Bun** 1.2.14 or above (required)
-- **Rust** 1.87 or above with rustup (required for the updater and installer)
-- **Node.js** v24.9.0 or above (required for native add-ons)
-- **Python 2.7.18** (required for node-gyp)
-  - Windows: Install via `choco install python2 -y`
-  - macOS: Install via pyenv: `pyenv install 2.7.18`
-  - Linux: Install via apt: `sudo apt install python2 python2-dev`
-- **nw-gyp** (required for building native add-ons): `npm install -g nw-gyp@latest`
-- **Build tools** (platform-specific):
-  - Windows: Visual Studio Build Tools with C++ support
+- **Rust** 1.87 or above (required for the updater, installer and MCP server)
+  - Windows and Linux: Install via [rustup](https://rustup.rs), which the build uses to add missing targets
+  - macOS: Install via `brew install rust` or [rustup](https://rustup.rs)
+- **Node.js** v24.15.0 or above (required for tests, and for node-gyp on Windows)
+- **Build tools** (required for native add-ons):
+  - Windows: Visual Studio Build Tools with C++ support, Python 3 (`choco install python -y`) and node-gyp (`npm install -g node-gyp@latest`)
   - Linux: `build-essential` package (`sudo apt-get install build-essential`)
   - macOS: Xcode Command Line Tools
 

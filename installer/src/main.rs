@@ -108,6 +108,9 @@ fn set_permissions(_path: &Path, _mode: u32) -> io::Result<()> {
 fn extract_file(data: &mut File, ofs: u64, comp_size: u64, size: u64, target: &Path) -> Result<()> {
 	data.seek(SeekFrom::Start(ofs))?;
 	let mut decoder = StreamingDecoder::new(BufReader::new(data.take(comp_size)))?;
+
+	// macOS does not start programs which were changed in place, and files can be read-only.
+	let _ = fs::remove_file(target);
 	let mut out = BufWriter::new(File::create(target)?);
 	let written = io::copy(&mut decoder, &mut out)?;
 	out.flush()?;
@@ -226,5 +229,28 @@ fn main() {
 
 	if result.is_err() {
 		process::exit(1);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use ruzstd::encoding::{compress_to_vec, CompressionLevel};
+
+	#[test]
+	fn replaces_files_which_are_read_only() {
+		let dir = env::temp_dir().join(format!("wowexport-installer-{}", process::id()));
+		let (pak, target) = (dir.join("data.pak"), dir.join("shaders.bin"));
+		let content = b"new ".repeat(20000);
+		let data = compress_to_vec(content.as_slice(), CompressionLevel::Fastest);
+
+		fs::create_dir_all(&dir).unwrap();
+		fs::write(&pak, &data).unwrap();
+		fs::write(&target, "previous version").unwrap();
+		set_permissions(&target, 0o400).unwrap();
+
+		extract_file(&mut File::open(&pak).unwrap(), 0, data.len() as u64, content.len() as u64, &target).unwrap();
+		assert!(fs::read(&target).unwrap() == content);
+		fs::remove_dir_all(dir).unwrap();
 	}
 }

@@ -36,6 +36,7 @@ const makeNewView = () => {
 		isBusy: 0, // To prevent race-conditions with multiple tasks, we adjust isBusy to indicate blocking states.
 		isDev: !BUILD_RELEASE, // True if in development environment.
 		isLoading: false, // Controls whether the loading overlay is visible.
+		isMinimized: false, // True while the window is minimized, when previews are not drawn.
 		loadingProgress: '', // Sets the progress text for the loading screen.
 		loadingTitle: '', // Sets the title text for the loading screen.
 		loadPct: -1, // Controls active loading bar percentage.

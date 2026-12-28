@@ -5,6 +5,7 @@
 - Added music and sounds to what AI assistants can find and export. They know which ones the game uses for a zone, building, position on a map, creature, mount or object, when it plays them, and in which animations. You can choose a folder and name for each sound.
 - Added `Export Folders for AI Assistants` to the settings. AI assistants can export directly to the folders that you add there, such as the one of your game, and not only to your export directory.
 - Added which materials are still see-through or cut out to what AI assistants know about exports with `Simple Materials`, as game engines often need to treat them differently.
+- Added the Cmd key on macOS for selecting several entries of lists and tables, copying them, and selecting all tiles of a map. It does the same as Ctrl.
 - Fixed furniture being in exports twice in the same place, for the few buildings which have it in two of their sets, such as the inn of Gadgetzan. This made it flicker.
 - Fixed animations in .blend files missing their last frame when Blender exports them as glTF. Many of them ended just before a whole frame, such as at 69.99 instead of 70.
 - Fixed `Discard` in the settings not undoing changes if you have already applied others since starting the app.
@@ -22,6 +23,14 @@
 - Fixed helmets and shoulders lying on the ground in OBJ and STL files of characters without `Apply pose`. Weapons are only in the hands of characters with it.
 - Fixed textures of some items missing from OBJ files of characters and NPCs.
 - Fixed horns, blindfolds and similar parts of characters missing their textures in exports.
+- Fixed 3D previews being drawn while another tab is open or the window is minimized, which kept the graphics card busy.
+- Fixed 3D previews being empty after changing the size of the window in another tab.
+- Fixed updates on macOS, after which the app did not start again. Copies of 0.3.4 and older do not find this version, so it has to be downloaded and installed once.
+- Fixed macOS listing the app as a web browser and a viewer for images and documents, and showing the wrong version.
+- Fixed the installer failing on macOS if the app is already installed.
+- Improved speed of exporting map tiles. Some take about half as long as before. Textures which several objects have in common are only saved once, and PNG files are saved faster but are 2 to 7% larger.
+- Improved speed of the map viewer. Each frame of Stormwind City takes about 40 to 60% less time, mainly due to its water, and those of Suramar City about 10% less.
+- Improved 3D previews, which are only drawn again if something in them changes. A model which does not move needs about a third of the processor time it did, measured on a Mac.
 
 ## 0.3.4 (26-12-2026)
 - Added pictures for AI assistants. They can look at up to 16 models, creatures, NPCs, mounts, pets or textures at once, and choose between them without exporting any.

@@ -15,6 +15,7 @@ const PerspectiveCamera = require('../3D/camera/PerspectiveCamera');
 const { fit_camera_to_bounding_box, fit_camera_for_character } = require('../3D/camera/camera-fit');
 const GridRenderer = require('../3D/renderers/GridRenderer');
 const ShadowPlaneRenderer = require('../3D/renderers/ShadowPlaneRenderer');
+const FrameState = require('../3D/renderers/FrameState');
 const { update_hand_grip, render_worn_models } = require('../3D/renderers/worn-models');
 
 const parse_hex_color = (hex) => {
@@ -91,27 +92,6 @@ module.exports = {
 				this.camera.update_projection();
 			}
 
-			// clear with appropriate background
-			const is_chr = this.context.useCharacterControls;
-			const show_bg = is_chr ? core.view.config.chrShowBackground : core.view.config.modelViewerShowBackground;
-			const bg_color = is_chr ? core.view.config.chrBackgroundColor : core.view.config.modelViewerBackgroundColor;
-
-			if (show_bg) {
-				const [r, g, b] = parse_hex_color(bg_color);
-				this.gl_context.set_clear_color(r, g, b, 1);
-			} else {
-				this.gl_context.set_clear_color(0, 0, 0, 0);
-			}
-			this.gl_context.clear(true, true);
-
-			// render shadow plane (before model, for character mode)
-			if (this.shadow_renderer && this.shadow_renderer.visible)
-				this.shadow_renderer.render(this.camera.view_matrix, this.camera.projection_matrix);
-
-			// render grid (not in character mode)
-			if (core.view.config.modelViewerShowGrid && this.grid_renderer && !this.context.useCharacterControls)
-				this.grid_renderer.render(this.camera.view_matrix, this.camera.projection_matrix);
-
 			// what a character wears only moves while the character does
 			const is_still = activeRenderer?.current_animation === null || activeRenderer?.animation_paused;
 			const worn_delta = is_still ? 0 : deltaTime;
@@ -125,14 +105,108 @@ module.exports = {
 			if (activeRenderer && worn_models.equipment)
 				update_hand_grip(activeRenderer, worn_models.equipment);
 
+			// what is on the canvas stays there until something else is drawn
+			if (this.has_frame_changed(activeRenderer, worn_models, is_still))
+				this.draw_frame(activeRenderer, worn_models, worn_delta);
+
+			this.frame_request = requestAnimationFrame(() => this.render());
+		},
+
+		/**
+		 * Get the background of the preview.
+		 * @returns {string|null} color, or null if it is transparent
+		 */
+		get_background: function() {
+			const { config } = core.view;
+			if (this.context.useCharacterControls)
+				return config.chrShowBackground ? config.chrBackgroundColor : null;
+
+			return config.modelViewerShowBackground ? config.modelViewerBackgroundColor : null;
+		},
+
+		is_grid_visible: function() {
+			return core.view.config.modelViewerShowGrid && !this.context.useCharacterControls;
+		},
+
+		/**
+		 * Find out if draw_frame() would draw something else than the last time. Anything new that
+		 * it depends on has to be added here, or the preview would not show changes of it.
+		 * @param {object} [activeRenderer]
+		 * @param {object} worn_models
+		 * @param {boolean} is_still
+		 * @returns {boolean}
+		 */
+		has_frame_changed: function(activeRenderer, worn_models, is_still) {
+			const state = this.frame_state;
+
+			state.add(this.get_background());
+			state.add(this.is_grid_visible());
+			state.add(this.shadow_renderer?.visible);
+			state.add(core.config.modelViewerWireframe);
+			state.add_all(this.camera.view_matrix);
+			state.add_all(this.camera.projection_matrix);
+			state.add_renderer(activeRenderer);
+
+			// their glows and textures only move along when they are drawn
+			const is_wearing = Object.values(worn_models).some(models => models?.size > 0);
+			state.add(is_wearing && !is_still ? this.lastTime : null);
+			state.add_worn_models(worn_models);
+
+			return state.finish();
+		},
+
+		/**
+		 * @param {object} [activeRenderer]
+		 * @param {object} worn_models
+		 * @param {number} worn_delta - how far to move worn models along, in seconds
+		 */
+		draw_frame: function(activeRenderer, worn_models, worn_delta) {
+			// clear with appropriate background
+			const bg_color = this.get_background();
+			if (bg_color !== null) {
+				const [r, g, b] = parse_hex_color(bg_color);
+				this.gl_context.set_clear_color(r, g, b, 1);
+			} else {
+				this.gl_context.set_clear_color(0, 0, 0, 0);
+			}
+			this.gl_context.clear(true, true);
+
+			// render shadow plane (before model, for character mode)
+			if (this.shadow_renderer && this.shadow_renderer.visible)
+				this.shadow_renderer.render(this.camera.view_matrix, this.camera.projection_matrix);
+
+			// render grid (not in character mode)
+			if (this.is_grid_visible() && this.grid_renderer)
+				this.grid_renderer.render(this.camera.view_matrix, this.camera.projection_matrix);
+
 			// render model
 			if (activeRenderer && activeRenderer.render)
 				activeRenderer.render(this.camera.view_matrix, this.camera.projection_matrix);
 
 			if (activeRenderer)
 				render_worn_models(activeRenderer, worn_models, worn_delta, this.camera.view_matrix, this.camera.projection_matrix);
+		},
 
-			requestAnimationFrame(() => this.render());
+		/**
+		 * Start drawing, unless nobody would see it. Can be called at any time.
+		 */
+		start_rendering: function() {
+			if (this.isRendering || core.view.isMinimized || !this.$el.isConnected)
+				return;
+
+			// animations would otherwise skip ahead by the time it was not drawing.
+			this.lastTime = undefined;
+			this.frame_state.reset();
+			this.isRendering = true;
+			this.render();
+		},
+
+		stop_rendering: function() {
+			this.isRendering = false;
+			cancelAnimationFrame(this.frame_request);
+
+			// this would keep models which were closed since
+			this.frame_state.reset();
 		},
 
 		recreate_controls: function() {
@@ -219,6 +293,8 @@ module.exports = {
 			preserveDrawingBuffer: true
 		});
 
+		this.frame_state = new FrameState();
+
 		// store context for renderers
 		this.context.gl_context = this.gl_context;
 
@@ -259,7 +335,8 @@ module.exports = {
 			core.view.$watch('config.modelViewerOrthographic', () => {
 				this.camera.orthographic = core.view.config.modelViewerOrthographic;
 				this.camera.update_projection();
-			})
+			}),
+			core.view.$watch('isMinimized', is_minimized => is_minimized ? this.stop_rendering() : this.start_rendering())
 		);
 
 		if (this.context.useCharacterControls) {
@@ -276,12 +353,19 @@ module.exports = {
 			const width = rect.width;
 			const height = rect.height;
 
+			// tabs have no size while another one is open, see activated().
+			if (width === 0 || height === 0)
+				return;
+
 			canvas.width = width * window.devicePixelRatio;
 			canvas.height = height * window.devicePixelRatio;
 			canvas.style.width = width + 'px';
 			canvas.style.height = height + 'px';
 
 			this.gl_context.set_viewport(canvas.width, canvas.height);
+
+			// setting the size of a canvas also clears it
+			this.frame_state.reset();
 
 			this.camera.aspect = width / height;
 			this.camera.update_projection();
@@ -290,13 +374,26 @@ module.exports = {
 		this.onResize();
 		window.addEventListener('resize', this.onResize);
 
-		// start render loop
-		this.isRendering = true;
-		this.render();
+		this.start_rendering();
+	},
+
+	/**
+	 * Invoked when the tab is opened again (keep-alive).
+	 */
+	activated: function() {
+		this.onResize();
+		this.start_rendering();
+	},
+
+	/**
+	 * Invoked when another tab is opened (keep-alive).
+	 */
+	deactivated: function() {
+		this.stop_rendering();
 	},
 
 	beforeUnmount: function() {
-		this.isRendering = false;
+		this.stop_rendering();
 		this.controls.dispose();
 		this.grid_renderer.dispose();
 		this.shadow_renderer?.dispose();

@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const log = require('../../log');
@@ -18,6 +21,7 @@ class ShaderProgram {
 		this.program = null;
 		this.uniform_locations = new Map();
 		this.uniform_block_indices = new Map();
+		this.int_values = new Map();
 
 		this._compile(vert_source, frag_source);
 	}
@@ -142,10 +146,17 @@ class ShaderProgram {
 	}
 
 	/**
+	 * Has to be in use, see use(). Draw calls often have the same values as the one before, and
+	 * setting them again is not free, so this only does it if they are different.
 	 * @param {string} name
 	 * @param {number} value
 	 */
 	set_uniform_1i(name, value) {
+		if (this.int_values.get(name) === value)
+			return;
+
+		this.int_values.set(name, value);
+
 		const loc = this.get_uniform_location(name);
 		if (loc !== null)
 			this.gl.uniform1i(loc, value);
@@ -314,9 +325,10 @@ class ShaderProgram {
 
 		this.program = new_program;
 
-		// clear uniform caches since locations change
+		// clear uniform caches since locations change, and no values are set yet
 		this.uniform_locations.clear();
 		this.uniform_block_indices.clear();
+		this.int_values.clear();
 
 		return true;
 	}
@@ -335,6 +347,7 @@ class ShaderProgram {
 
 		this.uniform_locations.clear();
 		this.uniform_block_indices.clear();
+		this.int_values.clear();
 	}
 }
 

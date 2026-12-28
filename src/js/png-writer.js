@@ -106,6 +106,9 @@ const filter = (data, width, height, bytesPerPixel) => {
 	return raw;
 };
 
+// Takes less than half as long as the default of 6, for files which are 2 to 7% larger.
+const COMPRESSION_LEVEL = 4;
+
 class PNGWriter {
 	/**
 	 * Construct a new PNGWriter instance.
@@ -133,7 +136,7 @@ class PNGWriter {
 	 */
 	getBuffer() {
 		const filtered = new BufferWrapper(filter(this.data, this.width, this.height, this.bytesPerPixel));
-		const deflated = filtered.deflate();
+		const deflated = filtered.deflate(COMPRESSION_LEVEL);
 		const buf = BufferWrapper.alloc(8 + 25 + deflated.byteLength + 12 + 12, false);
 
 		// 8-byte PNG signature.

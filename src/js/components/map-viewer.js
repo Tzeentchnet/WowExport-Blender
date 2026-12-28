@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const util = require('util');
 const core = require('../core');
@@ -833,7 +836,7 @@ module.exports = {
 			if (this.selectable === false)
 				return;
 
-			if (event.ctrlKey === true && event.key === 'a') {
+			if ((event.ctrlKey || event.metaKey) && event.key === 'a') {
 				// Without a WDT mask, we can't reliably select everything.
 				if (!this.mask) {
 					core.setToast('error', 'Unable to perform Select All operation on this map (Missing WDT)', null, -1);
@@ -1142,7 +1145,7 @@ module.exports = {
 			<span>Navigate: Click + Drag</span>
 			<span>Select Tile: Shift + Click</span>
 			<span>Zoom: Mouse Wheel</span>
-			<span>Select All: Control + A</span>
+			<span>Select All: ${process.platform === 'darwin' ? 'Cmd' : 'Control'} + A</span>
 			<span>Deselect All: D</span>
 			<span :class="{ active: isBoxSelectMode }">Box Select: B</span>
 		</div>

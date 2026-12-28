@@ -14,12 +14,27 @@ import util from 'node:util';
 import rcedit from 'rcedit';
 import crypto from 'node:crypto';
 import { log, log_color } from './build/log.js';
+import { remove_plist_keys, set_plist_string } from './build/plist.js';
 
 const argv = process.argv.splice(2);
 
 const CONFIG_FILE = './build.json';
 const MANIFEST_FILE = './package.json';
 const CARGO_DIR = './bin/cargo';
+
+// What NW.js tells macOS about itself, which is not true for this application.
+const MACOS_REMOVED_KEYS = [
+	// has macOS block everything the application writes, including its own updates.
+	'LSFileQuarantineEnabled',
+
+	// these make it a web browser, and a viewer for images and documents.
+	'ASWebAuthenticationSessionWebBrowserSupportCapabilities',
+	'CFBundleDocumentTypes',
+	'CFBundleURLTypes',
+	'NSUserActivityTypes',
+	'UTExportedTypeDeclarations',
+	'UTImportedTypeDeclarations'
+];
 
 const log_colour_array = (arr, color = 'cyan') => arr.map(e => log_color(color, e.name || e)).join(', ');
 
@@ -73,6 +88,23 @@ const applyPlaceholders = (value, placeholders) => {
 };
 
 /**
+ * Make sure that Rust can compile for a target, which is added with rustup if it is missing.
+ * @param {string} target Name of the target, such as aarch64-apple-darwin.
+ * @param {function} run Function to run a command with.
+ */
+const prepareRustTarget = async (target, run) => {
+	// rustup is not needed for targets which are already there, so that Rust from Homebrew and others can be used.
+	const result = Bun.spawnSync({ cmd: ['rustc', '--print', 'target-libdir', '--target', target] });
+	if (result.exitCode === 0 && await fs.access(result.stdout.toString().trim()).then(() => true, () => false))
+		return;
+
+	if (!Bun.which('rustup'))
+		throw new Error(`Rust does not include the target ${target}, install rustup (https://rustup.rs) to add it`);
+
+	run('rustup', 'target', 'add', target);
+};
+
+/**
  * Compile one of the Rust applications in this repository (updater, installer, mcp).
  * @param {string} name Name of the application.
  * @param {object} config Options from the build config.
@@ -90,7 +122,7 @@ const compileHelper = async (name, config, dir, version) => {
 			throw new Error(`Compiling ${name} failed with code ${result.exitCode} (${cmd.join(' ')})`);
 	};
 
-	run('rustup', 'target', 'add', config.target);
+	await prepareRustTarget(config.target, run);
 	run('cargo', 'build', '--release', '--locked', '--package', name, '--target', config.target, '--target-dir', CARGO_DIR);
 
 	await fs.mkdir(dir, { recursive: true });
@@ -366,7 +398,7 @@ const deflateBuffer = util.promisify(zlib.deflate);
 
 			log.info('Rebranding macOS app bundle (*%s*)...', macos_app_name);
 
-			const rebrand_plist = async (plist_path) => {
+			const rebrand_plist = async (plist_path, strings = {}) => {
 				let content = await fs.readFile(plist_path, 'utf8');
 
 				for (const key of ['CFBundleDisplayName', 'CFBundleExecutable', 'CFBundleName']) {
@@ -375,6 +407,11 @@ const deflateBuffer = util.promisify(zlib.deflate);
 				}
 
 				content = content.replace(/io\.nwjs\.nwjs/g, macos_bundle_id);
+				content = remove_plist_keys(content, MACOS_REMOVED_KEYS);
+
+				for (const [key, value] of Object.entries(strings))
+					content = set_plist_string(content, key, value);
+
 				await fs.writeFile(plist_path, content, 'utf8');
 			};
 
@@ -385,7 +422,8 @@ const deflateBuffer = util.promisify(zlib.deflate);
 			);
 
 			// update main Info.plist
-			await rebrand_plist(path.join(appDir, 'Contents', 'Info.plist'));
+			const { version } = JSON.parse(await fs.readFile(MANIFEST_FILE));
+			await rebrand_plist(path.join(appDir, 'Contents', 'Info.plist'), { CFBundleShortVersionString: version, CFBundleVersion: version });
 			log.success('Rebranded main app bundle');
 
 			// update localized strings
@@ -393,6 +431,7 @@ const deflateBuffer = util.promisify(zlib.deflate);
 				const strings_path = path.join(appDir, 'Contents', 'Resources', 'en.lproj', 'InfoPlist.strings');
 				let strings = await fs.readFile(strings_path, 'utf8');
 				strings = strings.replace(/nwjs/g, macos_app_name);
+				strings = strings.replace(/(CFBundleGetInfoString = "\S+ )[\d.]+/, (match, start) => start + version);
 				await fs.writeFile(strings_path, strings, 'utf8');
 				log.success('Updated InfoPlist.strings');
 			} catch {
@@ -544,7 +583,7 @@ const deflateBuffer = util.promisify(zlib.deflate);
 		Object.assign(manifest, config.manifest);
 
 		// Apply build specific meta data to the manifest.
-		Object.assign(manifest, { flavour: build.name, guid: buildGUID });
+		Object.assign(manifest, { flavour: build.name, updateName: build.updateBundle?.name, guid: buildGUID });
 
 		const manifestPath = path.resolve(path.join(buildDir, build.manifestTarget));
 		await fs.writeFile(manifestPath, JSON.stringify(manifest, null, '\t'));
