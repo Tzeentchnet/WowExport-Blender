@@ -1,13 +1,12 @@
 # Planned for the Next Version
 
-This is what comes after 0.3.5. There is no date yet, and plans can change. What each version already has is in the [changelog](CHANGELOG.md).
+This is what comes after 0.3.6. There is no date yet, and plans can change. What each version already has is in the [changelog](CHANGELOG.md).
 
 ## Music and sounds
 
-AI assistants can already find and export them, but can't listen to them. These help them to choose:
+AI assistants can already find and export them, and know how loud they are, but can't listen to them. This would help them to choose:
 
-- **Loudness and silence.** How loud each file is on average and at most, and how much silence it has at both ends. **This is finished, and will be in the next version.**
-- **Pictures of sounds.** Assistants could look at up to 16 sounds at once, to tell a short knock from a long rumble.
+- **Pictures of sounds.** Assistants could look at up to 16 sounds at once, with their volume and pitch over time, to tell a short knock from a long rumble.
 
 ## Maps
 

@@ -2,9 +2,9 @@
 
 # WowExport-Blender
 
-<img src="docs/whats-new-0.3.5.webp" alt="What's new in 0.3.5, as listed in the changelog">
+<img src="docs/whats-new-0.3.6.webp" alt="What's new in 0.3.6 and 0.3.5, as listed in the changelog">
 
-<img src="docs/behind-the-scenes-0.3.5.webp" alt="Behind the scenes in 0.3.5: more tools for AI assistants, which find items, sets of armor, music and sounds, parts of NPCs which are no longer missing, and a faster map viewer">
+<img src="docs/behind-the-scenes-0.3.6.webp" alt="Behind the scenes in 0.3.6: the WebP encoder is found on every computer, how the loudness of sounds is measured, and a faster map viewer">
 
 WowExport-Blender is an independent fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
 
