@@ -1,4 +1,4 @@
-## Unreleased
+## 0.3.5 (27-12-2026)
 - Added characters to what AI assistants can look at and export. They choose the race, appearance and equipment that you ask for, and everything else is random. Each random character has a number, which creates the same one again.
 - Added characters from `My Characters` to what AI assistants can export.
 - Added items and sets of armor to what AI assistants can find, for characters to wear.

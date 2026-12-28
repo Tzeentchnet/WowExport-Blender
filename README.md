@@ -2,9 +2,9 @@
 
 # WowExport-Blender
 
-<img src="docs/whats-new-0.3.4.webp" alt="What's new in 0.3.4, as listed in the changelog">
+<img src="docs/whats-new-0.3.5.webp" alt="What's new in 0.3.5, as listed in the changelog">
 
-<img src="docs/behind-the-scenes-0.3.4.webp" alt="Behind the scenes in 0.3.4: terrain is lit from the right side, towns export in seconds, files with chosen animations are much smaller, and more tools for AI assistants">
+<img src="docs/behind-the-scenes-0.3.5.webp" alt="Behind the scenes in 0.3.5: more tools for AI assistants, which find items, sets of armor, music and sounds, parts of NPCs which are no longer missing, and a faster map viewer">
 
 WowExport-Blender is an independent fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
 
@@ -48,7 +48,7 @@ For game engines, the settings can change units to metres, turn models to anothe
 ### AI assistants
 AI assistants such as Claude can use the app for you, with an [MCP](https://modelcontextprotocol.io) server that is included. Ask for something like "export a murloc with all of its skins as a .blend file", and the app opens in the background and does it.
 
-They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. They find music and sounds by where the game uses them, such as in a zone or for a creature, and export them too, to folders with the names that your game needs. They also create characters with the race, appearance and equipment that you ask for, make up everything else, or export those you saved in the app. To choose between several of them, they look at a picture with up to 16 at once. They can also export a part of a map, such as a town, as a single `.blend` file, and models for games with only the animations you need. For each file, they know its triangles, materials and size. Everything stays on your computer: files are only created in your export directory and in other folders that you add in the settings, such as the one of your game, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
+They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. They find music and sounds by where the game uses them, such as in a zone, at a position on a map or for a creature, and export them too, to folders with the names that your game needs. They also create characters with the race, appearance and equipment that you ask for, make up everything else, or export those you saved in the app. To choose between several of them, they look at a picture with up to 16 at once. They can also export a part of a map, such as a town, as a single `.blend` file, and models for games with only the animations you need. For each file, they know its triangles, materials and size. Everything stays on your computer: files are only created in your export directory and in other folders that you add in the settings, such as the one of your game, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
 
 ### Previews and map viewer
 - Previews of models show their shine, glows and moving textures, such as lanterns and the glowing eyes of blood elves.
@@ -73,7 +73,7 @@ Nine map tiles around Stormwind (about 16,800 objects) import in about 30 second
 
 - File names are looked up without reserving memory for the whole list each time, which kept the app busy cleaning up. This is most of the difference when exporting.
 - Rows of game data tables are found with an index, instead of searching the table for each of them.
-- Textures are decoded and saved as PNG with less work, and OBJ files are written in large pieces instead of line by line.
+- Textures are decoded and saved as PNG with less work, only once if several objects of a map tile share them, and OBJ files are written in large pieces instead of line by line.
 
 The exported files have the same contents as those of version 0.3.0, which the times are compared with. These are the middle of three runs on a Ryzen 7 9800X3D, using a local installation of the game. The tile is in Azeroth and was exported as OBJ without buildings.
 
@@ -182,8 +182,10 @@ On startup, the app updates itself if there is a newer [release](https://github.
 
 The Blender extension and add-on are part of the app. If they are newer than what is installed in Blender, the app offers to update them.
 
+On macOS, versions up to 0.3.4 do not find updates. Download and install a newer one once, and it updates itself from then on.
+
 ### Tested on
-So far this has been tested on Windows with Blender 5.2 and 5.3. The Linux and macOS versions have not been tested yet.
+So far this has been tested on Windows with Blender 5.2 and 5.3. The app itself was also tested on a Mac with Apple Silicon. The Linux version has not been tested yet.
 
 ## Credits
 
