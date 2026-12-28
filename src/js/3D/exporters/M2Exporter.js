@@ -33,7 +33,7 @@ const { get_display_texture_index } = require('../ReplaceableTextures');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
 const { get_slot_name } = require('../../wow/EquipmentSlots');
-const { write_texture } = require('./write-texture');
+const { prepare_texture, write_texture } = require('./write-texture');
 
 /**
  * Get the name of an equipment model. NPC armor has a display, but no item. Parts of the
@@ -490,9 +490,10 @@ class M2Exporter {
 	 * @param {boolean} [fullTexPaths=false]
 	 * @param {boolean} [glbMode=false]
 	 * @param {string} [modelName] - keeps data textures of models in the same directory apart
+	 * @param {boolean} [deferred=false] - only prepare to write textures, see write() of the results
 	 * @returns {Map<number, string>}
 	 */
-	async exportTextures(out, raw = false, mtl = null, helper, fullTexPaths = false, glbMode = false, modelName = '') {
+	async exportTextures(out, raw = false, mtl = null, helper, fullTexPaths = false, glbMode = false, modelName = '', deferred = false) {
 		const config = core.config;
 		const validTextures = new Map();
 		const texture_buffers = new Map();
@@ -515,13 +516,16 @@ class M2Exporter {
 				let texPath = path.join(out, texFile);
 				const matName = 'mat_' + textureName;
 				const data = BufferWrapper.fromBase64(dataTexture.replace(/^data[^,]+,/,''));
+				let write;
 
 				if (glbMode) {
 					texture_buffers.set('data-' + textureName, data);
 					log.write('Buffering data texture %d for GLB embedding', textureName);
 				} else if (config.overwriteFiles || !await generics.fileExists(texPath)) {
 					log.write('Exporting data texture %d -> %s', textureName, texPath);
-					await data.writeToFile(texPath);
+					write = () => data.writeToFile(texPath);
+					if (!deferred)
+						await write();
 				} else {
 					log.write('Skipping data texture export %s (file exists, overwrite disabled)', texPath);
 				}
@@ -533,7 +537,8 @@ class M2Exporter {
 				validTextures.set('data-' + textureName, {
 					matName: fullTexPaths ? texFile : matName,
 					matPathRelative: texFile,
-					matPath: texPath
+					matPath: texPath,
+					write: deferred ? write : undefined
 				});
 			} catch (e) {
 				recorder.warn('Failed to export data texture %d for M2: %s', textureName, e.message);
@@ -600,6 +605,8 @@ class M2Exporter {
 					}
 
 					const file_existed = await generics.fileExists(texPath);
+					const options = { raw, mask: useAlpha ? 0b1111 : 0b0111 };
+					let write;
 
 					if (glbMode && !raw) {
 						// glb mode: convert to PNG buffer without writing
@@ -611,8 +618,11 @@ class M2Exporter {
 
 						if (!file_existed)
 							files_to_cleanup.push(texPath);
+					} else if (deferred) {
+						if (config.overwriteFiles || !file_existed)
+							write = await prepare_texture(helper, texFileDataID, texPath, options);
 					} else if (!staging.has(texPath) && (config.overwriteFiles || !file_existed)
-						&& await write_texture(helper, texFileDataID, texPath, { raw, mask: useAlpha ? 0b1111 : 0b0111 })) {
+						&& await write_texture(helper, texFileDataID, texPath, options)) {
 						log.write('Exported M2 texture %d -> %s', texFileDataID, texPath);
 					} else {
 						log.write('Skipping M2 texture export %s (already exported)', texPath);
@@ -625,7 +635,8 @@ class M2Exporter {
 					validTextures.set(texFileDataID, {
 						matName: fullTexPaths ? texFile : matName,
 						matPathRelative: texFile,
-						matPath: texPath
+						matPath: texPath,
+						write
 					});
 				} catch (e) {
 					recorder.warn('Failed to export texture %d for M2: %s', texFileDataID, e.message);
@@ -707,7 +718,7 @@ class M2Exporter {
 			textureMap = result.validTextures;
 			gltf.setTextureBuffers(result.texture_buffers);
 		} else {
-			textureMap = await this.exportTextures(outDir, false, null, helper, true, false, model_name);
+			textureMap = await this.exportTextures(outDir, false, null, helper, true, false, model_name, core.config.exportSimpleMaterials);
 		}
 
 		gltf.setTextureMap(textureMap);
@@ -900,21 +911,27 @@ class M2Exporter {
 						texFile = path.relative(outDir, texPath);
 					}
 
+					const options = { mask: config.modelsExportAlpha ? 0b1111 : 0b0111 };
+					let write;
+
 					if (format !== 'gltf') {
 						const data = await core.view.casc.getFile(texFileDataID);
 						const blp = new BLPFile(data);
-						const png_buffer = blp.toModelTexture(config.modelsExportAlpha ? 0b1111 : 0b0111);
+						const png_buffer = blp.toModelTexture(options.mask);
 
 						gltf.texture_buffers.set(texFileDataID, png_buffer);
 					} else if (config.overwriteFiles || !await generics.fileExists(texPath)) {
-						await write_texture(helper, texFileDataID, texPath, { mask: config.modelsExportAlpha ? 0b1111 : 0b0111 });
+						if (config.exportSimpleMaterials)
+							write = await prepare_texture(helper, texFileDataID, texPath, options);
+						else
+							await write_texture(helper, texFileDataID, texPath, options);
 					}
 
 					const usePosix = config.pathFormat === 'posix';
 					if (usePosix)
 						texFile = ExportHelper.win32ToPosix(texFile);
 
-					textureMap.set(texFileDataID, { matName, matPathRelative: texFile, matPath: texPath });
+					textureMap.set(texFileDataID, { matName, matPathRelative: texFile, matPath: texPath, write });
 				} catch (e) {
 					recorder.warn('Failed to export equipment GLTF texture %d: %s', texFileDataID, e.message);
 				}

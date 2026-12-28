@@ -19,7 +19,6 @@ These are not fixed yet:
 - Hands of NPCs in the `Creatures` tab are sometimes open instead of closed around their weapon.
 - A few animations of female Nightborne and some guards are missing in exports, such as `CustomSpell06` and `BarServerStand`.
 - Map tiles exported as OBJ files with `Split Alpha Maps` disabled have the wrong ground textures in the Blender extension. Leave it enabled to avoid this.
-- glTF files with `Simple Materials` have textures next to them which they do not use.
 - Gilneans in human form have light blue eyes in previews and exports, as their eye color is missing.
 - A few artifact weapons are missing their quiver or book, such as Thas'dorah and The Silver Hand.
 

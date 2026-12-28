@@ -160,6 +160,15 @@ class GLTFWriter extends ModelWriter {
 		if (core.config.exportSimpleMaterials)
 			SimpleMaterials.simplify(this);
 
+		// those which were not known to be needed until now.
+		for (const { write, matPathRelative } of this.textures.values()) {
+			try {
+				await write?.();
+			} catch (e) {
+				recorder.warn('Failed to export texture %s: %s', matPathRelative, e.message);
+			}
+		}
+
 		// only files which differ from those of earlier versions say so.
 		const space = this.space.is_default ? undefined : { units: this.space.units, front: this.space.front };
 		const manifest = nw.App.manifest;

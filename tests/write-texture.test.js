@@ -80,6 +80,32 @@ test('textures which fail are tried again', async () => {
 	assert.deepEqual(loaded, [404, 404]);
 });
 
+test('textures which may not be needed are only written later, but have to be readable', async () => {
+	const { prepare_texture } = require_source('3D/exporters/write-texture');
+	const { getFile } = core.view.casc;
+	const file = get_file('later.blp');
+
+	// only as much of a texture as it takes to recognize it.
+	const header = Buffer.alloc(1172);
+	header.writeUInt32LE(0x32504C42, 0);
+	header.writeUInt32LE(1, 4);
+	header.writeUInt8(1, 8);
+	core.view.casc.getFile = async id => id === 404 ? getFile(id) : new (require_source('buffer'))(header);
+
+	try {
+		loaded = [];
+		await assert.rejects(prepare_texture({}, 404, file, { raw: true }), /missing/);
+
+		const write = await prepare_texture({}, 1, file, { raw: true });
+		assert.ok(!fs.existsSync(file));
+
+		assert.equal(await write(), true);
+		assert.deepEqual(fs.readFileSync(file), header);
+	} finally {
+		core.view.casc.getFile = getFile;
+	}
+});
+
 test('textures are staged again once Blender does not have them anymore', async () => {
 	const { write_texture } = require_source('3D/exporters/write-texture');
 	const staging = require_source('staging');

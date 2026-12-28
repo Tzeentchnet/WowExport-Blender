@@ -349,6 +349,25 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 			assert.equal(contents[index].meshes.reduce((count, { triangles }) => count + triangles, 0), count_triangles(read_glb(output)));
 	});
 
+	test('glTF files only have the textures next to them which they use', async () => {
+		const models = [VOIDWALKER, BRIDGE, 'creature/ragnaros2/ragnaros2.m2'].map(model => ({ model }));
+		const run = async simple_materials => {
+			const { results } = await call('export_models', { models, format: 'GLTF', folder: 'gltf_' + simple_materials, overwrite: true, options: { simple_materials, particles: true, animations: false, collision: false } });
+			return results.map(({ output, files }) => {
+				const { images } = JSON.parse(fs.readFileSync(output, 'utf8'));
+				const used = images.map(({ uri }) => path.resolve(path.dirname(output), uri));
+				assert.deepEqual(used.filter(file => !fs.existsSync(file)), []);
+				return { used: new Set(used).size, written: files.items.filter(file => file.endsWith('.png')).length };
+			});
+		};
+
+		const [simple, normal] = [await run(true), await run(false)];
+		for (const { used, written } of [...simple, ...normal])
+			assert.equal(written, used);
+
+		assert.ok(simple.every(({ written }, i) => written > 0 && written < normal[i].written));
+	});
+
 	test('exports with simple materials name those which are still see-through', async () => {
 		const run = (format, simple_materials) => call('export_models', { models: [{ model: 'creature/ridinghorse/ridinghorse.m2' }, { model: 'creature/xavius/xavius_fog.m2' }], format, folder: 'see_through', overwrite: true, options: { simple_materials, animations: false } });
 		const get_list = ({ results }) => results.map(({ see_through }) => see_through);

@@ -51,4 +51,18 @@ const write_texture = async (helper, file_data_id, file, { raw = false, mask = 0
 	return true;
 };
 
-module.exports = { write_texture };
+/**
+ * Prepare to write a texture which may turn out not to be needed. Those which can't be read already
+ * fail here, so that nothing refers to them.
+ * @param {ExportHelper} helper - Of the export
+ * @param {number} file_data_id
+ * @param {string} file
+ * @param {object} [options] - See write_texture().
+ * @returns {Promise<function(): Promise<boolean>>} writes the texture
+ */
+const prepare_texture = async (helper, file_data_id, file, options) => {
+	new BLPFile(await core.view.casc.getFile(file_data_id));
+	return () => write_texture(helper, file_data_id, file, options);
+};
+
+module.exports = { prepare_texture, write_texture };

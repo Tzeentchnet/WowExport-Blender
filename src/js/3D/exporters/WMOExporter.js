@@ -28,7 +28,7 @@ const ExportHelper = require('../../casc/export-helper');
 const SimpleMaterials = require('../SimpleMaterials');
 const M2Exporter = require('./M2Exporter');
 const M3Exporter = require('./M3Exporter');
-const { write_texture } = require('./write-texture');
+const { prepare_texture, write_texture } = require('./write-texture');
 const constants = require('../../constants');
 const WMOShaderMapper = require('../WMOShaderMapper');
 const { get_wmo_liquid_type, get_liquid_category } = require('../../wow/LiquidTypes');
@@ -221,9 +221,10 @@ class WMOExporter {
 	 * @param {ExportHelper}
 	 * @param {boolean} [raw=false]
 	 * @param {boolean} [glbMode=false]
+	 * @param {boolean} [deferred=false] - only prepare to write textures, see write() of the results
 	 * @returns {{ textureMap: Map, materialMap: Map, texture_buffers: Map, files_to_cleanup: Array }}
 	 */
-	async exportTextures(out, mtl = null, helper, raw = false, glbMode = false) {
+	async exportTextures(out, mtl = null, helper, raw = false, glbMode = false, deferred = false) {
 		const config = core.config;
 		const casc = core.view.casc;
 
@@ -328,6 +329,8 @@ class WMOExporter {
 					}
 
 					const file_existed = await generics.fileExists(texPath);
+					const options = { raw, mask: useAlpha ? 0b1111 : 0b0111 };
+					let write = textureMap.get(fileDataID)?.write;
 
 					if (glbMode && !raw) {
 						// glb mode: convert to PNG buffer without writing
@@ -341,8 +344,10 @@ class WMOExporter {
 							if (!file_existed)
 								files_to_cleanup.push(texPath);
 						}
-					} else if ((config.overwriteFiles || !file_existed)
-						&& await write_texture(helper, fileDataID, texPath, { raw, mask: useAlpha ? 0b1111 : 0b0111 })) {
+					} else if (deferred) {
+						if (config.overwriteFiles || !file_existed)
+							write ??= await prepare_texture(helper, fileDataID, texPath, options);
+					} else if ((config.overwriteFiles || !file_existed) && await write_texture(helper, fileDataID, texPath, options)) {
 						log.write('Exported WMO texture %d -> %s', fileDataID, texPath);
 					} else {
 						log.write('Skipping WMO texture export %s (already exported this run or exists)', texPath);
@@ -352,7 +357,7 @@ class WMOExporter {
 						texFile = ExportHelper.win32ToPosix(texFile);
 
 					mtl?.addMaterial(matName, texFile);
-					textureMap.set(fileDataID, { matPathRelative: texFile, matPath: texPath, matName });
+					textureMap.set(fileDataID, { matPathRelative: texFile, matPath: texPath, matName, write });
 
 					// shader 23: use texture2 (first competitive diffuse layer at UV0)
 					// other shaders: use the first available texture
@@ -441,7 +446,7 @@ class WMOExporter {
 		await this.wmo.load();
 
 		helper.setCurrentTaskName(wmo_name + ' textures');
-		const texMaps = await this.exportTextures(out, null, helper, false, format === 'glb');
+		const texMaps = await this.exportTextures(out, null, helper, false, format === 'glb', format === 'gltf' && core.config.exportSimpleMaterials);
 
 		if (helper.isCancelled())
 			return;

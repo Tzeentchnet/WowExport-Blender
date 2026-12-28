@@ -1,5 +1,6 @@
 ## Unreleased
 - Fixed buildings, trees and other objects which are tilted being turned the wrong way in the map viewer. AI assistants also missed sounds of rooms in tilted buildings when looking for them by position. Exports were not affected.
+- Fixed glTF files with `Simple Materials` having textures next to them which they do not use.
 
 ## 0.3.6 (28-12-2026)
 - Added loudness to what AI assistants know about sounds: on average, at the loudest moment and at the highest peak, along with the silence at both ends. This helps them to choose between sounds, or to give all sounds of a game the same loudness.
