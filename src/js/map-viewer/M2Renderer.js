@@ -16,7 +16,7 @@ const log = require('../log');
 const M2Effects = require('../3D/M2Effects');
 const { ALPHA_TEST_VALUE } = require('../3D/M2Shaders');
 const MapObjectRenderer = require('./MapObjectRenderer');
-const { build_model_geometry, compute_bone_matrices, build_draw_calls, is_transparent, create_effects, load_animation, advance_animation, get_texture_loads, upload_textures, create_model_vao, create_bone_buffer } = require('./m2-model');
+const { build_model_geometry, compute_bone_matrices, build_draw_calls, is_transparent, create_effects, load_animation, advance_animation, is_pose_fixed, get_texture_loads, upload_textures, create_model_vao, create_bone_buffer } = require('./m2-model');
 const { set_scene_uniforms } = require('./scene-uniforms');
 const { get_frustum_planes, is_sphere_visible, get_vertex_box, get_box_sphere, set_world_sphere } = require('./culling');
 
@@ -366,7 +366,8 @@ class M2Renderer extends MapObjectRenderer {
 			anim_time: 0,
 			global_loops: [],
 			global_seq_times: new Float32Array(0),
-			pose_outdated: false
+			pose_outdated: false,
+			is_pose_fixed: false
 		};
 	}
 
@@ -619,6 +620,7 @@ class M2Renderer extends MapObjectRenderer {
 			const { ubo, bone_matrices } = create_bone_buffer(this.ctx, data);
 			entry.bone_ubo = ubo;
 			entry.bone_matrices = bone_matrices;
+			entry.is_pose_fixed = is_pose_fixed(data.bones, data.anim_index);
 		} else {
 			entry.bone_ubo = null;
 			entry.bone_matrices = null;
@@ -641,15 +643,19 @@ class M2Renderer extends MapObjectRenderer {
 			if (!entry.pose_outdated || entry.visible_count === 0)
 				continue;
 
-			// compute bone matrices
-			compute_bone_matrices(
-				entry.bones, entry.anim_index, entry.anim_time,
-				entry.bone_matrices, entry.global_seq_times, entry.global_loops
-			);
+			// these already have their only pose, but their textures can still move
+			if (!entry.is_pose_fixed) {
+				// compute bone matrices
+				compute_bone_matrices(
+					entry.bones, entry.anim_index, entry.anim_time,
+					entry.bone_matrices, entry.global_seq_times, entry.global_loops
+				);
 
-			// upload to GPU
-			entry.bone_ubo.set_mat4_array(0, entry.bone_matrices, entry.bone_count);
-			entry.bone_ubo.upload();
+				// upload to GPU
+				entry.bone_ubo.set_mat4_array(0, entry.bone_matrices, entry.bone_count);
+				entry.bone_ubo.upload();
+			}
+
 			entry.effects?.update(entry);
 			entry.pose_outdated = false;
 		}

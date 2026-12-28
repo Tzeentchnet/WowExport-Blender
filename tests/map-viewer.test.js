@@ -22,7 +22,7 @@ const M2Renderer = require_source('map-viewer/M2Renderer');
 const PerspectiveCamera = require_source('map-viewer/PerspectiveCamera');
 const SkyboxM2Renderer = require_source('map-viewer/SkyboxM2Renderer');
 const TerrainRenderer = require_source('map-viewer/TerrainRenderer');
-const { build_model_geometry, build_draw_calls, create_effects, load_animation } = require_source('map-viewer/m2-model');
+const { build_model_geometry, build_draw_calls, compute_bone_matrices, create_effects, is_pose_fixed, load_animation } = require_source('map-viewer/m2-model');
 const { get_frustum_planes, get_local_planes, is_box_visible, is_sphere_visible, get_box_sphere, get_vertex_box, set_world_sphere } = require_source('map-viewer/culling');
 
 const get_camera = (position, target) => {
@@ -124,6 +124,45 @@ test('doodads which are off screen are neither drawn nor animated', () => {
 	assert.deepEqual(poses, [both_sides.bone_ubo, behind.bone_ubo]);
 	assert.equal(Math.round(behind.anim_time), 300);
 	assert.equal(both_sides.instance_count, 3);
+});
+
+test('only doodads which move get a new pose', () => {
+	const none = { timestamps: [], values: [] };
+	const get_bone = tracks => ({ parentBone: -1, pivot: [1, 2, 3], translation: none, rotation: none, scale: none, ...tracks });
+	const get_track = (...timestamps) => ({ timestamps: [timestamps], values: [timestamps.map(time => [time, 1, 1, 1])] });
+
+	const moving = get_bone({ translation: get_track(0, 500) });
+	const fixed = [get_bone(), get_bone({ translation: get_track(0), rotation: get_track(300), scale: get_track(20) })];
+
+	assert.equal(is_pose_fixed(fixed, 0), true);
+	for (const name of ['translation', 'rotation', 'scale'])
+		assert.equal(is_pose_fixed([...fixed, get_bone({ [name]: get_track(0, 500) })], 0), false);
+
+	// it moves, but not during this animation
+	assert.equal(is_pose_fixed([moving], 1), true);
+
+	const get_pose = (bones, time) => {
+		const matrices = new Float32Array(bones.length * 16);
+		compute_bone_matrices(bones, 0, time, matrices, new Float32Array(0), []);
+		return [...matrices];
+	};
+
+	assert.deepEqual(get_pose(fixed, 0), get_pose(fixed, 250));
+	assert.notDeepEqual(get_pose([moving], 0), get_pose([moving], 250));
+
+	const updates = [];
+	const get_entry = (name, bones) => ({
+		bones, anim_index: 0, anim_time: 250, visible_count: 1, pose_outdated: true, is_pose_fixed: is_pose_fixed(bones, 0),
+		bone_matrices: new Float32Array(bones.length * 16),
+		global_seq_times: [], global_loops: [],
+		bone_ubo: { set_mat4_array() {}, upload: () => updates.push(name + ' pose') },
+		effects: { update: () => updates.push(name + ' textures') }
+	});
+
+	const entries = [get_entry('moving', [moving]), get_entry('fixed', fixed)];
+	M2Renderer.prototype._update_poses.call({ _model_cache: new Map(entries.entries()) });
+	assert.deepEqual(updates, ['moving pose', 'moving textures', 'fixed textures']);
+	assert.ok(entries.every(entry => !entry.pose_outdated));
 });
 
 // a model with a texture unit for each of these, and a surface which has none.

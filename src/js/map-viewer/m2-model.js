@@ -394,6 +394,19 @@ function advance_animation(animation, delta_ms) {
 }
 
 /**
+ * if the pose of a model stays the same during its animation. this is most of them, such as
+ * rocks and furniture, as they often have a bone and an animation which does not move it.
+ * @param {object[]} bones
+ * @param {number} anim_index
+ * @returns {boolean}
+ */
+function is_pose_fixed(bones, anim_index) {
+	// compute_bone_matrices() only uses the time for tracks with several keyframes
+	const is_fixed = track => !(track?.timestamps?.[anim_index]?.length > 1);
+	return bones.every(({ translation, rotation, scale }) => is_fixed(translation) && is_fixed(rotation) && is_fixed(scale));
+}
+
+/**
  * get the textures of draw calls that still have to be read.
  * @param {object[]} draw_calls
  * @param {Map<number, { texture: GLTexture, ref_count: number }>} texture_cache
@@ -517,6 +530,7 @@ module.exports = {
 	create_effects,
 	load_animation,
 	advance_animation,
+	is_pose_fixed,
 	get_texture_loads,
 	upload_textures,
 	create_model_vao,
