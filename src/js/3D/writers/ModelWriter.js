@@ -180,6 +180,7 @@ class ModelWriter {
 		this.animation_events = [];
 		this.glow_strength = null;
 		this.baked_light = null;
+		this.layer_weights = null;
 		this.global_loops = [];
 
 		this.textures = new Map();
@@ -606,6 +607,14 @@ class ModelWriter {
 	 */
 	setBakedLight(values) {
 		this.baked_light = values;
+	}
+
+	/**
+	 * Set how much there is of each layer on surfaces of a WMO which have several, written as application-specific attribute.
+	 * @param {Float32Array} values - Those of the first three layers for each vertex and how dark it is, from 0 to 1.
+	 */
+	setLayerWeights(values) {
+		this.layer_weights = values;
 	}
 
 	/**

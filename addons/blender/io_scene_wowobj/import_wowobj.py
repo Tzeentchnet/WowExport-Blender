@@ -8,6 +8,8 @@ import os
 import csv
 import hashlib
 import json
+from array import array
+from base64 import b64decode
 from collections import defaultdict
 
 from math import radians
@@ -1892,6 +1894,16 @@ def importWoWOBJ(objectFile, givenParent = None, settings = None):
                         materialName += '_B' + str(blendingMode)
 
                 meshes[meshIndex].usemtl = materialName
+
+    # OBJ files only have the first UV layer by default. Others which a building needs are part of its metadata.
+    vertex_data = json_info.get('vertexData') or {}
+    if json_info.get('fileType') == 'wmo' and len(uvs) == 1 and vertex_data.get('vertices') == len(verts):
+        for key in ('uv', 'uv3', 'uv4'):
+            if not vertex_data.get(key):
+                break
+
+            values = array('f', b64decode(vertex_data[key]))
+            uvs.append(list(zip(values[::2], values[1::2])))
 
     # Defaults to master collection if no collection exists.
     collection = bpy.context.view_layer.active_layer_collection.collection.objects

@@ -82,21 +82,30 @@ const WMO_GLOW_SHADERS = new Set([
 	WMOShaderMapper.WMOPixelShader.MapObjTwoLayerDiffuseEmissive
 ]);
 
+// Pixel shader of surfaces which are painted with up to four materials. Each has its own UV layer, and
+// colors2 has how much there is of them at each vertex.
+const WMO_LAYERED_SHADER = WMOShaderMapper.WMOPixelShader.MapObjDFShader;
+
 const get_pixel_shader = material => WMOShaderMapper.WMOShaderMap[material?.shader]?.PixelShader;
 const get_batch_material = batch => ((batch.flags & 2) === 2) ? batch.possibleBox2[2] : batch.materialID;
+const get_layer_textures = material => [material.texture2, material.texture3, material.color3, material.flags3];
 
 /**
- * Check if any surface of a WMO group has a glow.
+ * Check if any surface of a WMO group has a certain shader.
  * @param {WMOLoader} wmo
  * @param {WMOLoader} group
+ * @param {function(number): boolean} is_match - Gets the pixel shader.
  * @returns {boolean}
  */
-const has_glow = (wmo, group) => {
-	return group.renderBatches?.some(batch => WMO_GLOW_SHADERS.has(get_pixel_shader(wmo.materials[get_batch_material(batch)]))) ?? false;
+const has_shader = (wmo, group, is_match) => {
+	return group.renderBatches?.some(batch => is_match(get_pixel_shader(wmo.materials[get_batch_material(batch)]))) ?? false;
 };
 
+const has_glow = (wmo, group) => has_shader(wmo, group, shader => WMO_GLOW_SHADERS.has(shader));
+const has_layers = (wmo, group) => has_shader(wmo, group, shader => shader === WMO_LAYERED_SHADER);
+
 /**
- * Get what the Blender extension needs for the glows and light of a WMO, as OBJ files have no place for it.
+ * Get what the Blender extension needs for the glows, layers and light of a WMO, as OBJ files have no place for it.
  * @param {WMOLoader} wmo
  * @param {Array<WMOLoader>} groups - Groups which are in the OBJ, in the same order.
  * @param {OBJWriter} obj
@@ -106,7 +115,11 @@ const get_vertex_data = (wmo, groups, obj) => {
 	const has_glows = groups.some(group => has_glow(wmo, group));
 	const group_lights = groups.map(group => get_baked_light(wmo, group));
 	const is_lit = group_lights.some(light => light !== null);
-	if (!has_glows && !is_lit)
+
+	// only the first UV layer is part of OBJ files by default
+	const needed_layers = groups.some(group => has_layers(wmo, group)) ? 4 : has_glows ? 2 : 1;
+	const layer_count = Math.min(needed_layers, Math.max(...groups.map(group => group.uvs?.length ?? 0)));
+	if (!has_glows && !is_lit && layer_count <= obj.uvs.length)
 		return undefined;
 
 	const indices = obj.getVertexIndices();
@@ -115,15 +128,15 @@ const get_vertex_data = (wmo, groups, obj) => {
 	// a byte for each color, where 255 is twice the brightness of the texture
 	const light = is_lit ? Buffer.alloc(indices.length * 3) : null;
 
-	// the second UV layer is not part of OBJ files by default
-	const uv = has_glows && obj.uvs.length < 2 ? new Float32Array(indices.length * 2) : null;
+	const uvs = [];
+	for (let layer = Math.max(obj.uvs.length, 1); layer < layer_count; layer++)
+		uvs[layer] = new Float32Array(indices.length * 2);
 
 	let start = 0;
 	let position = 0;
 	for (const [group_index, group] of groups.entries()) {
 		const end = start + group.vertices.length / 3;
 		const colors = get_blend_colors(group);
-		const group_uv = group.uvs?.[1];
 		const group_light = group_lights[group_index];
 
 		for (; position < indices.length && indices[position] < end; position++) {
@@ -136,20 +149,23 @@ const get_vertex_data = (wmo, groups, obj) => {
 			for (let i = 0; group_light && i < 3; i++)
 				light[position * 3 + i] = Math.round(group_light[index * 3 + i] * 127.5);
 
-			if (uv && group_uv) {
-				uv[position * 2] = group_uv[index * 2];
-				uv[position * 2 + 1] = 1 - group_uv[index * 2 + 1];
-			}
+			// groups which do not have a layer get the same values as in OBJ files
+			uvs.forEach((uv, layer) => {
+				const group_uv = group.uvs?.[layer];
+				uv[position * 2] = group_uv?.[index * 2] ?? 0;
+				uv[position * 2 + 1] = 1 - (group_uv?.[index * 2 + 1] ?? 0);
+			});
 		}
 
 		start = end;
 	}
 
+	const [, uv, uv3, uv4] = uvs.map(values => Buffer.from(values.buffer).toString('base64'));
 	return {
 		vertices: indices.length,
 		strength: strength?.toString('base64'),
 		light: light?.toString('base64'),
-		uv: uv ? Buffer.from(uv.buffer).toString('base64') : undefined
+		uv, uv3, uv4
 	};
 };
 
@@ -165,12 +181,16 @@ const get_render_state = (material, textureMap) => {
 
 	// glTF images are written in the order of the texture map.
 	const texture_keys = [...textureMap.keys()];
+	const get_images = textures => textures.map(id => texture_keys.indexOf(id));
+	const is_layered = get_pixel_shader(material) === WMO_LAYERED_SHADER;
 	return {
 		blend: material.blendMode,
 		flags: material.flags,
 		shader: get_pixel_shader(material),
 		nightColor: material.color1,
-		images: [material.texture1, material.texture2, material.texture3].map(id => texture_keys.indexOf(id))
+		images: get_images([material.texture1, material.texture2, material.texture3]),
+		layers: is_layered ? get_images(get_layer_textures(material)) : undefined,
+		heights: is_layered ? get_images(material.runtimeData) : undefined
 	};
 };
 
@@ -498,6 +518,8 @@ class WMOExporter {
 		const glow_strength = groups.some(group => has_glow(this.wmo, group)) ? new Array(nInd).fill(1) : null;
 		const group_lights = groups.map(group => get_baked_light(this.wmo, group));
 		const baked_light = group_lights.some(light => light !== null) ? new Float32Array(nInd * 3) : null;
+		const is_layered = !core.config.exportSimpleMaterials && groups.some(group => group.colors2 && has_layers(this.wmo, group));
+		const layer_weights = is_layered ? new Float32Array(nInd * 4) : null;
 
 		// With simple materials, everything has the first UV map. Where one of the others is needed, copies
 		// of the vertices have it instead.
@@ -556,6 +578,10 @@ class WMOExporter {
 			if (group_lights[group_index] !== null)
 				baked_light.set(group_lights[group_index], vertOfs);
 
+			// BGRA to RGBA
+			for (let i = 0; layer_weights && group.colors2 && i < indCount * 4; i++)
+				layer_weights[indOfs * 4 + i] = group.colors2[i % 4 === 3 ? i : i + 2 - i % 4 * 2] / 255;
+
 			const groupName = this.wmo.groupNames[group.nameOfs];
 
 			// Load all render batches into the mesh.
@@ -564,9 +590,8 @@ class WMOExporter {
 				const matID = ((batch.flags & 2) === 2) ? batch.possibleBox2[2] : batch.materialID;
 				const material = this.wmo.materials[matID];
 
-				if (core.config.exportSimpleMaterials && get_pixel_shader(material) === WMOShaderMapper.WMOPixelShader.MapObjDFShader && group.colors2) {
-					const layers = [material.texture2, material.texture3, material.color3, material.flags3]
-						.map((id, layer) => group.uvs?.[layer] && texMaps.textureMap.get(id)?.matName);
+				if (core.config.exportSimpleMaterials && get_pixel_shader(material) === WMO_LAYERED_SHADER && group.colors2) {
+					const layers = get_layer_textures(material).map((id, layer) => group.uvs?.[layer] && texMaps.textureMap.get(id)?.matName);
 
 					if (layers.some(name => name)) {
 						const triangles = Array.from(group.indices.slice(batch.firstFace, batch.firstFace + batch.numFaces));
@@ -598,6 +623,9 @@ class WMOExporter {
 
 		if (baked_light)
 			gltf.setBakedLight(baked_light);
+
+		if (layer_weights)
+			gltf.setLayerWeights(layer_weights);
 
 		// TODO: Add support for exporting doodads inside a GLTF WMO.
 

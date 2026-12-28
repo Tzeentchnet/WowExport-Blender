@@ -751,7 +751,7 @@ class GLTFWriter extends ModelWriter {
 			writeData(index, uv, 2, GLTF_FLOAT);
 		}
 
-		for (const [name, values, type, stride] of [['_WOW_GLOW', this.glow_strength, 'SCALAR', 1], ['_WOW_LIGHT', this.baked_light, 'VEC3', 3]]) {
+		for (const [name, values, type, stride] of [['_WOW_GLOW', this.glow_strength, 'SCALAR', 1], ['_WOW_LIGHT', this.baked_light, 'VEC3', 3], ['_WOW_BLEND', this.layer_weights, 'VEC4', 4]]) {
 			if (!values)
 				continue;
 

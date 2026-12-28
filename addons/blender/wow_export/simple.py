@@ -103,16 +103,16 @@ class LayeredVertices:
         self.uvs.append(self.obj.uvs[layer][used])
         return (corners.reshape(-1, 3) + first).astype(triangles.dtype)
 
-    def apply(self, groups):
-        """The model with other groups, which only has a single UV map."""
+    def apply(self, **changes):
+        """The model with a single UV map, and further changes such as other groups."""
         obj = self.obj
         if not self.sources:
-            return replace(obj, groups=groups, uvs=obj.uvs[:1])
+            return replace(obj, uvs=obj.uvs[:1], **changes)
 
         rows = np.concatenate([np.arange(len(obj.positions)), *self.sources])
         return replace(
-            obj, groups=groups, positions=obj.positions[rows], normals=None if obj.normals is None else obj.normals[rows],
-            uvs=[np.concatenate([obj.uvs[0], *self.uvs])])
+            obj, positions=obj.positions[rows], normals=None if obj.normals is None else obj.normals[rows],
+            uvs=[np.concatenate([obj.uvs[0], *self.uvs])], **changes)
 
 
 def layer_weights(colors, has_layer):

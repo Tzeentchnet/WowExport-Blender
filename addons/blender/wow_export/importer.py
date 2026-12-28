@@ -9,6 +9,7 @@ import os
 from base64 import b64decode
 from collections import Counter
 from dataclasses import dataclass, field, fields, replace
+from itertools import takewhile
 from math import radians
 
 import bpy
@@ -303,6 +304,7 @@ class Importer:
         base_dir, file_name = os.path.split(path)
         name = os.path.splitext(file_name)[0]
         meta = self._read_json(os.path.splitext(path)[0] + '.json')
+        obj = replace(obj, uvs=_all_uvs(obj, meta))
 
         uvs, attributes = self._vertex_data(name, meta, obj, base_dir)
         group_materials = [None] * len(obj.groups)
@@ -362,14 +364,11 @@ class Importer:
         return model
 
     def _vertex_data(self, name, meta, obj, base_dir):
-        """All UV layers used by materials, and further attributes for them by name.
-
-        OBJ files only have the first UV layer by default, so the second is part of the metadata.
-        """
+        """UV layers used by materials, and further attributes for them by name."""
         uvs, attributes = obj.uvs, {}
         if self.settings.simple_materials:
             data = meta.get('vertexData') or {}
-            self.left_out['uv_maps'] += max(len(uvs), 2 if data.get('uv') else 0, 1) - 1
+            self.left_out['uv_maps'] += max(len(uvs), 1) - 1
             self.left_out['vertex_colors'] += (obj.colors is not None) + bool(data.get('strength')) + bool(data.get('light'))
             return uvs[:1], attributes
 
@@ -388,9 +387,6 @@ class Importer:
         data = meta.get('vertexData')
         if not data or data['vertices'] != len(obj.positions):
             return uvs, attributes
-
-        if len(uvs) == 1 and data.get('uv'):
-            uvs = [*uvs, np.frombuffer(b64decode(data['uv']), dtype=np.float32).reshape(-1, 2)]
 
         if data.get('strength'):
             attributes[materials.GLOW_ATTRIBUTE] = np.frombuffer(b64decode(data['strength']), dtype=np.uint8).astype(np.float32) / 255
@@ -493,7 +489,7 @@ class Importer:
 
             self._count_left_out('material_layers', tuple(paths))
 
-        return vertices.apply(groups), result
+        return vertices.apply(groups=groups), result
 
     def _layer_paths(self, info, meta, base_dir):
         files = {t['fileDataID']: t.get('fileNameExternal') for t in meta.get('textures', ())}
@@ -945,6 +941,10 @@ class Importer:
         if scene.meshes and not meshes:
             self.warn('everything in this model is an effect, so nothing is left of it with simple materials')
 
+        layered = {}
+        if settings.simple_materials:
+            meshes = [part for mesh in meshes for part in self._split_layers(scene, mesh, layered)]
+
         for mesh in meshes:
             name_key = mesh.name if settings.separate_geosets and not scene.skins else None
             batches.setdefault((name_key, mesh.vertices), []).append(mesh)
@@ -954,8 +954,8 @@ class Importer:
             vertices = scene.vertices[index]
             if settings.simple_materials:
                 self.left_out['uv_maps'] += max(len(vertices.uvs), 1) - 1
-                self.left_out['vertex_colors'] += (vertices.glow is not None) + (vertices.light is not None)
-                vertices = replace(vertices, uvs=vertices.uvs[:1], glow=None, light=None)
+                self.left_out['vertex_colors'] += sum(values is not None for values in (vertices.glow, vertices.light, vertices.blend))
+                vertices = layered.get(index, simple.LayeredVertices(vertices)).apply(glow=None, light=None, blend=None)
 
             if scene.skins:
                 obj, used = self._skins_object(scene, path, name, vertices, meshes, collection, load, tracks)
@@ -1046,6 +1046,9 @@ class Importer:
         if vertices.light is not None and self.settings.vertex_colors:
             attributes[materials.LIGHT_ATTRIBUTE] = materials.linear_colors(vertices.light)
 
+        if vertices.blend is not None:
+            attributes[materials.BLEND_ATTRIBUTE] = vertices.blend
+
         parts = [(mesh.triangles, self._model_material(scene, path, mesh, load, tracks)) for mesh in meshes]
         mesh, used = build_mesh(
             name, to_z_up(vertices.positions), to_z_up(vertices.normals), _flip_uvs(vertices.uvs), parts, attributes)
@@ -1056,6 +1059,27 @@ class Importer:
             add_vertex_groups(obj, used, [(mesh.name, mesh.triangles) for mesh in meshes])
 
         return obj, used
+
+    def _split_layers(self, scene, mesh, layered):
+        """Get a surface of a building as one for each of the materials it is painted with.
+
+        layered has the LayeredVertices for each index of vertices, which this adds to.
+        """
+        state, vertices = mesh.building_state, scene.vertices[mesh.vertices]
+        images = (state or {}).get('layers') or ()
+        has_layer = [image >= 0 and index < len(vertices.uvs) for index, image in enumerate(images)]
+        if vertices.blend is None or not any(has_layer):
+            return [mesh]
+
+        self._count_left_out('material_layers', tuple(images))
+        copies = layered.setdefault(mesh.vertices, simple.LayeredVertices(vertices))
+        weights = simple.layer_weights(vertices.blend, has_layer)
+        # the first materials are those of the images, in the same order.
+        return [
+            replace(mesh, triangles=copies.use_layer(triangles, layer), material=images[layer], building_state={
+                **state, 'shader': 0, 'images': [images[layer], -1, -1], 'layers': None})
+            for layer, triangles in simple.split_layers(mesh.triangles, weights)
+        ]
 
     def _is_mesh_left_out(self, mesh, tracks):
         if mesh.state:
@@ -1087,9 +1111,15 @@ class Importer:
             return self._m2_material(name, load, layers)
 
         state = mesh.building_state
+        vertices = scene.vertices[mesh.vertices]
+        if state and state.get('layers') and not self.settings.simple_materials:
+            layers, heights = _sources(state['layers']), _sources(state['heights'])
+            has_light = vertices.light is not None and self.settings.vertex_colors
+            return self._cached(('wmo20', path, tuple(layers), tuple(heights), has_light), lambda: materials.create_wmo_blend_material(
+                base.name, *([None if i is None else load(i) for i in images] for images in (layers, heights)), has_light, self.settings))
+
         if state and state['images'][0] >= 0 and state['shader'] != materials.LAYERED_SHADER:
             sources = _sources(state['images'])
-            vertices = scene.vertices[mesh.vertices]
             surface = materials.WMOSurface(
                 state['shader'], state['blend'], state['flags'], state['nightColor'],
                 len(vertices.uvs) > 1, vertices.glow is not None, vertices.light is not None and self.settings.vertex_colors)
@@ -1105,6 +1135,16 @@ class Importer:
         # exported by a version of wow.export which did not write how the game renders it.
         return self._cached(('model', path, mesh.material), lambda: materials.create_textured_material(
             base.name, None if base.image is None else load(base.image), self.settings, base.blend, key_threshold=base.threshold))
+
+
+def _all_uvs(obj, meta):
+    """UV layers of a model. OBJ files only have the first by default, so others which it needs are part of the metadata."""
+    data = meta.get('vertexData') or {}
+    if len(obj.uvs) != 1 or data.get('vertices') != len(obj.positions):
+        return obj.uvs
+
+    further = takewhile(bool, map(data.get, ('uv', 'uv3', 'uv4')))
+    return [*obj.uvs, *(np.frombuffer(b64decode(uv), dtype=np.float32).reshape(-1, 2) for uv in further)]
 
 
 def _sources(images):

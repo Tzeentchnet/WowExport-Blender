@@ -208,4 +208,4 @@ def _read_vertices(gltf, attributes, is_skinned, bone=None, position=None):
     return Vertices(
         read('POSITION'), read('NORMAL'), uvs,
         read('JOINTS_0') if is_skinned else None, read('WEIGHTS_0') if is_skinned else None,
-        bone, position, None if glow is None else glow[:, 0], read('_WOW_LIGHT'))
+        bone, position, None if glow is None else glow[:, 0], read('_WOW_LIGHT'), read('_WOW_BLEND'))

@@ -71,6 +71,7 @@ class Vertices:
     position: list | None = None
     glow: np.ndarray | None = None  # only buildings have these
     light: np.ndarray | None = None
+    blend: np.ndarray | None = None  # how much there is of each layer
 
 
 @dataclass

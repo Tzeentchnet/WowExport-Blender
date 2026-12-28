@@ -75,6 +75,55 @@ for file in sys.argv[sys.argv.index('--') + 1:]:
     }), flush=True)
 `;
 
+// compares the UV maps, colors and textures of buildings in Blender with those of the first file of each list.
+const COMPARE_LAYERS = `
+import json, os, sys
+import bpy
+import numpy as np
+
+directory, *lists = sys.argv[sys.argv.index('--') + 1:]
+sys.path.insert(0, directory)
+sys.dont_write_bytecode = True
+from wow_export.importer import Importer, ImportSettings
+
+def read(layer, key, size):
+    values = np.empty(len(layer) * size, dtype=np.float32)
+    layer.foreach_get(key, values)
+    return values
+
+def list_textures(material):
+    """Names of textures along with their UV map."""
+    links = [(link.from_node, link.to_node) for link in material.node_tree.links]
+    nodes = [node for node in material.node_tree.nodes if node.type == 'TEX_IMAGE']
+    return sorted((os.path.splitext(os.path.basename(node.image.name))[0].lower().removeprefix('mat_').split('.')[0], *(
+        source.uv_map for source, target in links if target == node and source.type == 'UVMAP')) for node in nodes)
+
+def describe():
+    mesh = max((obj.data for obj in bpy.context.scene.objects if obj.type == 'MESH'), key=lambda mesh: len(mesh.polygons))
+    values = {layer.name: read(layer.uv, 'vector', 2) for layer in mesh.uv_layers}
+    values.update({attribute.name: read(attribute.data, 'color', 4) for attribute in mesh.color_attributes})
+    textures = [list_textures(material) for material in mesh.materials]
+    slots = np.zeros(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get('material_index', slots)
+    return values, [textures[slot] for slot in slots]
+
+for entry in map(json.loads, lists):
+    expected = None
+    for file in entry['files']:
+        if file.endswith('.blend'):
+            bpy.ops.wm.open_mainfile(filepath=file, load_ui=False)
+        else:
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            Importer(ImportSettings(simple_materials=entry['simple'])).import_file(file)
+
+        values, textures = describe()
+        expected = expected or (values, textures)
+        print('LAYERS ' + json.dumps({
+            'names': list(values), 'textures': max(map(len, textures)), 'is_same': textures == expected[1] and all(
+                len(values[name]) == len(data) and bool(np.allclose(values[name], data, atol=1e-3)) for name, data in expected[0].items()),
+        }), flush=True)
+`;
+
 // describes how the terrain of .obj files looks in Blender, to compare it.
 const LIST_TERRAIN = `
 import hashlib, json, sys
@@ -452,6 +501,48 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.ok(contents[3].meshes.some(({ name }) => name.includes('Liquid')));
 		for (const [index, { output }] of simple.results.entries())
 			assert.equal(contents[index].meshes.reduce((count, { triangles }) => count + triangles, 0), count_triangles(read_glb(output)));
+	});
+
+	test('buildings painted with several materials look the same in Blender, no matter which format they have', async t => {
+		const run = async (format, simple_materials = false) => {
+			const { results } = await call('export_models', { models: [{ model: BRIDGE }], format, folder: 'layers_' + simple_materials, options: { simple_materials, collision: false, ...(format === 'OBJ' && { metadata: true }) } });
+			return results[0].output;
+		};
+
+		const [glb, gltf, obj] = [await run('GLB'), await run('GLTF'), await run('OBJ')];
+		const { meshes, accessors, images } = read_glb(glb);
+		const { POSITION, _WOW_BLEND } = meshes[0].primitives[0].attributes;
+		assert.equal(accessors[_WOW_BLEND].type, 'VEC4');
+		assert.equal(accessors[_WOW_BLEND].count, accessors[POSITION].count);
+
+		const layered = meshes.map(mesh => mesh.extras.wow_export_wmo).filter(state => state.layers);
+		assert.ok(layered.length > 0 && layered.every(({ layers, heights }) => [layers, heights].every(list => list.length === 4 && list.every(image => image < images.length))));
+
+		// .obj files keep a single UV layer, as other software does not know of more.
+		assert.doesNotMatch(fs.readFileSync(obj, 'utf8'), /^vt[2-4]/m);
+		const { vertexData } = JSON.parse(fs.readFileSync(obj.replace('.obj', '.json')));
+		for (const layer of ['uv', 'uv3', 'uv4'])
+			assert.equal(Buffer.from(vertexData[layer], 'base64').length, vertexData.vertices * 8);
+
+		const [install] = await require_source('blender').find_supported_installations();
+		if (install === undefined)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		const lists = [];
+		for (const simple of [false, true])
+			lists.push(JSON.stringify({ simple, files: [await run('BLEND', simple), glb, gltf, obj] }));
+
+		const script = path.join(directory, 'compare_layers.py');
+		fs.writeFileSync(script, COMPARE_LAYERS);
+		const { stdout } = await promisify(execFile)(install.executable, ['--background', '--factory-startup', '--python-exit-code', '1', '--python', script, '--', path.join(ROOT, 'addons', 'blender'), ...lists], { maxBuffer: 1 << 28 });
+		const contents = [...stdout.matchAll(/^LAYERS (.*)$/gm)].map(match => JSON.parse(match[1]));
+
+		assert.equal(contents.length, 8);
+		for (const [i, { names, textures, is_same }] of contents.entries()) {
+			assert.deepEqual(names, i < 4 ? ['UVMap', 'UV2Map', 'UV3Map', 'UV4Map', 'wmo_colors2'] : ['UVMap']);
+			assert.ok(i < 4 ? textures > 1 : textures === 1);
+			assert.ok(is_same, 'file ' + i);
+		}
 	});
 
 	test('glTF files only have the textures next to them which they use', async () => {
