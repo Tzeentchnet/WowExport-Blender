@@ -505,6 +505,7 @@ module.exports = {
 
 					this._wmo_renderer?.render_selection(view_matrix, projection_matrix);
 					this._m2_renderer?.render_selection(view_matrix, projection_matrix);
+					this._gl_ctx.discard_depth();
 
 					const loaded = this._terrain.tile_count;
 					const loading = this._terrain.loading_count;

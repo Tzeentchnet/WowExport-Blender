@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 
 const BlendMode = {
@@ -123,6 +126,17 @@ class GLContext {
 
 		if (bits)
 			gl.clear(bits);
+	}
+
+	/**
+	 * Drop the depth of a finished frame, which nothing uses anymore. The graphics card would
+	 * otherwise write it to memory, which takes time on those of Macs in particular.
+	 */
+	discard_depth() {
+		const gl = this.gl;
+
+		// they share a buffer, so it is only dropped with both of them
+		gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH, gl.STENCIL]);
 	}
 
 	/**
