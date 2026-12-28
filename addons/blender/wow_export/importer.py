@@ -27,6 +27,7 @@ from .space import Space
 MAP_HALF = 51200 / 3
 LIQUID_UNIT = 33.33333 / 8
 TERRAIN_UNIT = 1600 / 3 / 256  # half of the distance between vertices
+TILE_CHUNKS = 16  # in each direction
 LIQUID_TEXTURE_SCALE = 0.06  # how often textures of liquids repeat for each yard, see LiquidRenderer.js
 
 _WORLD_YAW = Matrix.Rotation(radians(-90), 4, 'Z')
@@ -135,6 +136,7 @@ class Importer:
         self.images = {}
         self.plants = {}
         self.terrain = {}
+        self.split_images = set()
         self.map_collections = {}
         self.placed_ids = set()
         self.warnings = []
@@ -317,6 +319,10 @@ class Importer:
                 obj, group_materials = self._simplify_building(obj, meta, textures, base_dir)
                 uvs = obj.uvs
             else:
+                if name.startswith('adt_') and self.settings.terrain_blending:
+                    obj, textures = self._split_alpha_maps(obj, textures, base_dir)
+                    uvs = obj.uvs
+
                 group_materials = self._group_materials(name, obj.groups, meta, textures, base_dir, len(uvs) > 1, attributes)
 
         positions = self.space.positions(to_z_up(obj.positions))
@@ -737,6 +743,64 @@ class Importer:
 
         return shading if is_shaded else None
 
+    def _split_alpha_maps(self, obj, textures, base_dir):
+        """Terrain with a single alpha map for the entire tile, as if it was exported with one for each chunk.
+
+        Each chunk has other textures, so they can't share a material either way.
+        """
+        groups, uvs = [], [uv.copy() for uv in obj.uvs]
+        for group in obj.groups:
+            info = self._terrain_info(base_dir, group.material)
+            layers = info.get('layers')
+            path = textures.get(group.material)
+            if path is None or not layers or 'chunkIndex' not in layers[0] or not self.files.exists(path):
+                groups.append(group)
+                continue
+
+            chunk = int(group.name)
+            chunk_name = f'{group.material}_{chunk}'
+            self._add_split_images(path, layers)
+            textures = {**textures, chunk_name: _split_path(path, chunk)}
+            self.terrain[os.path.join(base_dir, f'{chunk_name}.json')] = {'layers': [layer for layer in layers if layer['chunkIndex'] == chunk]}
+            groups.append(replace(group, material=chunk_name))
+
+            # vertices are on a grid with 16 steps for each chunk, and not shared with others.
+            vertices = np.unique(group.triangles)
+            corner = chunk % TILE_CHUNKS, TILE_CHUNKS - 1 - chunk // TILE_CHUNKS
+            uvs[0][vertices] = np.rint((uvs[0][vertices] * TILE_CHUNKS - corner) * 16) / 16
+
+        return replace(obj, groups=groups, uvs=uvs), textures
+
+    def _add_split_images(self, path, layers):
+        """Make the images of all chunks available to _image()."""
+        if path in self.split_images:
+            return
+
+        self.split_images.add(path)
+
+        # the first layer of a chunk covers what the others leave.
+        chunks = {}
+        for layer in layers:
+            if layer['index'] > 0:
+                chunks.setdefault((layer['index'] - 1) // 4, set()).add(layer['chunkIndex'])
+
+        def get_path(path, index):
+            return path if index == 0 else f'_{index}'.join(os.path.splitext(path))
+
+        for index, indices in chunks.items():
+            source = get_path(path, index)
+            image = self._image(source)
+            if image is None:
+                continue
+
+            for chunk, square in materials.split_image(image, TILE_CHUNKS, sorted(indices)).items():
+                self.images[get_path(_split_path(path, chunk), index)] = square
+
+            # only something from before this import can still use the complete one.
+            del self.images[source]
+            if not image.users:
+                bpy.data.images.remove(image)
+
     def _terrain_material(self, name, textures, base_dir, extension, has_shading):
         path = textures.get(name)
         if path is None:
@@ -1135,6 +1199,11 @@ def _meta_tracks(meta, unit):
         fades = [read(weight(index), opacity, first) for index in (1, 2)]
 
     return read(color.get('color'), list, first), [track for track in faded if track], glow, fades
+
+
+def _split_path(path, chunk):
+    """What stands for the part of an alpha map which a chunk has, as there is no file for it."""
+    return os.path.join(path, f'{chunk}.png')
 
 
 def _join(base_dir, path):

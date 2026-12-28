@@ -75,6 +75,55 @@ for file in sys.argv[sys.argv.index('--') + 1:]:
     }), flush=True)
 `;
 
+// describes how the terrain of .obj files looks in Blender, to compare it.
+const LIST_TERRAIN = `
+import hashlib, json, sys
+import bpy
+import numpy as np
+
+directory, *paths = sys.argv[sys.argv.index('--') + 1:]
+sys.path.insert(0, directory)
+
+from wow_export.importer import Importer, ImportSettings
+
+
+def read(collection, attribute, size, kind=np.float32):
+    values = np.empty(len(collection) * size, dtype=kind)
+    collection.foreach_get(attribute, values)
+    return values
+
+
+def describe(image):
+    pixels = np.empty(len(image.pixels), dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    return hashlib.md5(np.rint(pixels * 255).astype(np.uint8).tobytes()).hexdigest(), image.colorspace_settings.is_data, image.alpha_mode, tuple(image.size)
+
+
+for path in paths:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    importer = Importer(ImportSettings())
+    importer.import_file(path)
+
+    images = {image.name: describe(image) for image in bpy.data.images}
+    mesh = max(bpy.data.meshes, key=lambda mesh: len(mesh.vertices))
+    looks = []
+    for material in mesh.materials:
+        # everything that nodes are set to, and what is connected to them.
+        nodes = [[node.name, node.type == 'TEX_IMAGE' and node.image and images[node.image.name], [
+            (socket.identifier, [link.from_node.name for link in socket.links] or np.ravel(getattr(socket, 'default_value', 0)).tolist())
+            for socket in node.inputs]] for node in material.node_tree.nodes]
+        looks.append([material.name, hashlib.md5(repr(nodes).encode()).hexdigest()])
+
+    print('TERRAIN ' + json.dumps({
+        # there is no difference between 0 and -0.
+        'uvs': hashlib.md5((read(mesh.uv_layers[0].data, 'uv', 2) + 0).tobytes()).hexdigest(),
+        'faces': hashlib.md5(read(mesh.polygons, 'material_index', 1, np.int32).tobytes()).hexdigest(),
+        'looks': looks,
+        'images': sorted(images.values()),
+        'warnings': importer.warnings,
+    }), flush=True)
+`;
+
 describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' }, () => {
 	let core;
 	let call;
@@ -884,6 +933,38 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.equal(report.exported, 2);
 		assert.deepEqual(report.results.map(result => result.files.items), [['maps/azeroth/adt_31_49.blend'], ['maps/azeroth/adt_32_49.blend']]);
 		assert.deepEqual(get_missing_files(report), []);
+	});
+
+	test('the ground looks the same in Blender with a single alpha map for the tile', async t => {
+		const [install] = await require_source('blender').find_supported_installations();
+		if (install === undefined)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		// the ground of Harandar has more layers than fit into one image.
+		const nothing = { buildings: false, doodads: false, game_objects: false, foliage: false, liquids: false };
+		const files = [];
+		const { config } = core.view;
+		const previous = config.splitAlphaMaps;
+		try {
+			for (const is_split of [true, false]) {
+				config.splitAlphaMaps = is_split;
+				const report = await call('export_map_tiles', { map: '2694', tiles: ['30_31'], format: 'OBJ', terrain_textures: 'ALPHA_MAPS', folder: 'alpha_maps_' + is_split, options: nothing });
+				files.push(report.results[0].output);
+			}
+		} finally {
+			config.splitAlphaMaps = previous;
+		}
+
+		assert.ok(fs.existsSync(path.join(path.dirname(files[1]), 'tex_30_31_1.png')));
+		assert.ok(!fs.existsSync(path.join(path.dirname(files[1]), 'tex_30_31_2.png')));
+
+		const args = ['--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', LIST_TERRAIN, '--', path.join(ROOT, 'addons', 'blender'), ...files];
+		const { stdout } = await promisify(execFile)(install.executable, args, { maxBuffer: 64 * 1024 * 1024 });
+		const [split, whole] = stdout.split('\n').filter(line => line.startsWith('TERRAIN ')).map(line => JSON.parse(line.substring(8)));
+
+		assert.deepEqual(split.warnings, []);
+		assert.ok(new Set(split.looks.map(([, look]) => look)).size > 100);
+		assert.deepEqual(whole, split);
 	});
 
 	test('normals of terrain fit its triangles', async () => {

@@ -8,6 +8,7 @@ The combiners mirror m2_material.inc.glsl and wmo_material.inc.glsl in
 src/shaders so that materials match what the wow.export model viewer shows.
 """
 
+import os
 from math import atan2, tau
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -1011,6 +1012,26 @@ def embedded_image(name, data):
     # only used if the texture is unpacked.
     image.filepath_raw = f'//textures/{name}{extension}'
     return _prepare_image(image, False)
+
+
+def split_image(image, columns, indices):
+    """Get squares of an image without colors, which are numbered from the top left to the bottom right."""
+    size = image.size[0] // columns
+    pixels = np.empty(len(image.pixels), dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+
+    # Blender has the rows of images from the bottom to the top.
+    pixels = pixels.reshape(columns, size, columns, size, 4)[::-1]
+    result = {}
+    for index in indices:
+        square = bpy.data.images.new(f'{os.path.splitext(image.name)[0]}_{index}', size, size, alpha=True, is_data=True)
+        square.alpha_mode = 'CHANNEL_PACKED'
+        square.pixels.foreach_set(pixels[index // columns, :, index % columns].ravel())
+        # there is no file for it.
+        square.pack()
+        result[index] = square
+
+    return result
 
 
 def _prepare_image(image, pack):

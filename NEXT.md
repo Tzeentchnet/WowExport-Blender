@@ -18,7 +18,6 @@ These are not fixed yet:
 
 - Hands of NPCs in the `Creatures` tab are sometimes open instead of closed around their weapon.
 - A few animations of female Nightborne and some guards are missing in exports, such as `CustomSpell06` and `BarServerStand`.
-- Map tiles exported as OBJ files with `Split Alpha Maps` disabled have the wrong ground textures in the Blender extension. Leave it enabled to avoid this.
 - Gilneans in human form have light blue eyes in previews and exports, as their eye color is missing.
 - A few artifact weapons are missing their quiver or book, such as Thas'dorah and The Silver Hand.
 
@@ -33,4 +32,3 @@ These are not fixed yet:
 - Quivers and books are the second model of an item for the main hand. It is not known which attachment point the game uses for them, so `load_equipment_models()` in `src/js/ui/character-model.js` skips them.
 - Hands depend on whether the weapon is loaded before the pose is calculated. `setHandGrip()` in `src/js/3D/renderers/M2RendererGL.js` would have to update the pose.
 - The missing animations are those which the race that a model is based on does not have.
-- The extension uses the texture layers of a single square of terrain for the entire tile if alpha maps are not split.
