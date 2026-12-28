@@ -318,6 +318,30 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		await assert.rejects(run([MURLOC], [{ name: 'Run', as: 'a' }, { name: 'Walk', as: 'A' }]), { code: 'INVALID' });
 	});
 
+	test('models with the skeleton of another have all of their animations', async () => {
+		const NIGHTBORNE = 'character/nightborne/female/nightbornefemale.m2', SYLVANAS = 'creature/sylvanasshadowlands/sylvanasshadowlands.m2';
+		const run = (model, animations) => call('export_models', { models: [{ model }], format: 'GLB', folder: 'own_animations', overwrite: true, options: { animations, textures: false } });
+
+		// the others are from night elves, and one of these is in a file of its own.
+		for (const [model, names] of [[NIGHTBORNE, ['Stand', 'BarServerStand', 'CustomSpell06']], [SYLVANAS, ['Stand', 'Custom0', 'CustomSpell05']]]) {
+			const { items } = (await call('describe_model', { model, limit: 500 })).animations;
+			const [result] = (await run(model, names)).results;
+			assert.equal(result.warnings, undefined);
+
+			const { animations, accessors } = read_glb(result.output);
+			assert.equal(animations.length, names.length);
+
+			for (const [index, name] of names.entries()) {
+				const { milliseconds } = items.find(animation => animation.name === name);
+				assert.equal(animations[index].extras.wow_export.duration, milliseconds / 1000);
+
+				const lengths = animations[index].samplers.map(({ input }) => accessors[input]).filter(({ count }) => count > 1);
+				assert.ok(lengths.length > 50, model + ' ' + name + ' ' + lengths.length);
+				assert.ok(Math.abs(Math.max(...lengths.map(({ max }) => max[0])) - milliseconds / 1000) < 0.05);
+			}
+		}
+	});
+
 	test('models are described with what a game needs', async () => {
 		const get_details = (model, params) => call('describe_model', { model, details: true, ...params });
 		const { animations, bones, attachments } = await get_details('character/human/female/humanfemale_hd.m2', { limit: 60 });

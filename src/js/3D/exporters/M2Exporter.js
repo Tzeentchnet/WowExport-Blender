@@ -312,8 +312,10 @@ class M2Exporter {
 		if (this.m2.skeletonFileID)
 			this.rig = this.child_rig = await load_skeleton(this.m2.skeletonFileID);
 
-		if (this.child_rig.parent_skel_file_id > 0)
+		if (this.child_rig.parent_skel_file_id > 0) {
 			this.rig = await load_skeleton(this.child_rig.parent_skel_file_id);
+			this.rig.addAnimationsOf(this.child_rig);
+		}
 
 		return this.rig;
 	}

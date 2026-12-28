@@ -4,6 +4,7 @@
 - Fixed wrong ground textures in the Blender extension for map tiles exported with `Split Alpha Maps` disabled. They now look the same as those exported with it.
 - Fixed thin dark lines between map tiles in the Blender extension if they have baked textures.
 - Fixed light blue eyes of Gilneans in human form, and light blue hair and beards for some of their hair styles. Their eyes are now gray, as the data of the game does not say which color they have.
+- Fixed missing animations of models which share those of another. This includes most attacks of Sylvanas in Shadowlands, `CustomSpell06` of female Nightborne and how aspirants sit and lean. They are now in previews as well.
 
 ## 0.3.6 (28-12-2026)
 - Added loudness to what AI assistants know about sounds: on average, at the loudest moment and at the highest peak, along with the silence at both ends. This helps them to choose between sounds, or to give all sounds of a game the same loudness.

@@ -394,6 +394,7 @@ class M2RendererGL {
 					const parent_file = await core.view.casc.getFile(skel.parent_skel_file_id);
 					const parent_skel = new SKELLoader(parent_file);
 					await parent_skel.load();
+					parent_skel.addAnimationsOf(skel);
 
 					// child skel is authoritative for animations it contains,
 					// falling back to parent skel for animations it doesn't override

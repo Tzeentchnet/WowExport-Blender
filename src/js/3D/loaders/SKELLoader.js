@@ -310,6 +310,27 @@ class SKELLoader {
 		this.boneFileIDs = this.data.readUInt32LE(chunkSize / 4);
 	}
 
+	/**
+	 * Add the animations which only a skeleton that is based on this one has to the list, so that
+	 * it is complete. Their keyframes stay in the other skeleton.
+	 * @param {SKELLoader} child
+	 */
+	addAnimationsOf(child) {
+		const own_count = this.ownAnimationCount = this.animations.length;
+		const find_index = ({ id, variationIndex }) => this.animations.findIndex(e => e.id === id && e.variationIndex === variationIndex);
+
+		for (const animation of child.animations ?? []) {
+			if (find_index(animation) === -1)
+				this.animations.push({ ...animation });
+		}
+
+		// aliases have the index of another animation of the same skeleton
+		for (const animation of this.animations.slice(own_count)) {
+			const target = child.animations[animation.aliasNext];
+			animation.aliasNext = target ? find_index(target) : this.animations.indexOf(animation);
+		}
+	}
+
 	async loadAnimsForIndex(animation_index) {
 		if (this.animFiles.has(animation_index))
 			return true;
@@ -409,7 +430,7 @@ class SKELLoader {
 		if (!this.animFileIDs)
 			return;
 
-		for (let i = 0; i < this.animations.length; i++) {
+		for (let i = 0; i < (this.ownAnimationCount ?? this.animations.length); i++) {
 			if (indices !== null && !indices.has(i))
 				continue;
 
