@@ -31,6 +31,9 @@ const chr_race_x_chr_model_map = new Map();
 const chr_model_material_map = new Map();
 const char_component_texture_section_map = new Map();
 const chr_model_texture_layer_map = new Map();
+const layout_to_default_materials = new Map();
+
+const HAIR_TEXTURE_TYPE = 6;
 
 const geoset_map = new Map();
 const chr_cust_mat_map = new Map();
@@ -243,6 +246,8 @@ const _initialize = async () => {
 	for (const chr_model_texture_layer_row of (await db2.ChrModelTextureLayer.getAllRows()).values())
 		chr_model_texture_layer_map.set(chr_model_texture_layer_row.CharComponentTextureLayoutsID + '-' + chr_model_texture_layer_row.ChrModelTextureTargetID[0], chr_model_texture_layer_row);
 
+	find_default_materials(await db2.ChrModel.getAllRows());
+
 	// customization geosets
 	for (const [chr_customization_geoset_id, chr_customization_geoset_row] of await db2.ChrCustomizationGeoset.getAllRows()) {
 		const geoset = chr_customization_geoset_row.GeosetType.toString().padStart(2, '0') + chr_customization_geoset_row.GeosetID.toString().padStart(2, '0');
@@ -256,6 +261,37 @@ const _initialize = async () => {
 	log.write('Character customization data loaded');
 	is_initialized = true;
 	init_promise = null;
+};
+
+/**
+ * Find textures of models which none of their options has anything for, such as the eyes of Gilneans.
+ * They get those which another race with the same model has at first.
+ * @param {Map<number, object>} models
+ */
+const find_default_materials = (models) => {
+	const get_texture_type = (layout_id, material) => {
+		const target = chr_cust_mat_map.get(material.ChrCustomizationMaterialID)?.ChrModelTextureTargetID;
+		return chr_model_texture_layer_map.get(layout_id + '-' + target)?.TextureType;
+	};
+
+	const get_materials = (model_id, choice_count) => (options_by_chr_model.get(model_id) ?? [])
+		.flatMap(option => option_to_choices.get(option.id).slice(0, choice_count))
+		.flatMap(choice => choice_to_chr_cust_material_id.get(choice.id) ?? []);
+
+	for (const [model_id, { DisplayID, CharComponentTextureLayoutID: layout_id }] of models) {
+		const other_ids = [...models.keys()].filter(id => id !== model_id && models.get(id).DisplayID === DisplayID);
+		if (!options_by_chr_model.has(model_id) || other_ids.length === 0)
+			continue;
+
+		const own_types = new Set(get_materials(model_id).map(material => get_texture_type(layout_id, material)));
+		const missing = other_ids.flatMap(id => get_materials(id, 1)).filter(material => {
+			const type = get_texture_type(layout_id, material);
+			return type !== undefined && !own_types.has(type);
+		});
+
+		if (missing.length > 0)
+			layout_to_default_materials.set(layout_id, missing);
+	}
 };
 
 // getters
@@ -321,9 +357,46 @@ const get_choice_geosets = (choice_id, active_choice_ids) => {
 };
 
 const get_choice_materials = (choice_id) => choice_to_chr_cust_material_id.get(choice_id);
+
 const get_chr_cust_material = (mat_id) => chr_cust_mat_map.get(mat_id);
 
 const get_model_texture_layer = (layout_id, target_id) => chr_model_texture_layer_map.get(layout_id + '-' + target_id);
+
+/**
+ * Get the textures of a character, in the order to apply them.
+ * @param {number} layout_id
+ * @param {Array<{ optionID: number, choiceID: number }>} active_choices
+ * @returns {Array<{ material: object, layer: object }>}
+ */
+const get_active_materials = (layout_id, active_choices) => {
+	const choice_ids = new Set(active_choices.map(({ choiceID }) => choiceID));
+
+	const find_materials = (rows) => (rows ?? [])
+		.filter(row => row.RelatedChrCustomizationChoiceID === 0 || choice_ids.has(row.RelatedChrCustomizationChoiceID))
+		.map(row => {
+			const material = get_chr_cust_material(row.ChrCustomizationMaterialID);
+			return { material, layer: get_model_texture_layer(layout_id, material?.ChrModelTextureTargetID) };
+		})
+		.filter(({ layer }) => layer !== undefined);
+
+	const materials = active_choices.flatMap(({ choiceID }) => find_materials(get_choice_materials(choiceID)));
+	materials.push(...find_materials(layout_to_default_materials.get(layout_id)));
+
+	// some hair styles have no texture for any color, such as four of male Gilneans. Others have
+	// one for the same color, and beards need it even if there is no hair.
+	if (!materials.some(({ layer }) => layer.TextureType === HAIR_TEXTURE_TYPE)) {
+		const other_choices = active_choices.flatMap(({ optionID }) => option_to_choices.get(optionID) ?? []);
+		const hair = other_choices
+			.flatMap(({ id }) => find_materials(get_choice_materials(id)?.filter(row => row.RelatedChrCustomizationChoiceID !== 0)))
+			.find(({ layer }) => layer.TextureType === HAIR_TEXTURE_TYPE);
+
+		if (hair !== undefined)
+			materials.push(hair);
+	}
+
+	return materials;
+};
+
 const get_model_material = (layout_id, texture_type) => chr_model_material_map.get(layout_id + '-' + texture_type);
 const get_texture_sections = (layout_id) => char_component_texture_section_map.get(layout_id);
 
@@ -374,6 +447,7 @@ module.exports = {
 
 	get_choice_geosets,
 	get_choice_materials,
+	get_active_materials,
 	get_chr_cust_material,
 
 	get_model_texture_layer,

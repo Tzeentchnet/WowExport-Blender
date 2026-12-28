@@ -1247,6 +1247,34 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		await assert.rejects(call('describe_characters', { race: 'nightelf', sex: 'male' }), error => error.code === 'NOT_FOUND' && error.details.suggestions.includes('Night Elf'));
 	});
 
+	test('Gilneans have eyes and hair, although some or all of their options have no textures for them', async () => {
+		const CharacterCustomization = require_source('db/caches/DBCharacterCustomization');
+		const listfile = require_source('casc/listfile');
+		await call('describe_characters', { race: 'Gilnean', sex: 'female' });
+
+		const get_textures = (race_id, sex, choices) => {
+			const layout_id = CharacterCustomization.get_texture_layout_id(CharacterCustomization.get_chr_model_id(race_id, sex));
+			return CharacterCustomization.get_active_materials(layout_id, choices).map(({ material }) => listfile.getByID(material.FileDataID));
+		};
+
+		for (const sex of [0, 1]) {
+			const textures = get_textures(23, sex, []);
+			assert.equal(textures.length, 1);
+			assert.match(textures[0], /^character\/human\/eyes/);
+			assert.deepEqual(get_textures(1, sex, []), []);
+			assert.deepEqual(get_textures(22, sex, []), []);
+		}
+
+		// four hair styles of males have no texture of their own.
+		const [style, color] = ['Hair Style', 'Hair Color'].map(name => CharacterCustomization.get_options_for_model(CharacterCustomization.get_chr_model_id(23, 0)).find(e => e.label === name));
+		const colors = CharacterCustomization.get_choices_for_option(color.id).slice(0, 5);
+		for (const { id } of CharacterCustomization.get_choices_for_option(style.id)) {
+			const hair = colors.map(choice => get_textures(23, 0, [{ optionID: style.id, choiceID: id }, { optionID: color.id, choiceID: choice.id }]).filter(file => /^character\/human\/hair/.test(file)));
+			assert.ok(hair.every(files => files.length === 1), JSON.stringify(hair));
+			assert.equal(new Set(hair.flat()).size, colors.length);
+		}
+	});
+
 	test('random characters fit together, and are the same for a seed and for their description', async () => {
 		await call('describe_characters', {});
 		const { create_character } = require_source('api/characters');

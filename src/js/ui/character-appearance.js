@@ -118,60 +118,41 @@ async function apply_customization_textures(renderer, active_choices, layout_id,
 	}
 
 	// apply customization textures
-	for (const active_choice of active_choices) {
-		const chr_cust_mat_ids = DBCharacterCustomization.get_choice_materials(active_choice.choiceID);
-		if (chr_cust_mat_ids === undefined)
+	for (const { material: chr_cust_mat, layer: chr_model_texture_layer } of DBCharacterCustomization.get_active_materials(layout_id, active_choices)) {
+		const chr_model_material = DBCharacterCustomization.get_model_material(layout_id, chr_model_texture_layer.TextureType);
+		if (chr_model_material === undefined)
 			continue;
 
-		for (const chr_cust_mat_id of chr_cust_mat_ids) {
-			if (chr_cust_mat_id.RelatedChrCustomizationChoiceID != 0) {
-				const has_related_choice = active_choices.find((selected_choice) => selected_choice.choiceID === chr_cust_mat_id.RelatedChrCustomizationChoiceID);
-				if (!has_related_choice)
-					continue;
-			}
+		// skip if baked NPC texture covers this texture type
+		if (baked_npc_texture_type !== null && chr_model_material.TextureType === baked_npc_texture_type)
+			continue;
 
-			const chr_cust_mat = DBCharacterCustomization.get_chr_cust_material(chr_cust_mat_id.ChrCustomizationMaterialID);
-			const chr_model_texture_target = chr_cust_mat.ChrModelTextureTargetID;
+		let chr_material;
+		if (!chr_materials.has(chr_model_material.TextureType)) {
+			chr_material = new CharMaterialRenderer(chr_model_material.TextureType, chr_model_material.Width, chr_model_material.Height);
+			chr_materials.set(chr_model_material.TextureType, chr_material);
+			await chr_material.init();
+		} else {
+			chr_material = chr_materials.get(chr_model_material.TextureType);
+		}
 
-			const chr_model_texture_layer = DBCharacterCustomization.get_model_texture_layer(layout_id, chr_model_texture_target);
-			if (chr_model_texture_layer === undefined)
-				continue;
-
-			const chr_model_material = DBCharacterCustomization.get_model_material(layout_id, chr_model_texture_layer.TextureType);
-			if (chr_model_material === undefined)
-				continue;
-
-			// skip if baked NPC texture covers this texture type
-			if (baked_npc_texture_type !== null && chr_model_material.TextureType === baked_npc_texture_type)
-				continue;
-
-			let chr_material;
-			if (!chr_materials.has(chr_model_material.TextureType)) {
-				chr_material = new CharMaterialRenderer(chr_model_material.TextureType, chr_model_material.Width, chr_model_material.Height);
-				chr_materials.set(chr_model_material.TextureType, chr_material);
-				await chr_material.init();
-			} else {
-				chr_material = chr_materials.get(chr_model_material.TextureType);
-			}
-
-			let char_component_texture_section;
-			if (chr_model_texture_layer.TextureSectionTypeBitMask == -1) {
-				char_component_texture_section = { X: 0, Y: 0, Width: chr_model_material.Width, Height: chr_model_material.Height };
-			} else {
-				const char_component_texture_section_results = DBCharacterCustomization.get_texture_sections(layout_id);
-				for (const char_component_texture_section_row of char_component_texture_section_results) {
-					if ((1 << char_component_texture_section_row.SectionType) & chr_model_texture_layer.TextureSectionTypeBitMask) {
-						char_component_texture_section = char_component_texture_section_row;
-						break;
-					}
+		let char_component_texture_section;
+		if (chr_model_texture_layer.TextureSectionTypeBitMask == -1) {
+			char_component_texture_section = { X: 0, Y: 0, Width: chr_model_material.Width, Height: chr_model_material.Height };
+		} else {
+			const char_component_texture_section_results = DBCharacterCustomization.get_texture_sections(layout_id);
+			for (const char_component_texture_section_row of char_component_texture_section_results) {
+				if ((1 << char_component_texture_section_row.SectionType) & chr_model_texture_layer.TextureSectionTypeBitMask) {
+					char_component_texture_section = char_component_texture_section_row;
+					break;
 				}
 			}
-
-			if (char_component_texture_section === undefined)
-				continue;
-
-			await chr_material.setTextureTarget(chr_cust_mat, char_component_texture_section, chr_model_material, chr_model_texture_layer, true);
 		}
+
+		if (char_component_texture_section === undefined)
+			continue;
+
+		await chr_material.setTextureTarget(chr_cust_mat, char_component_texture_section, chr_model_material, chr_model_texture_layer, true);
 	}
 
 	return baked_npc_texture_type;
