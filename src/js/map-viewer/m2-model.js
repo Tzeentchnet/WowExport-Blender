@@ -10,7 +10,7 @@ const UniformBuffer = require('../3D/gl/UniformBuffer');
 const GLTexture = require('../3D/gl/GLTexture');
 const ShaderMapper = require('../3D/ShaderMapper');
 const M2Effects = require('../3D/M2Effects');
-const { resolve_animation_alias } = require('../3D/loaders/M2Generics');
+const { NO_GLOBAL_SEQUENCE, resolve_animation_alias } = require('../3D/loaders/M2Generics');
 const { MAX_BONES, VERTEX_SHADER_IDS, PIXEL_SHADER_IDS, M2BLEND_TO_EGX } = require('../3D/M2Shaders');
 const { IDENTITY_MAT4, mat4_multiply, mat4_from_translation, mat4_from_quat, mat4_from_scale, lerp, quat_slerp, find_keyframe } = require('../3D/Transforms');
 
@@ -170,6 +170,12 @@ function find_anim_index(animations, primary_id, fallback_id) {
 }
 
 /**
+ * get which keyframes of a track are for an animation. those with a global sequence only have one
+ * list, which loops on its own during all of them.
+ */
+const get_track_index = (track, anim_idx) => track?.globalSeq < NO_GLOBAL_SEQUENCE ? 0 : anim_idx;
+
+/**
  * compute bone matrices for a model at a given animation time.
  * writes results into the provided bone_matrices Float32Array.
  */
@@ -201,9 +207,13 @@ function compute_bone_matrices(bones, anim_idx, time_ms, bone_matrices, global_s
 			return time_ms;
 		};
 
-		const has_trans = bone.translation?.timestamps?.[anim_idx]?.length > 0;
-		const has_rot = bone.rotation?.timestamps?.[anim_idx]?.length > 0;
-		const has_scale = bone.scale?.timestamps?.[anim_idx]?.length > 0;
+		const trans_idx = get_track_index(bone.translation, anim_idx);
+		const rot_idx = get_track_index(bone.rotation, anim_idx);
+		const own_scale_idx = get_track_index(bone.scale, anim_idx);
+
+		const has_trans = bone.translation?.timestamps?.[trans_idx]?.length > 0;
+		const has_rot = bone.rotation?.timestamps?.[rot_idx]?.length > 0;
+		const has_scale = bone.scale?.timestamps?.[own_scale_idx]?.length > 0;
 		const has_scale_fb = !has_scale && anim_idx !== 0 && bone.scale?.timestamps?.[0]?.length > 0;
 		const has_animation = has_trans || has_rot || has_scale || has_scale_fb;
 
@@ -216,8 +226,8 @@ function compute_bone_matrices(bones, anim_idx, time_ms, bone_matrices, global_s
 
 			if (has_trans) {
 				const t_time = resolve_time(bone.translation);
-				const ts = bone.translation.timestamps[anim_idx];
-				const vals = bone.translation.values[anim_idx];
+				const ts = bone.translation.timestamps[trans_idx];
+				const vals = bone.translation.values[trans_idx];
 				const t = sample_vec3(ts, vals, t_time);
 				if (t) {
 					mat4_from_translation(_s_trans, t[0], t[1], t[2]);
@@ -228,8 +238,8 @@ function compute_bone_matrices(bones, anim_idx, time_ms, bone_matrices, global_s
 
 			if (has_rot) {
 				const r_time = resolve_time(bone.rotation);
-				const ts = bone.rotation.timestamps[anim_idx];
-				const vals = bone.rotation.values[anim_idx];
+				const ts = bone.rotation.timestamps[rot_idx];
+				const vals = bone.rotation.values[rot_idx];
 				const q = sample_quat(ts, vals, r_time);
 				if (q) {
 					mat4_from_quat(_s_rot, q[0], q[1], q[2], q[3]);
@@ -239,7 +249,7 @@ function compute_bone_matrices(bones, anim_idx, time_ms, bone_matrices, global_s
 			}
 
 			if (has_scale || has_scale_fb) {
-				const scale_idx = has_scale ? anim_idx : 0;
+				const scale_idx = has_scale ? own_scale_idx : 0;
 				const s_time = has_scale ? resolve_time(bone.scale) : 0;
 				const ts = bone.scale.timestamps[scale_idx];
 				const vals = bone.scale.values[scale_idx];
@@ -402,7 +412,7 @@ function advance_animation(animation, delta_ms) {
  */
 function is_pose_fixed(bones, anim_index) {
 	// compute_bone_matrices() only uses the time for tracks with several keyframes
-	const is_fixed = track => !(track?.timestamps?.[anim_index]?.length > 1);
+	const is_fixed = track => !(track?.timestamps?.[get_track_index(track, anim_index)]?.length > 1);
 	return bones.every(({ translation, rotation, scale }) => is_fixed(translation) && is_fixed(rotation) && is_fixed(scale));
 }
 

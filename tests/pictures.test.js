@@ -16,6 +16,7 @@ const { get_mipmap } = require_source('api/textures');
 const PerspectiveCamera = require_source('3D/camera/PerspectiveCamera');
 const { fit_camera_to_positions } = require_source('3D/camera/camera-fit');
 const M2RendererGL = require_source('3D/renderers/M2RendererGL');
+const { NO_GLOBAL_SEQUENCE } = require_source('3D/loaders/M2Generics');
 const WMORendererGL = require_source('3D/renderers/WMORendererGL');
 const { update_hand_grip } = require_source('3D/renderers/worn-models');
 const { ATTACHMENT_ID } = require_source('wow/EquipmentSlots');
@@ -215,6 +216,49 @@ test('hands close around weapons no matter when they load, and which skeleton ha
 	await allied.playAnimation(0);
 	allied.updateAnimation(0);
 	assert.deepEqual(get_angles(allied), [1.5, 0.5]);
+});
+
+test('bones can loop on their own while an animation plays', async () => {
+	const track = (globalSeq, ...lists) => ({ globalSeq, timestamps: lists.map(({ length }) => Array.from({ length }, (e, i) => i * 100)), values: lists });
+	const none = track(NO_GLOBAL_SEQUENCE);
+	const create_bone = (translation, scale = none) => ({ boneID: -1, parentBone: -1, pivot: [0, 0, 0], translation, rotation: none, scale });
+	const create_skeleton = (globalLoops, ...bones) => ({ globalLoops, animations: [4, 0].map(id => ({ id, variationIndex: 0, duration: 1000 })), bones });
+	const animated = track(NO_GLOBAL_SEQUENCE, [[1, 0, 0]], [[2, 0, 0]]);
+
+	const m2 = create_skeleton([0, 100],
+		create_bone(track(0, [[5, 0, 0]]), track(0, [[3, 3, 3]])),
+		create_bone(track(1, [[0, 0, 0], [8, 0, 0]])),
+		create_bone(animated)
+	);
+
+	const create_renderer = async (childSkelLoader) => {
+		const renderer = Object.assign(new M2RendererGL(null, accept_all({ gl: accept_all({}) })), { m2, childSkelLoader, effects: accept_all({}), bone_matrices: new Float32Array(48) });
+		await renderer._create_skeleton();
+		return renderer;
+	};
+
+	const get_positions = ({ bone_matrices }) => [12, 28, 44].map(offset => bone_matrices[offset]);
+	const renderer = await create_renderer();
+	await renderer.playAnimation(1);
+	renderer.updateAnimation(0.025);
+	assert.deepEqual(get_positions(renderer), [5, 2, 2]);
+	assert.equal(renderer.bone_matrices[0], 3);
+
+	// loops go on from their own start, and those which have no length stand still.
+	renderer.updateAnimation(0.125);
+	assert.deepEqual(get_positions(renderer).map(Math.round), [5, 4, 2]);
+
+	// without an animation they stand, which is not their first one.
+	renderer.stopAnimation();
+	assert.deepEqual(get_positions(renderer), [5, 0, 2]);
+
+	// loops of allied races replace others, but never what is part of an animation.
+	const loop = create_bone(track(0, [[7, 0, 0]]));
+	const allied = await create_renderer(create_skeleton([0], loop, create_bone(none), loop));
+	await allied.playAnimation(1);
+	allied.updateAnimation(0.05);
+	assert.equal(allied.bone_matrices[12], 7);
+	assert.equal(allied.bone_matrices[28], 4);
 });
 
 test('pictures need the application', async () => {

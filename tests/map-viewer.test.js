@@ -147,6 +147,19 @@ test('only doodads which move get a new pose', () => {
 		return [...matrices];
 	};
 
+	// this loops during all animations, which only the first has keyframes for
+	const looping = get_bone({ translation: { ...get_track(0, 500), globalSeq: 0 } });
+	assert.equal(is_pose_fixed([looping], 1), false);
+
+	const [first, second] = [0, 1].map(anim_index => {
+		const matrices = new Float32Array(16);
+		compute_bone_matrices([looping], anim_index, 0, matrices, new Float32Array([250]), [500]);
+		return [...matrices];
+	});
+
+	assert.deepEqual(first, second);
+	assert.notDeepEqual(first, get_pose([looping], 0));
+
 	assert.deepEqual(get_pose(fixed, 0), get_pose(fixed, 250));
 	assert.notDeepEqual(get_pose([moving], 0), get_pose([moving], 250));
 

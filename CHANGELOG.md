@@ -6,6 +6,7 @@
 - Fixed light blue eyes of Gilneans in human form, and light blue hair and beards for some of their hair styles. Their eyes are now gray, as the data of the game does not say which color they have.
 - Fixed missing animations of models which share those of another. This includes most attacks of Sylvanas in Shadowlands, `CustomSpell06` of female Nightborne and how aspirants sit and lean. They are now in previews as well.
 - Fixed `No Animation` in previews, which showed some characters walking or attacking instead of standing, such as male Nightborne and female void elves.
+- Fixed parts of models which stood still or were turned the wrong way in previews and the map viewer, as they move on their own during all animations.
 - Fixed open hands of NPCs which hold a weapon, in previews and exports with `Apply pose`. Without an animation, this was most of them. Nightborne, void elves, mechagnomes and others with animations of their own also had it with an animation, and as characters.
 
 ## 0.3.6 (28-12-2026)

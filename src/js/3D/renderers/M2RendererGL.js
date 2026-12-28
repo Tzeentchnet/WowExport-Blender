@@ -15,7 +15,7 @@ const M2Loader = require('../loaders/M2Loader');
 const SKELLoader = require('../loaders/SKELLoader');
 const GeosetMapper = require('../GeosetMapper');
 const ShaderMapper = require('../ShaderMapper');
-const { resolve_animation_alias } = require('../loaders/M2Generics');
+const { NO_GLOBAL_SEQUENCE, resolve_animation_alias } = require('../loaders/M2Generics');
 const M2Effects = require('../M2Effects');
 const Shaders = require('../Shaders');
 const { MAX_BONES, ALPHA_TEST_VALUE, VERTEX_SHADER_IDS, PIXEL_SHADER_IDS, SHINE_TEXTURES, M2BLEND_TO_EGX } = require('../M2Shaders');
@@ -104,6 +104,8 @@ class M2RendererGL {
 		this.hands_closed_anim_idx = null;
 		this.hands_closed_bones = null;
 		this.rest_pose = null;
+		this.bone_loops = null;
+		this.loop_time = 0;
 		this.is_resting = false;
 
 		// collection model support
@@ -419,6 +421,7 @@ class M2RendererGL {
 		}
 
 		this.bones = bone_data;
+		this.bone_loops = this._find_bone_loops();
 		this.rest_pose = await this._find_rest_pose();
 
 		// find HandsClosed animation (ID 15) for hand grip. Other animations can be from the child
@@ -459,6 +462,34 @@ class M2RendererGL {
 		}
 
 		return { source: main_source, index: 0 };
+	}
+
+	/**
+	 * Find what loops on its own for each bone, no matter which animation plays. Many bones for
+	 * worn items get their rotation and size from this. Like in exports, the skeleton of an allied
+	 * race comes first.
+	 * @returns {Array<Object<string, { timestamps: number[], values: number[][], length: number }|null>>}
+	 */
+	_find_bone_loops() {
+		const source = this.skelLoader || this.m2;
+		const is_loop = track => track?.globalSeq < NO_GLOBAL_SEQUENCE && track.timestamps[0]?.length > 0;
+		const get_loop = (track, { globalLoops }) => ({ timestamps: track.timestamps[0], values: track.values[0], length: globalLoops[track.globalSeq] });
+
+		const find_loop = (index, name) => {
+			const track = this.bones[index][name];
+			const child_track = this.childSkelLoader?.bones?.[index]?.[name];
+
+			if (is_loop(child_track) && (is_loop(track) || track.timestamps.length === 0))
+				return get_loop(child_track, this.childSkelLoader);
+
+			return is_loop(track) ? get_loop(track, source) : null;
+		};
+
+		return this.bones.map((bone, index) => ({
+			translation: find_loop(index, 'translation'),
+			rotation: find_loop(index, 'rotation'),
+			scale: find_loop(index, 'scale')
+		}));
 	}
 
 	_create_bones_ubo() {
@@ -509,12 +540,14 @@ class M2RendererGL {
 		this.current_animation = index;
 		this.is_resting = false;
 		this.animation_time = 0;
+		this.loop_time = 0;
 		this.global_seq_times = new Float32Array(anim_source.globalLoops.length);
 	}
 
 	stopAnimation() {
 		this.animation_time = 0;
 		this.animation_paused = false;
+		this.loop_time = 0;
 		this.global_seq_times.fill(0);
 		this.effects.reset();
 		this._apply_rest_pose();
@@ -573,6 +606,7 @@ class M2RendererGL {
 
 	_advance_time(anim, global_loops, delta_time) {
 		this.animation_time += delta_time;
+		this.loop_time += delta_time * 1000;
 
 		for (let i = 0; i < this.global_seq_times.length; ++i) {
 			this.global_seq_times[i] += (delta_time * 1000);
@@ -712,27 +746,34 @@ class M2RendererGL {
 			const effective_time_ms = use_closed_hand ? 0 : time_ms; // use frame 0 for HandsClosed
 			const anim_bone = (use_closed_hand ? this.hands_closed_bones : anim_bones)[idx]; // animation data may come from different skeleton
 
-			// check if bone has any animation data for this animation (from anim_bone)
-			const has_trans = anim_bone?.translation?.timestamps?.[effective_anim_idx]?.length > 0;
-			const has_rot = anim_bone?.rotation?.timestamps?.[effective_anim_idx]?.length > 0;
-			const has_scale = anim_bone?.scale?.timestamps?.[effective_anim_idx]?.length > 0;
-			const has_scale_fallback = !has_scale && effective_anim_idx !== 0 && anim_bone?.scale?.timestamps?.[0]?.length > 0;
-			const has_animation = has_trans || has_rot || has_scale || has_scale_fallback;
+			const loops = use_closed_hand ? null : this.bone_loops?.[idx];
+			const get_keyframes = (name, index = effective_anim_idx, time = effective_time_ms) => {
+				const loop = loops?.[name];
+				if (loop)
+					return { timestamps: loop.timestamps, values: loop.values, time: loop.length > 0 ? this.loop_time % loop.length : 0 };
+
+				const track = anim_bone?.[name];
+				const timestamps = track?.timestamps?.[index];
+				return timestamps?.length > 0 && !(track.globalSeq < NO_GLOBAL_SEQUENCE) ? { timestamps, values: track.values[index], time } : null;
+			};
+
+			// bones which this animation does not scale have the scale of the first one
+			const translation = get_keyframes('translation');
+			const rotation = get_keyframes('rotation');
+			const scale = get_keyframes('scale') ?? get_keyframes('scale', 0, 0);
 
 			// start with identity
 			mat4_copy(local_mat, IDENTITY_MAT4);
 
-			if (has_animation) {
+			if (translation || rotation || scale) {
 				// translate to pivot
 				mat4_from_translation(pivot_mat, px, py, pz);
 				mat4_multiply(temp_result, local_mat, pivot_mat);
 				mat4_copy(local_mat, temp_result);
 
 				// apply translation (raw animation offset from anim_bone data)
-				if (has_trans) {
-					const ts = anim_bone.translation.timestamps[effective_anim_idx];
-					const vals = anim_bone.translation.values[effective_anim_idx];
-					const [tx, ty, tz] = this._sample_raw_vec3(ts, vals, effective_time_ms);
+				if (translation) {
+					const [tx, ty, tz] = this._sample_raw_vec3(translation.timestamps, translation.values, translation.time);
 
 					mat4_from_translation(trans_mat, tx, ty, tz);
 					mat4_multiply(temp_result, local_mat, trans_mat);
@@ -740,23 +781,17 @@ class M2RendererGL {
 				}
 
 				// apply rotation
-				if (has_rot) {
-					const ts = anim_bone.rotation.timestamps[effective_anim_idx];
-					const vals = anim_bone.rotation.values[effective_anim_idx];
-					const [qx, qy, qz, qw] = this._sample_raw_quat(ts, vals, effective_time_ms);
+				if (rotation) {
+					const [qx, qy, qz, qw] = this._sample_raw_quat(rotation.timestamps, rotation.values, rotation.time);
 
 					mat4_from_quat(rot_mat, qx, qy, qz, qw);
 					mat4_multiply(temp_result, local_mat, rot_mat);
 					mat4_copy(local_mat, temp_result);
 				}
 
-				// apply scale (fallback to animation 0 if current animation lacks scale data)
-				if (has_scale || has_scale_fallback) {
-					const scale_anim_idx = has_scale ? effective_anim_idx : 0;
-					const ts = anim_bone.scale.timestamps[scale_anim_idx];
-					const vals = anim_bone.scale.values[scale_anim_idx];
-					const scale_time = has_scale ? effective_time_ms : 0;
-					const [sx, sy, sz] = this._sample_raw_vec3(ts, vals, scale_time, [1, 1, 1]);
+				// apply scale
+				if (scale) {
+					const [sx, sy, sz] = this._sample_raw_vec3(scale.timestamps, scale.values, scale.time, [1, 1, 1]);
 
 					mat4_from_scale(scale_mat, sx, sy, sz);
 					mat4_multiply(temp_result, local_mat, scale_mat);
