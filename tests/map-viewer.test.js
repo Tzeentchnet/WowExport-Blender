@@ -457,12 +457,12 @@ test('liquids are what the tables say, even if tiles load before them', () => {
 		_liquid_type_cache: new Map(),
 		_texture_load_queue: [],
 		_texture_loading: new Set(),
-		_build_liquid_geometry: () => ({ index_count: 6, bounds_min: [0, 0, 0], bounds_max: [1, 1, 1] }),
+		_build_liquid_geometry: () => ({ vertex_data: new ArrayBuffer(0), index_data: [], index_count: 0, bounds_min: [0, 0, 0], bounds_max: [1, 1, 1] }),
 		_upload_liquid_vao: () => ({ dispose() {} }),
 		...state
 	});
 	const load = (renderer, key, ...types) => renderer.on_tile_loaded(key, [{ instances: types.map(liquidType => ({ liquidType, liquidObject: 0 })) }], [[0, 0, 0]]);
-	const get_liquids = (renderer, key) => renderer._tile_data.get(key).instances.map(({ info }) => [info.flags, ...[...info.color].map(value => Math.round(value * 10))]);
+	const get_liquids = (renderer, key) => renderer._tile_data.get(key).batches.map(({ info }) => [info.flags, ...[...info.color].map(value => Math.round(value * 10))]);
 
 	const renderer = create();
 	load(renderer, 'a', 5, 4, 15, 21, 809);
@@ -490,4 +490,82 @@ test('liquids are what the tables say, even if tiles load before them', () => {
 	load(fallback, 'a', 1, 2, 3, 4, 5);
 	fallback.update();
 	assert.deepEqual(get_liquids(fallback, 'a').map(([, ...color]) => color), [[0, 2, 5], [0, 1, 4], [6, 2, 0], [2, 5, 1], [0, 2, 5]]);
+});
+
+test('liquids of a tile are drawn together, but only where they are in view', () => {
+	const uploads = [];
+	const renderer = Object.assign(Object.create(LiquidRenderer.prototype), {
+		_tile_data: new Map(),
+		_liquid_type_cache: new Map(),
+		_texture_load_queue: [],
+		_texture_loading: new Set(),
+		_db_failed: true,
+		_upload_liquid_vao(geo) {
+			uploads.push(geo);
+			return { dispose() {} };
+		}
+	});
+
+	// a row of chunks along one axis, where every third one has lava instead of water.
+	const CHUNKS = 200;
+	const get_chunk = i => {
+		const [width, height] = [1 + i % 8, 1 + i % 5];
+		const size = (width + 1) * (height + 1);
+		return { liquidType: i % 3 === 0 ? 3 : 1, liquidObject: 0, width, height, xOffset: 0, yOffset: 0, vertexData: { height: new Array(size).fill(i) } };
+	};
+
+	const chunks = Array.from({ length: CHUNKS }, (e, i) => ({ instances: [get_chunk(i)] }));
+	const positions = chunks.map((e, i) => [i * 40, 0, 0]);
+	renderer._build_tile('tile', chunks, positions);
+
+	const tile = renderer._tile_data.get('tile');
+	assert.equal(renderer.instance_count, CHUNKS);
+	assert.equal(tile.batches.length, 2);
+
+	// position of each corner of each triangle, which is what ends up on the screen.
+	const get_corners = ({ vertex_data, index_data }, start, end) => {
+		const values = new Float32Array(vertex_data.buffer ?? vertex_data);
+		return Array.from(index_data.subarray(start, end), i => [...values.subarray(i * 6, i * 6 + 6)]);
+	};
+
+	const lava = chunks.filter((e, i) => i % 3 === 0), water = chunks.filter((e, i) => i % 3 !== 0);
+	for (const [index, expected] of [lava, water].entries()) {
+		const { offsets } = tile.batches[index];
+		assert.equal(offsets.length, expected.length + 1);
+
+		for (const [i, chunk] of expected.entries()) {
+			const alone = renderer._build_liquid_geometry(chunk.instances[0], positions[chunks.indexOf(chunk)]);
+			assert.deepEqual(get_corners(uploads[index], offsets[i], offsets[i + 1]), get_corners(alone, 0, alone.index_count));
+		}
+	}
+
+	// a plane which only lets through what is at the start of the row, and then one for the end of it.
+	const get_ranges = (z, limit) => renderer._get_visible_ranges(Float32Array.from([0, 0, z, limit, ...new Array(20).fill(0).map((e, i) => i % 4 === 3 ? 1 : 0)]), tile.bounds, tile.batches[1]);
+	const { offsets } = tile.batches[1];
+	const start = get_ranges(-1, 10 * 40 + 1);
+	assert.equal(start.length, 1);
+	assert.equal(start[0].start, 0);
+	assert.ok(start[0].count >= 6 && start[0].count <= 8);
+	assert.equal(start[0].end, offsets[start[0].count]);
+
+	const end = get_ranges(1, -(190 * 40 + 1));
+	assert.equal(end.length, 1);
+	assert.equal(end[0].end, offsets.at(-1));
+	assert.deepEqual(get_ranges(1, -1e6), []);
+});
+
+test('indices of liquids which are drawn together do not overflow', () => {
+	const uploads = [];
+	const renderer = Object.assign(Object.create(LiquidRenderer.prototype), { _upload_liquid_vao: geo => uploads.push(geo) });
+	const get_instance = (info, vertices) => ({ info, geo: { vertex_data: new ArrayBuffer(vertices * 24), index_data: Uint16Array.of(0, 1, vertices - 1), index_count: 3 } });
+
+	const [water, lava] = [{}, {}];
+	const instances = [...Array.from({ length: 1000 }, () => get_instance(water, 81)), get_instance(lava, 4)];
+	const batches = renderer._create_batches(instances);
+
+	assert.deepEqual(batches.map(({ info, first, offsets }) => [info === water, first, offsets.length - 1]), [[true, 0, 809], [true, 809, 191], [false, 1000, 1]]);
+	for (const { vertex_data, index_data } of uploads) {
+		assert.ok(vertex_data.byteLength / 24 <= 65535);
+		assert.equal(Math.max(...index_data), vertex_data.byteLength / 24 - 1);
+	}
 });
