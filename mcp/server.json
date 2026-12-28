@@ -1571,7 +1571,7 @@
 		{
 			"name": "list_sounds",
 			"title": "List the sounds of something",
-			"description": "Get the sounds that the game uses for a place, creature or model, and when it plays them. For places, this is the music and background, and what is inside has the sounds of smaller places in it. For creatures, mounts and pets, this includes what NPCs say to players, and footsteps on each kind of ground. Events are when animations play a sound, describe_model with details has their times. The game chooses one of the files of a sound at random, of which only the first are listed. Use describe_sounds for all of them and their length. Distances are in yards. Volume and pitch are factors, which are 1 if left out, and a pitch_variation is how much higher or lower it is at random. For creatures and models, similar has other files with a similar name, which the game has no data about, such as the engines of some vehicles.",
+			"description": "Get the sounds that the game uses for a place, creature or model, and when it plays them. For places, this is the music and background, and what is inside has the sounds of smaller places in it. For a position on a map, this is what plays right there, and what is nearby has the sounds of other places within the radius. For creatures, mounts and pets, this includes what NPCs say to players, and footsteps on each kind of ground. Events are when animations play a sound, describe_model with details has their times. The game chooses one of the files of a sound at random, of which only the first are listed. Use describe_sounds for all of them and their length. Distances are in yards. Volume and pitch are factors, which are 1 if left out, and a pitch_variation is how much higher or lower it is at random. For creatures and models, similar has other files with a similar name, which the game has no data about, such as the engines of some vehicles.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1597,12 +1597,34 @@
 						],
 						"description": "File name or file data ID of a model, such as that of a building, door or creature. See search_models."
 					},
+					"position": {
+						"type": "array",
+						"items": {
+							"type": "number"
+						},
+						"minItems": 2,
+						"maxItems": 3,
+						"description": "Position in the game, such as that of a place from search_maps or export_map_area. With its height as the third number, this also finds the room of a building."
+					},
+					"map": {
+						"type": [
+							"string",
+							"integer"
+						],
+						"description": "Map that the position is on, such as azeroth. See search_maps."
+					},
+					"radius": {
+						"type": "number",
+						"minimum": 1,
+						"maximum": 500,
+						"description": "How far away from the position to look for what is nearby, in yards. This is 100 if left out."
+					},
 					"limit": {
 						"type": "integer",
 						"minimum": 1,
 						"maximum": 500,
 						"default": 25,
-						"description": "How many of the sounds inside of a place to return at most."
+						"description": "How many of the sounds inside of a place or nearby to return at most."
 					},
 					"offset": {
 						"type": "integer",

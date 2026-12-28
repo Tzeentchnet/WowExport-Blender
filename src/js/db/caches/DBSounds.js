@@ -80,6 +80,7 @@ const VOICE_USES = ['Greeting', 'Farewell', 'Being clicked too often', 'Acknowle
  * @property {Place[]} parts - What is in it
  * @property {number|undefined} map_id - Unknown for buildings
  * @property {number|undefined} wmo_id - ID of the model of a building
+ * @property {string} [file] - Model of a building, only if it was found on a map
  * @property {Object<string, SoundUse[]>} sounds - By their kind, see PLACE_SOUNDS
  */
 
@@ -92,9 +93,13 @@ const areas = new Map();
 /** @type {Map<number, Place>} rooms with the same name are one place, which has several IDs */
 const buildings = new Map();
 
+/** @type {Map<string, object[]>} rows of WMOAreaTable, by the ID of the model and set of names */
+let building_rows = new Map();
+
 /** @type {Map<number, SoundUse[]>} */
 const footsteps = new Map();
 
+let get_sounds_of_row = null;
 let init_promise = null;
 
 const load_files = async () => {
@@ -155,6 +160,8 @@ const load_places = async () => {
 		underwater_background: get_background(row.UwAmbience, 'Underwater background')
 	});
 
+	get_sounds_of_row = get_sounds;
+
 	const rows = await db2.AreaTable.getAllRows();
 	for (const [id, row] of rows)
 		areas.set(id, { id, is_building: false, name: row.AreaName_lang.trim(), parent: undefined, parts: [], map_id: row.ContinentID, sounds: get_sounds(row) });
@@ -163,8 +170,8 @@ const load_places = async () => {
 		set_parent(areas.get(id), areas.get(row.ParentAreaID));
 
 	// a building can have different names, along with other sounds, depending on where it is.
-	const by_building = Map.groupBy((await db2.WMOAreaTable.getAllRows()).values(), row => row.WMOID + ':' + row.NameSetID);
-	for (const rows of by_building.values()) {
+	building_rows = Map.groupBy((await db2.WMOAreaTable.getAllRows()).values(), row => row.WMOID + ':' + row.NameSetID);
+	for (const rows of building_rows.values()) {
 		const whole = rows.find(row => row.WMOGroupID === WHOLE_BUILDING);
 		const building_name = whole?.AreaName_lang.trim() ?? '';
 
@@ -208,6 +215,34 @@ const initialize = () => init_promise ??= (async () => {
 	await load_footsteps();
 	log.write('Loaded %d sounds of %d areas and %d buildings and rooms', files.size, areas.size, buildings.size);
 })();
+
+/**
+ * Get the rooms of a building that stands on a map. Unlike those in buildings, each of them only has its own
+ * sounds, even if others have the same name. They are in their building, which is in the area of the room.
+ * @param {number} wmo_id
+ * @param {number} name_set - Which names and sounds it has at this place
+ * @returns {Map<number, Place>} by the ID of their group, with WHOLE_BUILDING for all others
+ */
+const get_rooms = (wmo_id, name_set) => {
+	const rows = building_rows.get(wmo_id + ':' + name_set) ?? building_rows.get(wmo_id + ':0') ?? [];
+	const whole = rows.find(row => row.WMOGroupID === WHOLE_BUILDING);
+
+	const create_place = (row, area, parent) => ({
+		id: row.ID,
+		is_building: true,
+		name: row.AreaName_lang.trim() || area?.name || parent?.name || '',
+		parent,
+		parts: [],
+		wmo_id,
+		sounds: get_sounds_of_row(row)
+	});
+
+	return new Map(rows.map(row => {
+		const area = areas.get(row.AreaTableID) ?? areas.get(whole?.AreaTableID);
+		const building = whole === undefined || row === whole ? area : create_place(whole, undefined, area);
+		return [row.WMOGroupID, create_place(row, areas.get(row.AreaTableID), building)];
+	}));
+};
 
 /**
  * Get the files that the game chooses from for a sound.
@@ -289,4 +324,4 @@ const get_model_sounds = async (file_data_id) => {
 	return get_unique(uses);
 };
 
-module.exports = { FOOTSTEP_EVENT, PLACE_SOUNDS, initialize, areas, buildings, get_files, get_settings, get_creature_sounds, get_model_sounds };
+module.exports = { FOOTSTEP_EVENT, PLACE_SOUNDS, WHOLE_BUILDING, initialize, areas, buildings, get_rooms, get_files, get_settings, get_creature_sounds, get_model_sounds };

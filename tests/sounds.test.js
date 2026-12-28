@@ -19,6 +19,7 @@ after(() => fs.rmSync(directory, { recursive: true, force: true }));
 const BufferWrapper = require_source('buffer');
 const { get_audio_info } = require_source('audio-info');
 const { get_export_name } = require_source('ui/sound-exporter');
+const { MapBuilding, get_terrain_height } = require_source('3D/MapGround');
 
 const create_ogg_page = (samples, contents) => {
 	const header = Buffer.alloc(27);
@@ -88,4 +89,76 @@ test('the start of a file is compared byte by byte', () => {
 	assert.equal(data.startsWith(['ID3', '\xFF\xFB', '\xFF\xF3']), true);
 	assert.equal(data.startsWith(['ID3', '\xFF\xFB']), false);
 	assert.equal(data.startsWith('longer than the file'), false);
+});
+
+test('the height of terrain is that of its triangles', () => {
+	const chunk = { position: [100, 200, 10], flags: 0, holesLowRes: 0, vertices: new Array(145).fill(0) };
+	const size = require_source('constants').GAME.TILE_SIZE / 16 / 8;
+	const get_height = (south, east) => get_terrain_height(chunk, [100 - south * size, 200 - east * size]);
+
+	// the square in row 1 and column 2 has 4 in the middle, and 8 in its north-eastern corner.
+	chunk.vertices[1 * 17 + 9 + 2] = 4;
+	chunk.vertices[1 * 17 + 3] = 8;
+
+	const heights = [[1.5, 2.5, 14], [1, 3, 18], [2, 2, 10], [1.25, 2.75, 16], [1.5, 2.25, 12], [1.75, 2.5, 12], [1.25, 2.5, 14], [1, 2.5, 14], [1.5, 3, 14], [4.3, 5.1, 10], [0, 0, 10], [8, 8, 10]];
+	for (const [south, east, height] of heights)
+		assert.ok(Math.abs(get_height(south, east) - height) < 1e-4, south + ', ' + east + ': ' + get_height(south, east));
+
+	// each bit is for four squares, unless there are detailed holes.
+	chunk.holesLowRes = 1 << 1;
+	assert.deepEqual([get_height(1.5, 2.5), get_height(0.5, 3.5), get_height(2.5, 2.5), get_height(1.5, 4.5)], [undefined, undefined, 10, 10]);
+
+	Object.assign(chunk, { flags: 0x10000, holesHighRes: [0, 1 << 2, 0, 0, 0, 0, 0, 0] });
+	assert.deepEqual([get_height(1.5, 2.5), get_height(0.5, 3.5) === undefined], [undefined, false]);
+});
+
+test('positions are in the room of a building whose floor is below them', async () => {
+	const { get_placement_matrix } = require_source('3D/Transforms');
+
+	// two floors of 10 by 20, with a height of 0 and 5, and a balcony next to the upper one.
+	const create_group = (min, max, height) => ({
+		info: { boundingBox1: [min[0], min[1], height - 0.1], boundingBox2: [max[0], max[1], height + 4] },
+		vertices: [[min[0], min[1]], [max[0], min[1]], [max[0], max[1]], [min[0], max[1]]].flatMap(([x, y]) => [x, height, -y]),
+		indices: [0, 1, 2, 0, 2, 3]
+	});
+
+	const groups = [create_group([0, 0], [10, 20], 0), create_group([0, 0], [10, 20], 5), create_group([10, 0], [15, 20], 5)];
+	const wmo = { groupInfo: groups.map(({ info }) => info), getGroup: async index => groups[index] };
+
+	for (const { rotation, scale } of [{ rotation: [0, 0, 0], scale: 1024 }, { rotation: [0, 130, 0], scale: 2048 }, { rotation: [10, -50, 5], scale: 512 }]) {
+		const placement = { position: [17000, 30, 16000], rotation, scale };
+		const building = new MapBuilding(placement, wmo);
+		const matrix = get_placement_matrix(placement.position, rotation, scale);
+
+		// what is up in the building is not quite up on the map if it is tilted.
+		const get_position = (x, y, height) => {
+			const [west, up, north] = [0, 1, 2].map(row => matrix[row] * x + matrix[4 + row] * height - matrix[8 + row] * y + matrix[12 + row]);
+			return [north, west, up];
+		};
+
+		for (const [x, y, height, group] of [[2, 3, 0, 0], [9, 19, 0, 0], [2, 3, 5, 1], [12, 19, 5, 2]]) {
+			const position = get_position(x, y, height);
+			const floor = await building.find_floor(position);
+			assert.equal(floor.group, group);
+			assert.ok(Math.abs(floor.height - position[2]) < 0.01);
+
+			// those of the terrain can be slightly too low.
+			position[2] -= 0.5;
+			assert.equal((await building.find_floor(position)).group, group);
+			assert.ok(building.get_groups_around(position, 1).includes(group));
+		}
+
+		assert.equal(await building.find_floor(get_position(-3, 3, 2)), undefined);
+		assert.equal(await building.find_floor(get_position(12, 3, -8)), undefined);
+
+		// this is 4 next to the lower floor, or 5 below the balcony.
+		const outside = get_position(14, 10, 0);
+		assert.deepEqual(building.get_groups_around(outside, 3.9 * scale / 1024), []);
+		assert.deepEqual(building.get_groups_around(outside, 4.1 * scale / 1024), [0]);
+		assert.deepEqual(building.get_groups_around(outside, 20), [0, 1, 2]);
+	}
+
+	// everything above and below counts if the height is not known.
+	const building = new MapBuilding({ position: [17000, 30, 16000], rotation: [0, 0, 0], scale: 1024 }, wmo);
+	assert.deepEqual(building.get_groups_around([51200 / 3 - 16000, 51200 / 3 - 17000], 0.1), [0, 1]);
 });

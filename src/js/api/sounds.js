@@ -27,6 +27,8 @@ const { get_subfolder, is_valid_name } = require('./export-folders');
 const { FOLDER_PARAM, OVERWRITE_PARAM, export_items } = require('./export-session');
 const { MODEL_TYPE_M2, MODEL_TYPE_WMO, MODEL_PARAM, read_model, load_wmo } = require('./models');
 const creatures = require('./creatures');
+const maps = require('./maps');
+const { find_places_at } = require('./map-places');
 
 const KIT_PATTERN = /^kit:(\d+)$/i;
 const BUILDING_PATTERN = /^building:(\d+)$/i;
@@ -59,6 +61,7 @@ const EXPORTED_SOUND_PARAM = {
 };
 
 const PLACE_PAGE_PARAMS = get_page_params(25, 500);
+const DEFAULT_RADIUS = 100;
 
 const load_data = async (context) => {
 	context.on_progress({ message: 'Loading sounds...' });
@@ -174,7 +177,7 @@ const describe_place = async (place) => {
 	const ancestors = get_ancestors(place);
 	const map_id = [place, ...ancestors].find(({ map_id }) => map_id !== undefined)?.map_id;
 	const map = map_id === undefined ? undefined : await db2.Map.getRow(map_id);
-	return { id: get_place_reference(place), name: place.name || undefined, map: map?.MapName_lang, part_of: ancestors.find(({ name }) => name !== '')?.name };
+	return { id: get_place_reference(place), name: place.name || undefined, map: map?.MapName_lang, part_of: ancestors.find(({ name }) => name !== '' && name !== place.name)?.name };
 };
 
 const get_all_parts = place => place.parts.flatMap(part => [part, ...get_all_parts(part)]);
@@ -182,12 +185,15 @@ const get_all_parts = place => place.parts.flatMap(part => [part, ...get_all_par
 /**
  * Get what plays at a place. If it has no music, for example, it has that of what it is in.
  * @param {Place} place
+ * @param {Place} [area] - Where it is on a map, which is not known for all buildings
  * @returns {Array<SoundUse & { from?: string }>}
  */
-const get_place_uses = (place) => {
+const get_place_uses = (place, area) => {
 	// an inn can be an area without any sounds, and a building in it which has them.
 	const buildings = get_all_parts(place).filter(({ name }) => name === place.name);
-	const sources = [place, ...buildings, ...get_ancestors(place)];
+	const outer_places = [place, ...get_ancestors(place)];
+	const surroundings = area === undefined || outer_places.some(({ is_building }) => !is_building) ? [] : [area, ...get_ancestors(area)];
+	const sources = [place, ...buildings, ...outer_places.slice(1), ...surroundings];
 
 	return DBSounds.PLACE_SOUNDS.flatMap(kind => {
 		const source = sources.find(({ sounds }) => sounds[kind].length > 0);
@@ -199,17 +205,18 @@ const get_place_uses = (place) => {
  * Get the sounds of several places, each of them once.
  * @param {Place[]} places
  * @param {Set<number>} [known] - Sound kits to leave out
+ * @param {function(Place): SoundUse[]} [get_uses] - Only those of their own by default
  * @returns {Array<SoundUse & { places: string[] }>}
  */
-const get_uses_of_places = (places, known = new Set()) => {
+const get_uses_of_places = (places, known = new Set(), get_uses = ({ sounds }) => Object.values(sounds).flat()) => {
 	const result = new Map();
 	for (const place of places) {
-		for (const use of Object.values(place.sounds).flat().filter(({ id }) => !known.has(id))) {
+		for (const use of get_uses(place).filter(({ id }) => !known.has(id))) {
 			const key = use.use + ':' + use.id;
 			if (!result.has(key))
 				result.set(key, { ...use, places: new Set() });
 
-			result.get(key).places.add(get_nearest_name(place));
+			result.get(key).places.add(get_nearest_name(place) ?? place.file);
 		}
 	}
 
@@ -285,6 +292,29 @@ const list_sounds_of_place = async (reference, page) => {
 		place: await describe_place(place),
 		sounds: await describe_uses(uses, false, ({ from }) => ({ from })),
 		inside: await describe_uses_of_places(others, page)
+	};
+};
+
+const list_sounds_at_position = async (map_reference, position, radius, page, context) => {
+	await maps.load_data(context);
+
+	const map = maps.find_map(map_reference);
+	const { tiles, building } = await maps.read_map(map);
+	if (tiles.length === 0 && building !== undefined)
+		throw new ApiError('INVALID', map.name + ' is a single building without terrain. Use its file as the model to get the sounds of all its rooms.', { building });
+
+	const { place, area, nearby } = await find_places_at(map, position, radius);
+	const uses = place === undefined ? [] : get_place_uses(place, area);
+	const others = get_uses_of_places(nearby, new Set(uses.map(use => use.id)), other => get_place_uses(other, area));
+
+	// the map and what it is a part of are only known for buildings if they belong to an area.
+	const description = place === undefined ? {} : await describe_place(place);
+	const part_of = description.part_of ?? (area?.name !== description.name ? area?.name : undefined);
+
+	return {
+		place: { ...description, map: map.name, part_of, model: place?.file },
+		sounds: await describe_uses(uses, false, ({ from }) => ({ from })),
+		nearby: await describe_uses_of_places(others, page)
 	};
 };
 
@@ -465,14 +495,17 @@ const search_sounds = {
 
 const list_sounds = {
 	title: 'List the sounds of something',
-	description: 'Get the sounds that the game uses for a place, creature or model, and when it plays them. For places, this is the music and background, and what is inside has the sounds of smaller places in it. For creatures, mounts and pets, this includes what NPCs say to players, and footsteps on each kind of ground. Events are when animations play a sound, describe_model with details has their times. The game chooses one of the files of a sound at random, of which only the first are listed. Use describe_sounds for all of them and their length. Distances are in yards. Volume and pitch are factors, which are 1 if left out, and a pitch_variation is how much higher or lower it is at random. For creatures and models, similar has other files with a similar name, which the game has no data about, such as the engines of some vehicles.',
+	description: 'Get the sounds that the game uses for a place, creature or model, and when it plays them. For places, this is the music and background, and what is inside has the sounds of smaller places in it. For a position on a map, this is what plays right there, and what is nearby has the sounds of other places within the radius. For creatures, mounts and pets, this includes what NPCs say to players, and footsteps on each kind of ground. Events are when animations play a sound, describe_model with details has their times. The game chooses one of the files of a sound at random, of which only the first are listed. Use describe_sounds for all of them and their length. Distances are in yards. Volume and pitch are factors, which are 1 if left out, and a pitch_variation is how much higher or lower it is at random. For creatures and models, similar has other files with a similar name, which the game has no data about, such as the engines of some vehicles.',
 	params: {
 		type: 'object',
 		properties: {
 			place: { type: ['string', 'integer'], minLength: 1, description: 'Name of a zone, town, dungeon, building or room, such as Grizzly Hills, or the ID of one if there are several with this name.' },
 			creature: creatures.CREATURE_PARAM,
 			model: { ...MODEL_PARAM, description: 'File name or file data ID of a model, such as that of a building, door or creature. See search_models.' },
-			limit: { ...PLACE_PAGE_PARAMS.limit, description: 'How many of the sounds inside of a place to return at most.' },
+			position: { ...maps.POSITION_PARAM, description: 'Position in the game, such as that of a place from search_maps or export_map_area. With its height as the third number, this also finds the room of a building.' },
+			map: { ...maps.MAP_PARAM, description: 'Map that the position is on, such as azeroth. See search_maps.' },
+			radius: { ...maps.RADIUS_PARAM, description: 'How far away from the position to look for what is nearby, in yards. This is ' + DEFAULT_RADIUS + ' if left out.' },
+			limit: { ...PLACE_PAGE_PARAMS.limit, description: 'How many of the sounds inside of a place or nearby to return at most.' },
 			offset: { ...PLACE_PAGE_PARAMS.offset, description: 'How many of these to skip, for getting further ones.' }
 		}
 	},
@@ -480,14 +513,20 @@ const list_sounds = {
 	run: async (params, context) => {
 		get_game();
 
-		const { place, creature, model } = params;
-		if ([place, creature, model].filter(reference => reference !== undefined).length !== 1)
-			throw new ApiError('INVALID', 'Exactly one of place, creature and model is required.');
+		const { place, creature, model, position, map, radius } = params;
+		if ([place, creature, model, position].filter(reference => reference !== undefined).length !== 1)
+			throw new ApiError('INVALID', 'Exactly one of place, creature, model and position is required.');
+
+		if ((map === undefined) !== (position === undefined) || (radius !== undefined && position === undefined))
+			throw new ApiError('INVALID', 'A position needs the map that it is on, and map and radius are only for positions.');
 
 		await load_data(context);
 
 		if (place !== undefined)
 			return await list_sounds_of_place(place, params);
+
+		if (position !== undefined)
+			return await list_sounds_at_position(map, position, radius ?? DEFAULT_RADIUS, params, context);
 
 		return creature !== undefined ? await list_sounds_of_creature(creature, context) : await list_sounds_of_model(model, params);
 	}

@@ -15,6 +15,7 @@ const listfile = require('../casc/listfile');
 const log = require('../log');
 const M2Effects = require('../3D/M2Effects');
 const { ALPHA_TEST_VALUE } = require('../3D/M2Shaders');
+const { get_placement_matrix } = require('../3D/Transforms');
 const MapObjectRenderer = require('./MapObjectRenderer');
 const { build_model_geometry, compute_bone_matrices, build_draw_calls, is_transparent, create_effects, load_animation, advance_animation, get_texture_loads, upload_textures, create_model_vao, create_bone_buffer } = require('./m2-model');
 const { set_scene_uniforms } = require('./scene-uniforms');
@@ -410,7 +411,7 @@ class M2Renderer extends MapObjectRenderer {
 				if (!file_data_id || file_data_id <= 0)
 					continue;
 
-				const matrix = this._get_placement_matrix(mddf.position, mddf.rotation, mddf.scale);
+				const matrix = get_placement_matrix(mddf.position, mddf.rotation, mddf.scale);
 
 				const world_pos = new Float32Array([
 					MAP_COORD_BASE - mddf.position[0],

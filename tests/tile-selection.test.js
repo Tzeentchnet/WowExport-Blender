@@ -11,7 +11,7 @@ const { require_source, start } = require('./headless');
 
 start(os.tmpdir());
 
-const { select_unique_objects, select_area } = require_source('3D/exporters/TileSelection');
+const { get_chunk_at, select_unique_objects, select_area } = require_source('3D/exporters/TileSelection');
 
 const TILE_SIZE = 1600 / 3;
 const CHUNK_SIZE = TILE_SIZE / 16;
@@ -27,6 +27,7 @@ test('areas have the parts of the terrain which are inside of the radius', () =>
 	const position = [-9460, 62];
 	const area = select_area(position, 1);
 	assert.deepEqual([...area].map(([tile, { chunks }]) => [tile, [...chunks]]), [[get_index(31, 49), [11 * 16 + 14]]]);
+	assert.deepEqual(get_chunk_at(position), { tile_index: get_index(31, 49), chunk_index: 11 * 16 + 14 });
 
 	const radius = 120;
 	const large_area = select_area(position, radius);

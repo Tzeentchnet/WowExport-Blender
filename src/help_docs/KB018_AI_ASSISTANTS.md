@@ -89,6 +89,7 @@ Textures such as icons are found by their name, and exported as PNG, WebP or BLP
 Sounds are exported as the original OGG and MP3 files of the game, which most programs can open. Your assistant can find them by words in their file name, or by what the game uses them for:
 
 - **Places**: The music and background sounds of a zone, town, dungeon or building. Many have others by day than by night. Smaller places without their own have those of the zone they are in. If there are several places with the same name, such as Dalaran, your assistant asks which one you mean.
+- **Positions on a map**: What plays at a position, and at other places nearby. If you export a part of a map, ask for its music too. With its height, your assistant also finds the room of a building or city that a position is in. Dungeons without terrain are a single building, so ask for the sounds of its model instead.
 - **Creatures, mounts and pets**: What they sound like when they attack, get wounded or die, their footsteps on each kind of ground, and what NPCs say when you talk to them.
 - **Models**: The sounds of doors, chests and other objects, of all rooms of a building, and of the creatures with this model.
 - **Animations**: Which animations play a sound, such as the wing flaps of a gryphon. Together with the times of these events, this is what you need to use them in a game.

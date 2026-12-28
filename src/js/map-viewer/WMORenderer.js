@@ -17,7 +17,7 @@ const { get_light_colors, get_blend_colors } = require('../3D/WMOVertexColors');
 const ADTLoader = require('../3D/loaders/ADTLoader');
 const listfile = require('../casc/listfile');
 const log = require('../log');
-const { mat4_multiply } = require('../3D/Transforms');
+const { mat4_multiply, get_placement_matrix } = require('../3D/Transforms');
 const MapObjectRenderer = require('./MapObjectRenderer');
 const { is_transparent } = require('./m2-model');
 const { set_scene_uniforms } = require('./scene-uniforms');
@@ -656,7 +656,7 @@ class WMORenderer extends MapObjectRenderer {
 			return;
 
 		const scale = placement.scale || 1024;
-		const matrix = this._get_placement_matrix(placement.position, placement.rotation, scale);
+		const matrix = get_placement_matrix(placement.position, placement.rotation, scale);
 		const world_pos = new Float32Array([
 			MAP_COORD_BASE - placement.position[0],
 			placement.position[1],
@@ -954,7 +954,7 @@ class WMORenderer extends MapObjectRenderer {
 				if (!file_data_id || file_data_id <= 0)
 					continue;
 
-				const matrix = this._get_placement_matrix(modf.position, modf.rotation, modf.scale);
+				const matrix = get_placement_matrix(modf.position, modf.rotation, modf.scale);
 
 				const world_pos = new Float32Array([
 					MAP_COORD_BASE - modf.position[0],

@@ -5,6 +5,11 @@
 	License: MIT
  */
 
+const constants = require('../constants');
+
+const DEG_TO_RAD = Math.PI / 180;
+const MAP_COORD_BASE = constants.GAME.MAP_COORD_BASE;
+
 // Matrices have 16 values and are column-major, quaternions are [x, y, z, w].
 
 // copy this before changing it, as everything uses the same one
@@ -272,6 +277,53 @@ function find_keyframe(timestamps, time) {
 	return lo;
 }
 
+/**
+ * compute model matrix from placement data, for both doodads (MDDF) and buildings (MODF).
+ * position is in WoW global coords [X, Y_up, Z]:
+ *   position[0] = WoW X (horizontal), position[1] = WoW Y (altitude), position[2] = WoW Z (horizontal)
+ * viewer (MCNK-derived) coords:
+ *   viewer_x = MAP_COORD_BASE - WoW_X, viewer_y = WoW_Y, viewer_z = MAP_COORD_BASE - WoW_Z
+ * rotation order: Ry * Rx * Rz (degrees), scale: uint16 (1024 = 1.0)
+ * @param {number[]} position
+ * @param {number[]} rotation
+ * @param {number} scale
+ * @returns {Float32Array}
+ */
+function get_placement_matrix(position, rotation, scale) {
+	const s = scale / 1024;
+	const ax = rotation[0] * DEG_TO_RAD;
+	const ay = (rotation[1] - 90) * DEG_TO_RAD;
+	const az = rotation[2] * DEG_TO_RAD;
+
+	const ca = Math.cos(ax), sa = Math.sin(ax);
+	const cb = Math.cos(ay), sb = Math.sin(ay);
+	const cc = Math.cos(az), sc = Math.sin(az);
+
+	// R = Ry * Rx * Rz
+	const r00 = cb * cc + sa * sb * sc;
+	const r01 = -cb * sc + sa * sb * cc;
+	const r02 = ca * sb;
+	const r10 = ca * sc;
+	const r11 = ca * cc;
+	const r12 = -sa;
+	const r20 = -sb * cc + sa * cb * sc;
+	const r21 = sb * sc + sa * cb * cc;
+	const r22 = ca * cb;
+
+	const px = position[0];
+	const py = position[1];
+	const pz = position[2];
+
+	// column-major; rows 0/2 negated for axis inversion (MAP_COORD_BASE - value)
+	const mat = new Float32Array(16);
+	mat[0]  = -s * r00;  mat[4]  = -s * r01;  mat[8]  = -s * r02;  mat[12] = MAP_COORD_BASE - px;
+	mat[1]  =  s * r10;  mat[5]  =  s * r11;  mat[9]  =  s * r12;  mat[13] = py;
+	mat[2]  = -s * r20;  mat[6]  = -s * r21;  mat[10] = -s * r22;  mat[14] = MAP_COORD_BASE - pz;
+	mat[3]  = 0;          mat[7]  = 0;          mat[11] = 0;          mat[15] = 1;
+
+	return mat;
+}
+
 module.exports = {
 	IDENTITY_MAT4,
 	mat4_multiply,
@@ -283,5 +335,6 @@ module.exports = {
 	mat4_from_euler_trs,
 	lerp,
 	quat_slerp,
-	find_keyframe
+	find_keyframe,
+	get_placement_matrix
 };

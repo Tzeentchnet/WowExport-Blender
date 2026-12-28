@@ -722,4 +722,4 @@ const export_map_area = {
 	}
 };
 
-module.exports = { operations: { search_maps, describe_map, export_map_tiles, export_map_area } };
+module.exports = { MAP_PARAM, POSITION_PARAM, RADIUS_PARAM, load_data, find_map, read_map, get_area, operations: { search_maps, describe_map, export_map_tiles, export_map_area } };

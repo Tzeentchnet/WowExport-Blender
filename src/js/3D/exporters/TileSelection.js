@@ -78,6 +78,19 @@ const select_unique_objects = async (tiles, helper) => {
 };
 
 /**
+ * Get which part of the terrain is at a position on a map.
+ * @param {number[]} position - In the game, where X increases towards the north and Y towards the west
+ * @returns {{ tile_index: number, chunk_index: number }}
+ */
+const get_chunk_at = ([x, y]) => {
+	const [east, south] = [MAP_HALF - y, MAP_HALF - x].map(distance => Math.floor(distance / CHUNK_SIZE));
+	return {
+		tile_index: Math.floor(east / CHUNKS_PER_TILE) * MAP_SIZE + Math.floor(south / CHUNKS_PER_TILE),
+		chunk_index: south % CHUNKS_PER_TILE * CHUNKS_PER_TILE + east % CHUNKS_PER_TILE
+	};
+};
+
+/**
  * Select everything around a position on a map: the parts of the terrain which are at least partly inside of the
  * radius, what stands on them, and buildings which reach into it, as these can be as large as a city.
  * @param {number[]} position - In the game, where X increases towards the north and Y towards the west
@@ -124,4 +137,4 @@ const select_area = ([x, y], radius) => {
 	return tiles;
 };
 
-module.exports = { select_unique_objects, select_area };
+module.exports = { get_chunk_at, select_unique_objects, select_area };

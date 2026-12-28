@@ -595,6 +595,38 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		await assert.rejects(call('list_sounds'), { code: 'INVALID' });
 	});
 
+	test('sounds of positions are those of the ground below them', async () => {
+		const list = async (map, position, params) => await call('list_sounds', { map, position, ...params });
+		const get_kits = ({ sounds }, use = 'Music') => sounds.filter(sound => sound.use === use).map(({ sound }) => sound);
+
+		// this is the same as for the name of the town.
+		const town = await list('azeroth', [-9480, 63, 56]);
+		assert.deepEqual([town.place.name, town.place.part_of, town.place.model], ['Goldshire', 'Elwynn Forest', undefined]);
+		assert.deepEqual(town.sounds, (await call('list_sounds', { place: town.place.id })).sounds);
+
+		// the inn is nearby, and only a position with a height can be in it.
+		const has_inn = ({ nearby }) => nearby.items.some(({ use, places }) => use === 'Music' && places.items.includes('Lion\'s Pride Inn'));
+		assert.ok(has_inn(town) && !has_inn(await list('azeroth', [-9480, 63, 56], { radius: 5 })));
+		assert.equal((await list('azeroth', [-9465, 16])).place.name, 'Goldshire');
+
+		const inn = await list('azeroth', [-9465, 16, 57]);
+		assert.deepEqual([inn.place.name, inn.place.model], ['Lion\'s Pride Inn', 'world/wmo/azeroth/buildings/goldshireinn/goldshireinn.wmo']);
+		assert.deepEqual(get_kits(inn), ['kit:4516']);
+		assert.ok(inn.nearby.items.some(({ sound }) => sound === get_kits(town)[0]));
+
+		// one city is inside of a mountain, and the other one floats above a forest.
+		const forge = await list('azeroth', [-4798.8, -1107.5, 498.8]);
+		assert.deepEqual([forge.place.name, forge.place.part_of], ['The Great Forge', 'City of Ironforge']);
+		assert.ok(!forge.nearby.items.some(({ places }) => places.items.includes('Dun Morogh')));
+		assert.equal((await list('northrend', [5805.2, 640, 647.8])).place.part_of, 'Dalaran');
+		assert.equal((await list('northrend', [5805.2, 640, 166])).place.name, 'Forlorn Woods');
+
+		await assert.rejects(list('stormwindjail', [0, 0, 0]), ({ code, details }) => code === 'INVALID' && details.building.file.endsWith('.wmo'));
+		await assert.rejects(list('azeroth', [16000, 16000, 0]), { code: 'NOT_FOUND' });
+		await assert.rejects(call('list_sounds', { position: [0, 0, 0] }), { code: 'INVALID' });
+		await assert.rejects(call('list_sounds', { place: 'Goldshire', radius: 5 }), { code: 'INVALID' });
+	});
+
 	test('sounds of creatures and models have what plays them', async () => {
 		const get_files = ({ sounds }, use) => sounds.filter(sound => sound.use === use).flatMap(({ files }) => files.items.map(({ file }) => path.posix.basename(file)));
 

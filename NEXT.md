@@ -35,6 +35,7 @@ You can already listen to all sounds in the `Audio` tab, but have to know the na
 | | |
 |---|---|
 | **Places** | The music of a zone, town or building by day and by night, what plays when you enter it, and its background sounds. |
+| **Positions** | What plays anywhere on a map, and what is nearby, such as for the part of a map that you export. This also finds the right room of buildings and cities. |
 | **Creatures** | Sounds for attacks, wounds, death and footsteps, and what NPCs say when you talk to them. This includes mounts and pets. |
 | **Objects** | What doors, chests and similar objects sound like when they open or close. |
 | **Animations** | Which sound belongs to which event of an animation, for use in game engines. |
@@ -60,7 +61,6 @@ Assistants can't listen to sounds. They choose by the name, the length and what 
 
 These are planned too, but not necessarily for the next version:
 
-- **Music of a place by its position.** Until now, only places with a name can be looked up. Assistants could then find what plays anywhere on a map, such as in the part that they export.
 - **Loudness and silence of sounds.** How loud each file is on average and at most, and how much silence it has at both ends, for choosing between them without listening.
 - **Pictures of sounds.** Assistants could look at up to 16 sounds at once, to tell a short knock from a long rumble.
 - **Map tiles as GLB files.** Terrain, buildings and objects in one file for any 3D software, without needing Blender. Objects which appear several times would share their mesh.
@@ -79,7 +79,6 @@ These are not fixed yet:
 ## Notes for developers
 
 **Later**
-- `areaID` of terrain chunks says which area a position is in, and `ADTLoader.js` already reads it.
 - For their loudness, sounds have to be decoded. Only the app itself can do this, with Web Audio, and it could draw the pictures like those of textures.
 - Only Blender puts terrain, buildings and objects together, so GLB files of map tiles need a new writer.
 
