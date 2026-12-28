@@ -1,4 +1,4 @@
-! missing encrypted key files unknown slow cache cdn locale listfile error item items name hotfix
+! missing encrypted key files unknown slow cache cdn locale listfile error item items name hotfix creature creatures npc guard display
 # KB016: Files Are Missing or Do Not Load
 ## Encrypted With an Unknown Key
 Blizzard encrypts content that is not released yet, such as models for a future patch. Until the key is public, these files cannot be opened by any software.
@@ -20,6 +20,16 @@ The names of some items are not part of the game files, the game only receives t
 - Check that the type and quality of the item are enabled on the right side of the Items tab. Items without a name are listed as `Poor`.
 
 See [KB017](::KB017) for an example.
+
+## Creatures That Cannot Be Found
+The names of many creatures are not part of the game files either, such as those of the guards of Stormwind. This is most of them in Classic, where the `Creatures` tab only has a few without the following:
+
+- Use `Open Local Installation` if you have the game. Creatures that you met in the game are then included. To get more of them, go to them in the game, exit it and restart WowExport-Blender.
+- To find all others, enable `Show unknown creatures` in the settings, restart WowExport-Blender and search for the display ID of the creature. Its page on Wowhead has this in the source code of the page, as `displayId`. For the guards of Stormwind in Classic, these are `3167` and `5446`.
+
+These creatures wear their armor, but the game files do not say which weapons they hold. Export those from the `Items` tab.
+
+If you open Retail, the `Creatures` tab has many more names. The same creature can look different there.
 
 ## Files That Exist in the Game but Not Here
 - Each version of the game has its own files. Check that you opened the right one, such as Retail, Classic or a test realm.

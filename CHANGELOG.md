@@ -2,6 +2,8 @@
 - Added `Export GLB` for map tiles. Each file has the terrain, buildings, objects and water of a tile, for any 3D software and without needing Blender. Objects which appear several times share their model and textures, which keeps files small.
 - Added GLB files to what AI assistants can export of maps, both for map tiles and for a part of a map, such as a town.
 - Added pictures of sounds for AI assistants, as they can't listen to them. They look at the volume and pitch of up to 16 sounds at once, for example to tell a short knock from a long rumble.
+- Added creatures that you met in the game to the `Creatures` tab and to what AI assistants can find. The game files only have the names of some, which are very few in Classic. This needs a local installation.
+- Added `Show unknown creatures` to the settings, to find all other creatures by their display ID. This includes the guards of Stormwind in Classic, for example. See KB016 in the help for how to find these IDs.
 - Fixed buildings, trees and other objects which are tilted being turned the wrong way in the map viewer. AI assistants also missed sounds of rooms in tilted buildings when looking for them by position. Exports were not affected.
 - Fixed walls, roofs and floors of many newer buildings having wrong textures in Blender, such as stripes on the towers of Silvermoon City. This affected OBJ, glTF and GLB files of everything since Dragonflight which blends several textures, but not .blend files. Export them again and update the Blender extension for this.
 - Fixed glTF files with `Simple Materials` having textures next to them which they do not use.

@@ -15,6 +15,9 @@ To keep a character for later, save it with the buttons at the bottom. Saved cha
 
 AI assistants can also create characters for you, or export those that you saved. See [KB018](::KB018).
 
+## Finding Creatures
+Search for the name or ID of a creature in the `Creatures` tab. The game files do not have the names of all creatures, especially in Classic. See [KB016](::KB016) if one is missing.
+
 ## Finding Mounts and Pets
 Choose `Mounts` or `Pets` at the top of the sidebar of the `Mounts & Pets` tab. The filters below only show what comes from certain sources, such as vendors, or is of a certain type or family. Click on the name of a group to switch all of it on or off.
 

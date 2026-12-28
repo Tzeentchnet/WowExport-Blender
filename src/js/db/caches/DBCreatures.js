@@ -95,6 +95,14 @@ const getFileDataIDByDisplayID = (displayID) => {
 	return displayIDToFileDataID.get(displayID);
 }
 
+/**
+ * Gets the IDs of all displays that have a model.
+ * @returns {Iterable<number>}
+ */
+const getDisplayIDs = () => {
+	return displayIDToFileDataID.keys();
+};
+
 const getDisplayInfo = (displayID) => {
 	return creatureDisplayInfoMap.get(displayID);
 };
@@ -108,5 +116,6 @@ module.exports = {
 	getCreatureDisplaysByFileDataID,
 	getFileDataIDByDisplayID,
 	getFileDataIDByModelDataID,
+	getDisplayIDs,
 	getDisplayInfo
 };

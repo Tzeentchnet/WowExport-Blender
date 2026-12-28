@@ -28,9 +28,9 @@ const CREATURE_OPTIONS = {
 	creature_scale: { settings: ['modelsExportCreatureScale'], formats: RIGGED_FORMATS, description: 'Give creatures the size that they have in the game, in GLTF, GLB and BLEND files.' }
 };
 
-const CREATURE_PARAM = { type: ['string', 'integer'], description: 'ID of a creature, or its full name if there is only one with this name, see search_creatures. For mounts and pets, what search_mounts_and_pets returns, such as mount:363.' };
+const CREATURE_PARAM = { type: ['string', 'integer'], description: 'ID of a creature, or its full name if there is only one with this name, see search_creatures. For mounts and pets, what search_mounts_and_pets returns, such as mount:363. For those without a known name, display: and their display ID, such as display:3167.' };
 
-const INCOMPLETE_NOTE = 'Many ordinary creatures are only known to the servers of the game, but their models can still be found with search_models. Mounts and pets are found with search_mounts_and_pets.';
+const INCOMPLETE_NOTE = 'The names of many ordinary creatures are only known to the servers of the game, especially in Classic. Those that the user met in the game are included, all others can be used with their display ID, such as display:3167. Their models can also be found with search_models. Mounts and pets are found with search_mounts_and_pets.';
 
 let loaded_game = null;
 let get_creature_file = null;
@@ -97,10 +97,11 @@ const find_creature = async (reference, context) => {
 	if (mount_or_pet !== undefined)
 		return mount_or_pet;
 
-	const creatures = DBCreatureList.get_all_creatures();
-	const creature = creatures.get(Number(reference));
+	const creature = DBCreatureList.get_creature_by_id(reference);
 	if (creature !== undefined)
 		return creature;
+
+	const creatures = DBCreatureList.get_all_creatures();
 
 	const name = String(reference).trim().toLowerCase();
 	const matches = [...creatures.values()].filter(entry => entry.name.toLowerCase() === name);

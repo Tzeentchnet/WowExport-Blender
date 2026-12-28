@@ -1404,6 +1404,30 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		await assert.rejects(call('export_models', { models: [{ model: MURLOC }], format: 'GLB', options: { creature_scale: true } }), { code: 'INVALID' });
 	});
 
+	test('creatures without a name can be used by what they look like', async () => {
+		const DBCreatureList = require_source('db/caches/DBCreatureList');
+		const { creatures } = await call('search_creatures', { query: 'baby murloc' });
+		const known = await call('describe_creature', { creature: 'display:' + creatures[0].display_id });
+		assert.deepEqual([known.name, known.display_id], [creatures[0].name, creatures[0].display_id]);
+
+		// none of these are in the list already, and all of them have a model.
+		const unknown = DBCreatureList.get_unknown_creatures();
+		const known_ids = new Set([...DBCreatureList.get_all_creatures().values()].map(creature => creature.displayID));
+		assert.ok(unknown.length > 1000 && unknown.every(({ id, displayID }) => id === 'display:' + displayID && !known_ids.has(displayID)));
+
+		const DBCreatures = require_source('db/caches/DBCreatures');
+		const [first, second] = unknown.filter(({ displayID }) => {
+			const file_data_id = DBCreatures.getFileDataIDByDisplayID(displayID);
+			return !(DBCreatures.getDisplayInfo(displayID).extendedDisplayInfoID > 0) && file_data_id === DBCreatures.getFileDataIDByDisplayID(creatures[0].display_id);
+		});
+
+		const { results } = await call('export_creatures', { creatures: [first, second].map(({ id }) => ({ creature: id })), format: 'STL' });
+		assert.deepEqual(results.map(({ ok, id }) => [ok, id]), [[true, first.id], [true, second.id]]);
+		assert.deepEqual(results.map(({ output }) => path.basename(output)), [first, second].map(({ displayID }) => 'Unknowncreature' + displayID + '.stl'));
+
+		await assert.rejects(call('describe_creature', { creature: 'display:0' }), { code: 'NOT_FOUND' });
+	});
+
 	test('creatures with the same name do not replace each other', async () => {
 		const { creatures } = await call('search_creatures', { query: 'jaina proudmoore', limit: 500 });
 		const [first] = creatures;

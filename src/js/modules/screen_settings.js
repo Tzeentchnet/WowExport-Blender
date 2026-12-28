@@ -324,6 +324,14 @@ module.exports = {
 				</label>
 			</div>
 			<div>
+				<h1>Show unknown creatures</h1>
+				<p>When enabled, WowExport-Blender will list all creatures in the creatures tab, even those without a name. These can be found by searching for their display ID.</p>
+				<label class="ui-checkbox">
+					<input type="checkbox" v-model="$core.view.configEdit.creatureViewerShowAll"/>
+					<span>Enable</span>
+				</label>
+			</div>
+			<div>
 				<h1>Cache Expiry</h1>
 				<p>After how many days of inactivity is cached data deleted. Setting to zero disables cache clean-up (not recommended).</p>
 				<input type="number" v-model.number="$core.view.configEdit.cacheExpiry"/>

@@ -228,7 +228,7 @@ const get_creature_appearance = async (creature, data, file_data_id) => {
  * Get a function which names files after what is exported. They have the same name as in the
  * application, unless this would replace the files of something else with the same name.
  * @param {string} folder
- * @param {Iterable<{ id: number, name: string }>} entries - Everything that can be exported to this folder
+ * @param {Iterable<{ id: number, name: string }>} entries - What can be exported to this folder, except for that with a name of its own
  * @returns {function({ id: number, name: string }): string} without extension
  */
 const create_file_namer = (folder, entries) => {
@@ -242,7 +242,7 @@ const create_file_namer = (folder, entries) => {
 
 	return entry => {
 		const base = get_base(entry);
-		const is_unique = base.length > 0 && counts.get(base.toLowerCase()) === 1;
+		const is_unique = base.length > 0 && (counts.get(base.toLowerCase()) ?? 0) <= 1;
 		return folder + '/' + (is_unique ? base : base + '_' + entry.id);
 	};
 };

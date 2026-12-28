@@ -20,6 +20,10 @@ module.exports = create_creature_tab({
 	get_file: creature => 'creatures/' + ExportHelper.sanitizeFilename(creature.name),
 
 	load: async () => {
-		core.view.listfileCreatures = get_list(DBCreatureList.get_all_creatures().values());
+		const creatures = [...DBCreatureList.get_all_creatures().values()];
+		if (core.view.config.creatureViewerShowAll)
+			creatures.push(...DBCreatureList.get_unknown_creatures());
+
+		core.view.listfileCreatures = get_list(creatures);
 	}
 });

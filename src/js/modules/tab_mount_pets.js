@@ -84,7 +84,7 @@ module.exports = create_creature_tab({
 	element: 'mount-pet',
 
 	get_unit: () => core.view.mountPetKind,
-	find_entry: id => get_entries(core.view.mountPetKind).get(id),
+	find_entry: id => get_entries(core.view.mountPetKind).get(Number(id)),
 	get_file: creature_model.get_mount_or_pet_file,
 	on_preview: show_details,
 

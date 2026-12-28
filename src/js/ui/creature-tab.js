@@ -33,9 +33,12 @@ const character_appearance = require('./character-appearance');
 const character_model = require('./character-model');
 const creature_model = require('./creature-model');
 
+// what a list shows for an entry: its name, and an ID such as 1423 or display:3167.
+const ENTRY_PATTERN = /^(.+)\s+\[([\w:]+)\]$/;
+
 /**
  * Get what a list shows for its entries, which ends with their ID.
- * @param {Iterable<{ id: number, name: string }>} entries
+ * @param {Iterable<{ id: number|string, name: string }>} entries
  * @returns {string[]} sorted by name
  */
 const get_list = (entries) => {
@@ -56,7 +59,7 @@ const get_list = (entries) => {
  * @param {function(): string} options.get_unit - Gets what to call an entry
  * @param {function(): Promise} options.load - Loads the entries, and shows them using get_list()
  * @param {number} [options.load_steps] - How often this reports what it is loading
- * @param {function(number): object|undefined} options.find_entry - Finds the entry with an ID from the list
+ * @param {function(string): object|undefined} options.find_entry - Finds the entry with an ID from the list
  * @param {function(object): string} options.get_file - Gets where an entry is exported to, without extension
  * @param {function(object)} [options.on_preview] - Called with each entry that is previewed
  * @param {function(function(object): Promise)} [options.mounted] - Called with the function to preview an entry
@@ -95,8 +98,8 @@ const create_creature_tab = (options) => {
 	};
 
 	const get_entry = (text) => {
-		const match = text.match(/\[(\d+)\]$/);
-		return match ? options.find_entry(Number(match[1])) : undefined;
+		const match = text.match(ENTRY_PATTERN);
+		return match ? options.find_entry(match[2]) : undefined;
 	};
 
 	// entries of different kinds can have the same ID.
@@ -348,7 +351,7 @@ const create_creature_tab = (options) => {
 	const preview_creature = async (creature) => {
 		using _lock = core.create_busy_lock();
 		core.setToast('progress', util.format('Loading %s, please wait...', creature.name), null, -1, false);
-		log.write('Previewing %s %s (ID: %d)', get_unit(), creature.name, creature.id);
+		log.write('Previewing %s %s (ID: %s)', get_unit(), creature.name, creature.id);
 
 		textureRibbon.reset();
 		modelViewerUtils.clear_texture_preview(state);
@@ -933,7 +936,7 @@ const create_creature_tab = (options) => {
 			copy_creature_names(selection) {
 				const names = selection.map(entry => {
 					if (typeof entry === 'string') {
-						const match = entry.match(/^(.+)\s+\[(\d+)\]$/);
+						const match = entry.match(ENTRY_PATTERN);
 						return match ? match[1] : entry;
 					}
 					return entry.name || entry;
@@ -944,8 +947,8 @@ const create_creature_tab = (options) => {
 			copy_creature_ids(selection) {
 				const ids = selection.map(entry => {
 					if (typeof entry === 'string') {
-						const match = entry.match(/\[(\d+)\]$/);
-						return match ? match[1] : '';
+						const match = entry.match(ENTRY_PATTERN);
+						return match ? match[2] : '';
 					}
 					return entry.id?.toString() || '';
 				}).filter(id => id);

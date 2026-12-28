@@ -135,6 +135,7 @@
 	"chrIsDemonHunter": false,
 	"chrShowTextureOverlay": false,
 	"itemViewerShowAll": false,
+	"creatureViewerShowAll": false,
 	"pathFormat": "win32",
 	"showZoneBaseMap": true,
 	"showZoneOverlays": true,

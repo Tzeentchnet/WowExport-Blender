@@ -5,14 +5,10 @@
 	License: MIT
  */
 
-const path = require('path');
-const fsp = require('fs').promises;
 const log = require('../log');
-const core = require('../core');
 const FieldType = require('../db/FieldType');
-const { flags: LOCALE_FLAGS } = require('./locale-flags');
+const { read_cache_file } = require('./client-cache');
 
-const CACHE_FILE = 'DBCache.bin';
 const CACHE_MAGIC = 'XFTH';
 const CACHE_VERSION = 9;
 
@@ -33,63 +29,6 @@ const FIELD_SIZES = new Map([
 	[FieldType.Float, 4],
 	[FieldType.Relation, 4]
 ]);
-
-/**
- * Find the directory of a product (eg `_retail_`) within an installation.
- * @param {string} install_dir
- * @param {string} product
- * @returns {Promise<string|null>}
- */
-const find_product_dir = async (install_dir, product) => {
-	for (const entry of await fsp.readdir(install_dir, { withFileTypes: true })) {
-		if (!entry.isDirectory() || !entry.name.startsWith('_'))
-			continue;
-
-		const product_dir = path.join(install_dir, entry.name);
-		try {
-			const info = await fsp.readFile(path.join(product_dir, '.flavor.info'), 'utf8');
-			if (info.trim().split(/\r?\n/).pop().trim() === product)
-				return product_dir;
-		} catch {
-			// not the directory of a product.
-		}
-	}
-
-	return null;
-};
-
-/**
- * Find the hotfix cache for the selected locale. If the game is only used in
- * another language, the most recent cache is used instead.
- * @param {string} product_dir
- * @param {number} locale
- * @returns {Promise<string|null>}
- */
-const find_cache_file = async (product_dir, locale) => {
-	const cache_dir = path.join(product_dir, 'Cache', 'ADB');
-	const locale_name = Object.keys(LOCALE_FLAGS).find(name => LOCALE_FLAGS[name] === locale);
-
-	let latest = null;
-	let latest_time = -1;
-
-	for (const name of await fsp.readdir(cache_dir)) {
-		const file = path.join(cache_dir, name, CACHE_FILE);
-		try {
-			const stat = await fsp.stat(file);
-			if (name === locale_name)
-				return file;
-
-			if (stat.mtimeMs > latest_time) {
-				latest = file;
-				latest_time = stat.mtimeMs;
-			}
-		} catch {
-			// no cache for this locale.
-		}
-	}
-
-	return latest;
-};
 
 /**
  * Get the records of a table from the contents of a hotfix cache.
@@ -146,18 +85,13 @@ const parse_cache = (data, table_hash) => {
  * @returns {Promise<Map<number, Buffer>>} record data by record ID.
  */
 const get_records = async (table_hash) => {
-	const casc = core.view.casc;
-	if (casc.isRemote)
-		return new Map();
-
 	try {
-		const product_dir = await find_product_dir(casc.dir, casc.build.Product);
-		const file = product_dir && await find_cache_file(product_dir, casc.locale);
-		if (!file)
+		const cache = await read_cache_file('ADB', 'DBCache.bin');
+		if (!cache)
 			return new Map();
 
-		const records = parse_cache(await fsp.readFile(file), table_hash);
-		log.write('Loaded %d records of table %s from hotfix cache %s', records.size, table_hash.toString(16), file);
+		const records = parse_cache(cache.data, table_hash);
+		log.write('Loaded %d records of table %s from hotfix cache %s', records.size, table_hash.toString(16), cache.file);
 		return records;
 	} catch (e) {
 		// hotfixes are optional, the game may never have been started.
