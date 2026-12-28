@@ -13,6 +13,9 @@ const path = require('path');
  * @property {string} directory
  * @property {function(string, Buffer): Promise} receive
  * @property {Set<string>} files - Everything the receiver already has.
+ * @property {boolean} [reads_dds] - Whether the receiver can read textures which are DDS images.
+ * @property {function(string, function(): Promise<BufferWrapper>): Promise<BufferWrapper>} [keep_texture] - Gets
+ * a texture by its key, which is only converted if the receiver does not have it yet.
  */
 
 /** @type {StagingArea|null} */
@@ -25,7 +28,15 @@ const set_area = (new_area) => {
 	area = new_area;
 };
 
-const is_active = () => area !== null;
+const reads_dds = () => area?.reads_dds === true;
+
+/**
+ * Get a texture which becomes part of a file, instead of being one itself.
+ * @param {string} key - The same for the same result
+ * @param {function(): Promise<BufferWrapper>} convert
+ * @returns {Promise<BufferWrapper>}
+ */
+const get_texture = (key, convert) => area?.keep_texture ? area.keep_texture(key, convert) : convert();
 
 /**
  * Check if a path is inside of the staging area.
@@ -57,4 +68,4 @@ const write = async (file, data) => {
 	await area.receive(file, data);
 };
 
-module.exports = { set_area, is_active, contains, has, write };
+module.exports = { set_area, reads_dds, get_texture, contains, has, write };

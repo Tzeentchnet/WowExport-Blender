@@ -108,13 +108,13 @@ The data of the game also doesn't say which engine some vehicles have, such as g
 ## Exporting Maps
 Your assistant finds zones, towns and dungeons by name, and exports the map tiles they are on. Each tile is a separate file, which usually takes up to half a minute, or longer in recent maps, and can be more than 100 MB, so ask for a town rather than an entire zone at first.
 
-It can choose everything that you can in the `Maps` tab, see [KB007](::KB007), but only exports maps as `.blend`, OBJ or raw files.
+It can choose everything that you can in the `Maps` tab, see [KB007](::KB007), but only exports maps as `.blend`, GLB, OBJ or raw files. GLB files work in any 3D software, and do not need Blender.
 
-To get a town or another place without the rest of its map tiles, ask for everything around it, up to 500 yards away. This is a single `.blend` file with the place at its origin, no matter which tiles it is on. Terrain consists of squares of 33 yards, so its edge is not perfectly round, and buildings are always complete.
+To get a town or another place without the rest of its map tiles, ask for everything around it, up to 500 yards away. This is a single `.blend` or GLB file with the place at its origin, no matter which tiles it is on. Terrain consists of squares of 33 yards, so its edge is not perfectly round, and buildings are always complete.
 
 Before exporting anything, it can look up what is on map tiles or around a place: which textures the ground has and how much of it they cover, how many buildings and objects there are, how high the ground is, and how much of it is below water. Around a place, a small radius such as 5 yards is best to find the texture of a street.
 
-Map tiles are often far away from the origin of the file, as this is where they are in the world. Ask for the origin to be at the tile or at a position in the game instead, which is only possible for `.blend` files. If you need more tiles later, ask for the same origin, so that they fit.
+Map tiles are often far away from the origin of the file, as this is where they are in the world. Ask for the origin to be at the tile or at a position in the game instead, which is only possible for `.blend` and GLB files. If you need more tiles later, ask for the same origin, so that they fit.
 
 ## Units and Front
 Your assistant can export in metres instead of yards, and choose which way models face. If you do not mention this, `Units of Exports` and `Front of Exports` in the settings are used. OBJ, STL and raw files always have those of the game. See [KB014](::KB014) for models, and [KB007](::KB007) for which way is north on maps.

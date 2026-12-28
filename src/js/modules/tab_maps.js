@@ -18,6 +18,7 @@ const ADTExporter = require('../3D/exporters/ADTExporter');
 const ADTLoader = require('../3D/loaders/ADTLoader');
 const ExportHelper = require('../casc/export-helper');
 const BlendExporter = require('../3D/exporters/BlendExporter');
+const MapSceneExporter = require('../3D/exporters/MapSceneExporter');
 const WMOExporter = require('../3D/exporters/WMOExporter');
 const { select_unique_objects } = require('../3D/exporters/TileSelection');
 const WMOLoader = require('../3D/loaders/WMOLoader');
@@ -280,7 +281,7 @@ module.exports = {
 					<input type="checkbox" v-model="$core.view.config.mapsIncludeM2"/>
 					<span>Export M2</span>
 				</label>
-				<label class="ui-checkbox" title="Export foliage used on this tile (grass, etc)">
+				<label v-if="$core.view.config.exportMapFormat !== 'GLB'" class="ui-checkbox" title="Export foliage used on this tile (grass, etc)">
 					<input type="checkbox" v-model="$core.view.config.mapsIncludeFoliage"/>
 					<span>Export Foliage</span>
 				</label>
@@ -308,6 +309,7 @@ module.exports = {
 				<template v-if="!$core.view.config.mapsExportRaw">
 					<span class="header">Terrain Texture Quality</span>
 					<component :is="$components.MenuButton" :options="$core.view.menuButtonTextureQuality" :default="$core.view.config.exportMapQuality" @change="$core.view.config.exportMapQuality = $event" :disabled="$core.view.isBusy" :dropdown="true"></component>
+					<span v-if="$core.view.config.exportMapFormat === 'GLB' && $core.view.config.exportMapQuality === -1" class="note">Alpha Maps only work in Blender, so GLB files have Medium (4k).</span>
 					<span class="header">Heightmaps</span>
 					<component :is="$components.MenuButton" :options="$core.view.menuButtonHeightmapResolution" :default="$core.view.config.heightmapResolution" @change="$core.view.config.heightmapResolution = $event" :disabled="$core.view.isBusy" :dropdown="true"></component>
 					<component :is="$components.MenuButton" :options="$core.view.menuButtonHeightmapBitDepth" :default="$core.view.config.heightmapBitDepth" @change="$core.view.config.heightmapBitDepth = $event" :disabled="$core.view.isBusy" :dropdown="true" style="margin-top: 5px"></component>
@@ -596,7 +598,9 @@ module.exports = {
 		async export_map() {
 			const format = this.$core.view.config.exportMapFormat;
 			if (format === 'OBJ' || format === 'BLEND')
-				await this.export_selected_map(format === 'BLEND');
+				await this.export_selected_map(format);
+			else if (format === 'GLB')
+				await this.$core.with_config(MapSceneExporter.SETTINGS, () => this.export_selected_map(format));
 			else if (format === 'PNG')
 				await this.export_selected_map_as_png();
 			else if (format === 'RAW')
@@ -607,9 +611,12 @@ module.exports = {
 				await this.export_selected_map_as_heightmaps();
 		},
 
-		async export_selected_map(as_blend = false) {
+		async export_selected_map(format) {
+			const as_blend = format === 'BLEND';
+			const as_scene = format === 'GLB';
 			const export_tiles = this.$core.view.mapViewerSelection;
-			const export_quality = this.$core.view.config.exportMapQuality;
+			const quality = this.$core.view.config.exportMapQuality;
+			const export_quality = as_scene ? MapSceneExporter.get_quality(quality) : quality;
 
 			if (export_tiles.length === 0)
 				return this.$core.setToast('error', 'You haven\'t selected any tiles; hold shift and click on a map tile to select it.', null, -1);
@@ -625,13 +632,14 @@ module.exports = {
 			const export_paths = this.$core.openLastExportStream();
 			const mark_path = path.join('maps', selected_map_dir, selected_map_dir);
 
-			// shared by all tiles, as they often use the same WMOs.
+			// shared by all tiles, as they often use the same WMOs and textures.
 			WMOExporter.clearCache();
+			const scenes = as_scene ? new MapSceneExporter() : null;
 
 			const tiles = export_tiles.map(index => new ADTExporter(selected_map_id, selected_map_dir, index));
 
 			// for OBJ files, whatever imports them knows which objects are in several tiles.
-			const selections = as_blend ? await select_unique_objects(tiles, helper) : null;
+			const selections = as_blend || as_scene ? await select_unique_objects(tiles, helper) : null;
 
 			for (const adt of tiles) {
 				if (helper.isCancelled())
@@ -648,6 +656,10 @@ module.exports = {
 						const blend_path = path.join(dir, 'adt_' + adt.tileID + '.blend');
 						await blend.export(blend_path, '.obj', helper, staged_path => adt.export(path.dirname(staged_path), export_quality, game_objects, helper));
 						await export_paths?.writeLine('ADT_BLEND:' + blend_path);
+					} else if (scenes !== null) {
+						const scene_path = path.join(dir, 'adt_' + adt.tileID + '.glb');
+						await scenes.export(scene_path, helper, staged_dir => adt.export(staged_dir, export_quality, game_objects, helper));
+						await export_paths?.writeLine('ADT_GLB:' + scene_path);
 					} else {
 						const out = await adt.export(dir, export_quality, game_objects, helper);
 						await export_paths?.writeLine(out.type + ':' + out.path);

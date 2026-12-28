@@ -45,10 +45,13 @@ For game engines, the settings can change units to metres, turn models to anothe
 
 **Batch Blends** puts every skin of a model in one file. A menu in Blender switches between them, changing geosets and textures like the skin list in the app does.
 
+### Maps for any 3D software
+Map tiles can be exported as GLB files, with terrain, buildings, objects and water in a single file. These open in most 3D software and game engines, without needing Blender. Objects which appear several times share their model and textures: a tile of Elwynn Forest with more than 3,000 objects is about 78 MB. See [KB007](src/help_docs/KB007_EXPORT_MAPS.md).
+
 ### AI assistants
 AI assistants such as Claude can use the app for you, with an [MCP](https://modelcontextprotocol.io) server that is included. Ask for something like "export a murloc with all of its skins as a .blend file", and the app opens in the background and does it.
 
-They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. They find music and sounds by where the game uses them, such as in a zone, at a position on a map or for a creature, and export them too, to folders with the names that your game needs. They also create characters with the race, appearance and equipment that you ask for, make up everything else, or export those you saved in the app. To choose between several of them, they look at a picture with up to 16 at once, even of sounds. They can also export a part of a map, such as a town, as a single `.blend` file, and models for games with only the animations you need. For each file, they know its triangles, materials and size, and for sounds their length and loudness. Everything stays on your computer: files are only created in your export directory and in other folders that you add in the settings, such as the one of your game, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
+They can search, describe and export models, creatures, NPCs, mounts, pets, textures, map tiles and data tables. They find music and sounds by where the game uses them, such as in a zone, at a position on a map or for a creature, and export them too, to folders with the names that your game needs. They also create characters with the race, appearance and equipment that you ask for, make up everything else, or export those you saved in the app. To choose between several of them, they look at a picture with up to 16 at once, even of sounds. They can also export a part of a map, such as a town, as a single `.blend` or GLB file, and models for games with only the animations you need. For each file, they know its triangles, materials and size, and for sounds their length and loudness. Everything stays on your computer: files are only created in your export directory and in other folders that you add in the settings, such as the one of your game, and websites and other computers can't connect to it. See [KB018](src/help_docs/KB018_AI_ASSISTANTS.md) for how to set it up.
 
 ### Previews and map viewer
 - Previews of models show their shine, glows and moving textures, such as lanterns and the glowing eyes of blood elves.
@@ -96,7 +99,7 @@ The exported files have the same contents as those of version 0.3.0, which the t
 - glTF exports include animation events such as footsteps and attack hits.
 - Bones which move on their own, such as spinning parts, do so in every animation of glTF exports.
 - glTF and `.blend` exports can include the size creatures have in the game, the cameras of their portraits, and their particle emitters. In Blender, emitters are empties with the settings needed to recreate the effect.
-- glTF and `.blend` exports can be in metres instead of yards, and face +Y or -Y instead of +X. This includes map tiles in `.blend` files.
+- glTF and `.blend` exports can be in metres instead of yards, and face +Y or -Y instead of +X. This includes map tiles in `.blend` and GLB files.
 - glTF and `.blend` exports can include attachment points, which become empties in Blender for placing weapons, armor and effects ([#223](https://github.com/Kruithne/wow.export/issues/223)).
 - WMOs can be exported with their collision, which is imported into Blender as a wireframe. This uses the **Export Model Collision** setting ([#227](https://github.com/Kruithne/wow.export/issues/227)).
 - glTF animations work when exporting without the bone prefix.

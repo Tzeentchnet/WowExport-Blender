@@ -70,4 +70,4 @@ const get_liquid_category = async (liquid_type) => {
 	}
 };
 
-module.exports = { LIQUID_CATEGORIES, get_wmo_liquid_type, get_liquid_category };
+module.exports = { LIQUID_CATEGORIES, is_hidden_tile, get_wmo_liquid_type, get_liquid_category };

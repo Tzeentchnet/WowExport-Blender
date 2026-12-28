@@ -12,6 +12,7 @@ const path = require('path');
 const core = require('../../core');
 const recorder = require('../../export-recorder');
 const generics = require('../../generics');
+const staging = require('../../staging');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
 const BoneMapper = require('../BoneMapper');
@@ -634,7 +635,8 @@ class GLTFWriter extends ModelWriter {
 				color: undefined
 			}));
 
-			if (core.config.exportSimpleMaterials) {
+			// what is staged becomes a part of another file, where materials can have other names.
+			if (core.config.exportSimpleMaterials && !staging.contains(outGLTF)) {
 				const get_names = mode => materials.filter(({ surface }) => surface?.alphaMode === mode).map(({ name }) => name);
 				recorder.add_see_through({ blended: get_names('BLEND'), cut_out: get_names('MASK') });
 			}

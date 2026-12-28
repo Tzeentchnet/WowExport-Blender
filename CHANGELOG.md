@@ -1,4 +1,6 @@
 ## Unreleased
+- Added `Export GLB` for map tiles. Each file has the terrain, buildings, objects and water of a tile, for any 3D software and without needing Blender. Objects which appear several times share their model and textures, which keeps files small.
+- Added GLB files to what AI assistants can export of maps, both for map tiles and for a part of a map, such as a town.
 - Added pictures of sounds for AI assistants, as they can't listen to them. They look at the volume and pitch of up to 16 sounds at once, for example to tell a short knock from a long rumble.
 - Fixed buildings, trees and other objects which are tilted being turned the wrong way in the map viewer. AI assistants also missed sounds of rooms in tilted buildings when looking for them by position. Exports were not affected.
 - Fixed glTF files with `Simple Materials` having textures next to them which they do not use.

@@ -337,6 +337,7 @@ const makeNewView = () => {
 		],
 		menuButtonMapExport: [
 			{ label: 'Export OBJ', value: 'OBJ' },
+			{ label: 'Export GLB', value: 'GLB' },
 			{ label: 'Export Blend', value: 'BLEND' },
 			{ label: 'Export PNG', value: 'PNG' },
 			{ label: 'Export Minimap Tiles', value: 'MINIMAP' },

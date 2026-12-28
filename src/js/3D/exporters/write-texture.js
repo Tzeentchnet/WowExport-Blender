@@ -65,4 +65,15 @@ const prepare_texture = async (helper, file_data_id, file, options) => {
 	return () => write_texture(helper, file_data_id, file, options);
 };
 
-module.exports = { prepare_texture, write_texture };
+/**
+ * Get a texture to embed it in a file.
+ * @param {number} file_data_id
+ * @param {number} mask - Channels to include
+ * @returns {Promise<BufferWrapper>}
+ */
+const get_texture = (file_data_id, mask) => staging.get_texture(file_data_id + '>' + mask, async () => {
+	const data = await core.view.casc.getFile(file_data_id);
+	return new BLPFile(data).toModelTexture(mask);
+});
+
+module.exports = { get_texture, prepare_texture, write_texture };

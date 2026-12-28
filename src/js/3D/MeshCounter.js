@@ -38,6 +38,19 @@ class MeshCounter {
 	}
 
 	/**
+	 * Add triangles without knowing which vertices they have, for objects that share a mesh.
+	 * @param {ArrayLike<number>} vertices - Like in add(), but all of them count
+	 * @param {number} triangles - How many there are
+	 */
+	add_points(vertices, triangles) {
+		this.triangles += triangles;
+		for (let i = 0; i < vertices.length; i++) {
+			this.min[i % 3] = Math.min(this.min[i % 3], vertices[i]);
+			this.max[i % 3] = Math.max(this.max[i % 3], vertices[i]);
+		}
+	}
+
+	/**
 	 * Get the space that everything takes, the way that it is in Blender, where Z points up.
 	 * @param {number} [scale]
 	 * @returns {{ min: number[], max: number[] }|undefined} undefined without any triangles

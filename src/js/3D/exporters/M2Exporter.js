@@ -33,7 +33,7 @@ const { get_display_texture_index } = require('../ReplaceableTextures');
 const ExportHelper = require('../../casc/export-helper');
 const BufferWrapper = require('../../buffer');
 const { get_slot_name } = require('../../wow/EquipmentSlots');
-const { prepare_texture, write_texture } = require('./write-texture');
+const { get_texture, prepare_texture, write_texture } = require('./write-texture');
 
 /**
  * Get the name of an equipment model. NPC armor has a display, but no item. Parts of the
@@ -612,10 +612,7 @@ class M2Exporter {
 
 					if (glbMode && !raw) {
 						// glb mode: convert to PNG buffer without writing
-						const data = await core.view.casc.getFile(texFileDataID);
-						const blp = new BLPFile(data);
-						const png_buffer = blp.toModelTexture(useAlpha ? 0b1111 : 0b0111);
-						texture_buffers.set(texFileDataID, png_buffer);
+						texture_buffers.set(texFileDataID, await get_texture(texFileDataID, options.mask));
 						log.write('Buffering M2 texture %d for GLB embedding', texFileDataID);
 
 						if (!file_existed)

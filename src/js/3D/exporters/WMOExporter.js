@@ -14,7 +14,6 @@ const path = require('path');
 const generics = require('../../generics');
 const staging = require('../../staging');
 
-const BLPFile = require('../../casc/blp');
 const WMOLoader = require('../loaders/WMOLoader');
 const OBJWriter = require('../writers/OBJWriter');
 const MTLWriter = require('../writers/MTLWriter');
@@ -28,7 +27,7 @@ const ExportHelper = require('../../casc/export-helper');
 const SimpleMaterials = require('../SimpleMaterials');
 const M2Exporter = require('./M2Exporter');
 const M3Exporter = require('./M3Exporter');
-const { prepare_texture, write_texture } = require('./write-texture');
+const { get_texture, prepare_texture, write_texture } = require('./write-texture');
 const constants = require('../../constants');
 const WMOShaderMapper = require('../WMOShaderMapper');
 const { get_wmo_liquid_type, get_liquid_category } = require('../../wow/LiquidTypes');
@@ -226,7 +225,6 @@ class WMOExporter {
 	 */
 	async exportTextures(out, mtl = null, helper, raw = false, glbMode = false, deferred = false) {
 		const config = core.config;
-		const casc = core.view.casc;
 
 		const textureMap = new Map();
 		const materialMap = new Map();
@@ -335,10 +333,7 @@ class WMOExporter {
 					if (glbMode && !raw) {
 						// glb mode: convert to PNG buffer without writing
 						if (!texture_buffers.has(fileDataID)) {
-							const data = await casc.getFile(fileDataID);
-							const blp = new BLPFile(data);
-							const png_buffer = blp.toModelTexture(useAlpha ? 0b1111 : 0b0111);
-							texture_buffers.set(fileDataID, png_buffer);
+							texture_buffers.set(fileDataID, await get_texture(fileDataID, options.mask));
 							log.write('Buffering WMO texture %d for GLB embedding', fileDataID);
 
 							if (!file_existed)

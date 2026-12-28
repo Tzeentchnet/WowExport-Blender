@@ -11,6 +11,8 @@ There are several ways to import `.obj`, `.gltf` and `.glb` files:
 
 For map tiles, import the `.obj` file which starts with `adt_`. Models, liquids and foliage are added to it automatically, as long as the files are still in the folder they were exported to. Import neighbouring tiles together, so that buildings on their borders are only placed once.
 
+Map tiles exported as GLB have everything in them, and look the same with or without the extension.
+
 Files exported as `.blend` can be opened in Blender like any other, and do not need the extension.
 
 ## Which Format to Export
@@ -132,7 +134,7 @@ The materials in Blender look like the game, but game engines and most other sof
 - The color and opacity that it has while standing.
 - No reflections, moving textures or glows. Surfaces which are nothing but an effect are left out, and so are those which are only visible in some animations.
 
-Walls and rocks which blend several textures have the one that covers most of each triangle. The ground of maps needs to be exported with baked or minimap textures, as `Alpha Maps` blend them in the material.
+Walls and rocks which blend several textures have the one that covers most of each triangle. The ground of maps needs to be exported with baked or minimap textures, as `Alpha Maps` blend them in the material. Map tiles exported as GLB always have simple materials.
 
 ## Changing the Foliage
 Select the terrain or one of its plants, and open the `wow.export` tab in the sidebar.

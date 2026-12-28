@@ -6,6 +6,7 @@
  */
 const path = require('path');
 const recorder = require('../export-recorder');
+const staging = require('../staging');
 const ShaderMapper = require('./ShaderMapper');
 const { WMOPixelShader } = require('./WMOShaderMapper');
 
@@ -197,7 +198,8 @@ const simplify = (writer) => {
 	writer.textures = new Map(kept.map(i => textures[i]));
 	writer.emitters = writer.emitters.map(emitter => ({ ...emitter, info: { ...emitter.info, images: emitter.info.images.map(i => kept.indexOf(i)) } }));
 
-	if (has_meshes && writer.meshes.length === 0 && writer.equipment_models.length === 0)
+	// maps have many of these, which is nothing to worry about.
+	if (has_meshes && writer.meshes.length === 0 && writer.equipment_models.length === 0 && !staging.contains(writer.out))
 		recorder.warn('Everything in this model is an effect, so nothing is left of it with simple materials.');
 
 	recorder.leave_out(path.basename(writer.out), { ...left_out, material_layers: layered.size, material_animations: animated.size });

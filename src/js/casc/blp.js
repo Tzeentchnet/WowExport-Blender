@@ -219,7 +219,7 @@ class BLPImage {
 	 * @returns {BufferWrapper}
 	 */
 	toModelTexture(mask = 0b1111) {
-		const dds = staging.is_active() && mask === 0b1111 ? this.toDDS() : null;
+		const dds = staging.reads_dds() && mask === 0b1111 ? this.toDDS() : null;
 		return dds ?? this.toPNG(mask);
 	}
 

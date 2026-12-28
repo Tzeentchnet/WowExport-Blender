@@ -1,4 +1,4 @@
-! export maps terrain world tiles minimap foliage grass liquids water adt north direction position coordinates origin units metres yards
+! export maps terrain world tiles glb gltf minimap foliage grass liquids water adt north direction position coordinates origin units metres yards
 # KB007: Exporting Maps
 To export a map (or sections of a map) from WowExport-Blender, navigate to the `Maps` tab and find a map of your choosing.
 
@@ -21,7 +21,7 @@ On the right-hand side, you'll see numerous options to fine-tune your export.
 - **Export WMO**: World Model Objects are larger objects such as buildings or cities, these often contain smaller objects.
 - **Export WMO Sets**: World Model Objects have sets of pre-defined objects inside of them. This would be the props inside a building.
 - **Export M2**: Map tiles can also have their own individual doodads, such as bushes, fences and other decoration.
-- **Export Foliage**: Foliage is the grass and other scattered ground objects.
+- **Export Foliage**: Foliage is the grass and other scattered ground objects. GLB files do not have it.
 - **Export Liquids**: Liquids such as lakes, rivers, oceans, slime, lava, etc.
 - **Export G-Objects**: Game objects are interactable objects such as signposts.
 - **Include Holes**: Map tiles have holes punched into the terrain which allow players to go underneath, this is used for caves and other passages.
@@ -30,6 +30,7 @@ The button at the bottom sets what is exported:
 
 - **Export OBJ**: Terrain and models for any 3D software, explained below.
 - **Export Blend**: A `.blend` file for each tile with everything in it, see [KB013](::KB013). Objects at the edge of several selected tiles are only in one of the files.
+- **Export GLB**: Also a single file for each tile, but for any 3D software, explained below.
 - **Export PNG**: One image of the selected tiles, seen from above.
 - **Export Minimap Tiles**: The minimap images of the selected tiles.
 - **Export Raw**: The original files of the game.
@@ -55,6 +56,18 @@ For Blender users, our extension and the original add-on will automatically impo
 
 ![liquids](res/KB007_liquids.webp)
 
+## GLB Files
+A `.glb` file has the terrain, buildings, objects and liquids of a tile, along with their textures. Most 3D software and game engines can open it, and you need neither Blender nor the extension.
+
+- Objects which appear several times share their model, so a forest does not need more space than its different trees.
+- Everything is in groups: `Terrain`, `Buildings`, `Doodads`, `Game Objects` and `Liquids`. The furniture of a building belongs to it, and moves along with it.
+- Materials are always simple, as with `Simple Materials` in the settings. See [KB012](::KB012) for what this leaves out.
+- `Alpha Maps` only work in Blender, so the terrain has `Medium (4k)` instead. Choose another texture quality if you need more or less detail.
+- Liquids are flat surfaces with a color, without waves.
+- Foliage, collision and animations are not included.
+
+If you use Blender, `.blend` files look better.
+
 ## Foliage
 Grass and other small plants are too numerous to export one by one. Instead, their models are exported to a `foliage` folder, along with a `foliage_x_y.json` file which describes where they grow.
 
@@ -63,7 +76,7 @@ The Blender extension uses this to scatter the plants over the terrain. This doe
 ## Direction and Position
 Everything on a map tile is where it is in the world, so tiles fit together. This is often far away from the center of your scene. To see it in Blender, select it and press `Numpad .` in the 3D viewport.
 
-`Units of Exports` and `Front of Exports` in the settings also apply to map tiles exported as `.blend`. The front decides which way the map is turned, and how to get from a position in the game to one in Blender:
+`Units of Exports` and `Front of Exports` in the settings also apply to map tiles exported as `.blend` or GLB. The front decides which way the map is turned, and how to get from a position in the game to one in Blender:
 
 - `+X`: North is at -Y. X in Blender is the Y of the game, and Y is its X with the opposite sign. This is the default, and what all other files of maps have.
 - `+Y`: North is at +X. X and Y are the same as in the game.

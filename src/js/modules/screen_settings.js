@@ -93,7 +93,7 @@ module.exports = {
 			<div>
 				<h1>Units of Exports</h1>
 				<p>World of Warcraft uses yards. Choose metres if the exports are for a scene or game that uses these.</p>
-				<p>This is for models in .blend, glTF and GLB files, and map tiles in .blend files. All others are in yards.</p>
+				<p>This is for models in .blend, glTF and GLB files, and map tiles in .blend and GLB files. All others are in yards.</p>
 				<ul class="ui-multi-button">
 					<li :class="{ selected: $core.view.configEdit.exportUnits == 'yards' }" @click.stop="$core.view.configEdit.exportUnits = 'yards'">Yards</li>
 					<li :class="{ selected: $core.view.configEdit.exportUnits == 'metres' }" @click.stop="$core.view.configEdit.exportUnits = 'metres'">Metres</li>

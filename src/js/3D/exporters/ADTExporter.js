@@ -370,8 +370,8 @@ class ADTExporter {
 	}
 
 	/**
-	 * Set the position which becomes the origin of the terrain. This is only for .blend exports, where the
-	 * extension does the same for everything else. Terrain has to be moved here, as it is sent as 32-bit
+	 * Set the position which becomes the origin of the terrain. This is only for .blend and .glb exports, where the
+	 * extension or MapSceneExporter do the same for everything else. Terrain has to be moved here, as it is sent as 32-bit
 	 * numbers, which are not accurate this far away from the origin of the map.
 	 * @param {number[]} origin - Position in the game.
 	 */
@@ -485,14 +485,18 @@ class ADTExporter {
 	 * @param {number} textureRes
 	 * @param {Set|undefined} gameObjects Additional game objects to export.
 	 * @param {ExportHelper} helper
-	 * @returns {string}
+	 * @returns {{ type: string, path: string, tile?: MapTile }} the tile is only for GLB, see MapSceneExporter
 	 */
 	async export(dir, quality, gameObjects, helper) {
 		const casc = core.view.casc;
 		const config = core.config;
 
 		const isRawExport = config.exportMapFormat === 'RAW';
+		const isScene = config.exportMapFormat === 'GLB';
 		const out = { type: isRawExport ? 'ADT_RAW' : 'ADT_OBJ', path: '' };
+
+		if (isScene && quality === -1)
+			throw new Error('Alpha maps can not be used in .glb files');
 
 		const isWritable = async file => config.overwriteFiles || !await generics.fileExists(file);
 
@@ -774,8 +778,10 @@ class ADTExporter {
 			if (!mtl.isEmpty)
 				obj.setMaterialLibrary(path.basename(mtl.out));
 			
-			await obj.write(config.overwriteFiles);
-			await mtl.write(config.overwriteFiles);
+			if (!isScene) {
+				await obj.write(config.overwriteFiles);
+				await mtl.write(config.overwriteFiles);
+			}
 
 			if (quality !== 0) {
 				if (isAlphaMaps) {
@@ -1382,6 +1388,32 @@ class ADTExporter {
 						gl.bindBuffer(gl.ARRAY_BUFFER, null);
 					}
 				}
+			}
+
+			// Everything else is not in files of its own, so it is up to MapSceneExporter.
+			if (isScene) {
+				const files = new Map(mtl.materials.map(({ name, file }) => [name, path.join(dir, file)]));
+
+				out.type = 'ADT_GLB';
+				out.tile = {
+					id: this.tileID,
+					origin: this.origin ?? [0, 0, 0],
+					vertices: obj.verts,
+					normals,
+					uvs,
+					meshes: obj.meshes.map(({ name, triangles, matName }) => ({ name, indices: triangles, texture: files.get(matName) })),
+					chunks: rootAdt.chunks,
+					liquids: (rootAdt.liquidChunks ?? []).map((chunk, chunkIndex) => hasChunk(chunkIndex) ? chunk : undefined),
+					doodads: [...selectObjects(objAdt.models ?? [])],
+					gameObjects: [...selectObjects(gameObjects ?? [])],
+					buildings: selectObjects(objAdt.worldModels ?? []).map(model => ({
+						...model,
+						fileDataID: objAdt.wmoNames ? listfile.getByFilename(objAdt.wmoNames[objAdt.wmoOffsets[model.mwidEntry]]) : model.mwidEntry,
+						doodadSets: objAdt.getDoodadSets(model)
+					}))
+				};
+
+				return out;
 			}
 		} else {
 			const saveRawLayerTexture = async (fileDataID) => {

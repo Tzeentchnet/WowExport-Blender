@@ -131,6 +131,7 @@ class BlendExporter {
 		staging.set_area({
 			directory: constants.BLENDER.STAGING_DIR,
 			files: this.stagedFiles,
+			reads_dds: true,
 			receive: (file, data) => {
 				this.stagedSize += data.length;
 				return this._send({ file, size: data.length }, data);

@@ -1905,10 +1905,11 @@
 						"type": "string",
 						"enum": [
 							"BLEND",
+							"GLB",
 							"OBJ",
 							"RAW"
 						],
-						"description": "BLEND has everything in one file for each tile, and requires Blender 5.0 or newer. OBJ has the terrain, with a .csv file for where to place the other models. RAW are the files of the game."
+						"description": "BLEND has everything in one file for each tile, and requires Blender 5.0 or newer. GLB has too, for any other software, but with simple materials and without foliage and collision. OBJ has the terrain, with a .csv file for where to place the other models. RAW are the files of the game."
 					},
 					"terrain_textures": {
 						"type": "string",
@@ -1922,7 +1923,7 @@
 							"BAKED_8K",
 							"BAKED_16K"
 						],
-						"description": "ALPHA_MAPS looks the best, and like the game, but only works in Blender. BAKED are images of the terrain in the given size, which work everywhere. MINIMAP is a small image that also shows buildings. LOD is what the game shows in the distance. The setting of the user if left out. Not for RAW, which always has the original textures."
+						"description": "ALPHA_MAPS looks the best, and like the game, but only works in Blender and not for GLB. BAKED are images of the terrain in the given size, which work everywhere. MINIMAP is a small image that also shows buildings. LOD is what the game shows in the distance. The setting of the user if left out. Not for RAW, which always has the original textures."
 					},
 					"units": {
 						"type": "string",
@@ -1930,7 +1931,7 @@
 							"yards",
 							"metres"
 						],
-						"description": "Units of BLEND files. The others always have those of the game, which are yards. The setting of the user if left out."
+						"description": "Units of BLEND and GLB files. The others always have those of the game, which are yards. The setting of the user if left out."
 					},
 					"front": {
 						"type": "string",
@@ -1939,7 +1940,7 @@
 							"+Y",
 							"-Y"
 						],
-						"description": "Turns BLEND files the same way as models which are exported with this front, so that they fit. The game has +X, where north is at -Y in Blender. With +Y it is at +X, and with -Y at -X. The setting of the user if left out."
+						"description": "Turns BLEND and GLB files the same way as models which are exported with this front, so that they fit. The game has +X, where north is at -Y in Blender. With +Y it is at +X, and with -Y at -X. The setting of the user if left out."
 					},
 					"origin": {
 						"type": [
@@ -1952,7 +1953,7 @@
 						"minItems": 2,
 						"maxItems": 3,
 						"default": "world",
-						"description": "What is at the origin of BLEND files. \"world\" leaves everything where it is on the map, which can be thousands of yards away. \"tile\" is the middle of the first tile. A position such as [-9460, 62] or [-9460, 62, 56] is one of the game, like those of search_maps. Heights only change with the last one. All tiles of a call have the same origin. The result has it as a position, which makes further tiles fit if it is used for them."
+						"description": "What is at the origin of BLEND and GLB files. \"world\" leaves everything where it is on the map, which can be thousands of yards away. \"tile\" is the middle of the first tile. A position such as [-9460, 62] or [-9460, 62, 56] is one of the game, like those of search_maps. Heights only change with the last one. All tiles of a call have the same origin. The result has it as a position, which makes further tiles fit if it is used for them."
 					},
 					"folder": {
 						"type": "string",
@@ -1985,7 +1986,7 @@
 							},
 							"foliage": {
 								"type": "boolean",
-								"description": "Include grass and other small plants."
+								"description": "Include grass and other small plants. Not for GLB."
 							},
 							"liquids": {
 								"type": "boolean",
@@ -2005,11 +2006,11 @@
 							},
 							"simple_materials": {
 								"type": "boolean",
-								"description": "Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. The terrain needs baked or minimap textures for this."
+								"description": "Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. GLB files always have these. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. The terrain needs baked or minimap textures for this."
 							},
 							"collision": {
 								"type": "boolean",
-								"description": "Include collision of buildings and objects, which is in a hidden collection of BLEND files."
+								"description": "Include collision of buildings and objects, which is in a hidden collection of BLEND files. Not for GLB and RAW."
 							},
 							"related_files": {
 								"type": "boolean",
@@ -2036,7 +2037,7 @@
 		{
 			"name": "export_map_area",
 			"title": "Export a part of a map",
-			"description": "Export everything around a position on a map to a single .blend file, such as a town, no matter which tiles it is on. The position is at the origin of the file. Requires Blender 5.0 or newer. The terrain consists of squares of 33 yards, and has all that are at least partly inside of the radius, along with everything on them. Buildings are complete if a part of them is inside, and some cities are a single building. Usually takes 5 to 60 seconds. Results have the size of the files in bytes, and how many triangles, objects and materials they contain, with bounds in the units of the file and Z pointing up. Foliage does not count.",
+			"description": "Export everything around a position on a map to a single file, such as a town, no matter which tiles it is on. The position is at the origin of the file. The terrain consists of squares of 33 yards, and has all that are at least partly inside of the radius, along with everything on them. Buildings are complete if a part of them is inside, and some cities are a single building. Usually takes 5 to 60 seconds. Results have the size of the files in bytes, and how many triangles, objects and materials they contain, with bounds in the units of the file and Z pointing up. Foliage does not count.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2062,6 +2063,15 @@
 						"maximum": 500,
 						"description": "How far to go from the position, in yards. Small towns need about 100 to 150, large ones 200 to 300."
 					},
+					"format": {
+						"type": "string",
+						"enum": [
+							"BLEND",
+							"GLB"
+						],
+						"default": "BLEND",
+						"description": "BLEND requires Blender 5.0 or newer. GLB is for any other software, and has simple materials, but no foliage and collision."
+					},
 					"name": {
 						"type": "string",
 						"minLength": 1,
@@ -2079,7 +2089,7 @@
 							"BAKED_8K",
 							"BAKED_16K"
 						],
-						"description": "ALPHA_MAPS looks the best, and like the game, but only works in Blender. BAKED are images of the terrain in the given size, which work everywhere. MINIMAP is a small image that also shows buildings. LOD is what the game shows in the distance. The setting of the user if left out."
+						"description": "ALPHA_MAPS looks the best, and like the game, but only works in Blender and not for GLB. BAKED are images of the terrain in the given size, which work everywhere. MINIMAP is a small image that also shows buildings. LOD is what the game shows in the distance. The setting of the user if left out."
 					},
 					"units": {
 						"type": "string",
@@ -2129,7 +2139,7 @@
 							},
 							"foliage": {
 								"type": "boolean",
-								"description": "Include grass and other small plants."
+								"description": "Include grass and other small plants. Not for GLB."
 							},
 							"liquids": {
 								"type": "boolean",
@@ -2149,11 +2159,11 @@
 							},
 							"simple_materials": {
 								"type": "boolean",
-								"description": "Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. The terrain needs baked or minimap textures for this."
+								"description": "Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. GLB files always have these. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. The terrain needs baked or minimap textures for this."
 							},
 							"collision": {
 								"type": "boolean",
-								"description": "Include collision of buildings and objects, which is in a hidden collection of BLEND files."
+								"description": "Include collision of buildings and objects, which is in a hidden collection of BLEND files. Not for GLB and RAW."
 							}
 						},
 						"additionalProperties": false

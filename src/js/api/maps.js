@@ -12,6 +12,7 @@ const listfile = require('../casc/listfile');
 const ExportHelper = require('../casc/export-helper');
 const WDTLoader = require('../3D/loaders/WDTLoader');
 const ADTExporter = require('../3D/exporters/ADTExporter');
+const MapSceneExporter = require('../3D/exporters/MapSceneExporter');
 const WMOExporter = require('../3D/exporters/WMOExporter');
 const { select_unique_objects, select_area } = require('../3D/exporters/TileSelection');
 const TerrainSummary = require('../3D/TerrainSummary');
@@ -53,11 +54,11 @@ const TERRAIN_TEXTURES = new Map([
 	['BAKED_16K', 16384]
 ]);
 
-const MAP_FORMATS = ['BLEND', 'OBJ', 'RAW'];
-const CONVERTED_FORMATS = ['BLEND', 'OBJ'];
+const MAP_FORMATS = ['BLEND', 'GLB', 'OBJ', 'RAW'];
+const CONVERTED_FORMATS = ['BLEND', 'GLB', 'OBJ'];
 
 // those which can have other units, another front and another origin than the game.
-const PLACED_FORMATS = ['BLEND'];
+const PLACED_FORMATS = ['BLEND', 'GLB'];
 
 // which way north is for each front.
 const NORTH = { '+X': '-Y', '+Y': '+X', '-Y': '-X' };
@@ -67,13 +68,13 @@ const MAP_OPTIONS = {
 	building_doodads: { settings: ['mapsIncludeWMOSets'], formats: MAP_FORMATS, description: 'Include the furniture and decoration of buildings.' },
 	doodads: { settings: ['mapsIncludeM2'], formats: MAP_FORMATS, description: 'Include trees, rocks, fences and other objects.' },
 	game_objects: { settings: ['mapsIncludeGameObjects'], formats: CONVERTED_FORMATS, description: 'Include signposts and other objects which players can interact with. Not for RAW.' },
-	foliage: { settings: ['mapsIncludeFoliage'], formats: MAP_FORMATS, description: 'Include grass and other small plants.' },
+	foliage: { settings: ['mapsIncludeFoliage'], formats: ['BLEND', 'OBJ', 'RAW'], description: 'Include grass and other small plants. Not for GLB.' },
 	liquids: { settings: ['mapsIncludeLiquid'], formats: MAP_FORMATS, description: 'Include water and lava. For OBJ and RAW, these are described in a .json file.' },
 	holes: { settings: ['mapsIncludeHoles'], formats: CONVERTED_FORMATS, description: 'Leave out terrain where caves and cellars have their entrance. Not for RAW.' },
 	textures: { ...MODEL_OPTIONS.textures, formats: MAP_FORMATS, description: 'Include textures of buildings and objects.' },
 	alpha: MODEL_OPTIONS.alpha,
-	simple_materials: { ...MODEL_OPTIONS.simple_materials, formats: ['BLEND'], description: 'Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. The terrain needs baked or minimap textures for this.' },
-	collision: { ...MODEL_OPTIONS.collision, formats: CONVERTED_FORMATS, description: 'Include collision of buildings and objects, which is in a hidden collection of BLEND files.' },
+	simple_materials: { ...MODEL_OPTIONS.simple_materials, formats: PLACED_FORMATS, description: 'Give each surface of BLEND files a single texture and UV map, and no vertex colors, for software such as game engines. GLB files always have these. Reflections, moving textures, glows and other effects are left out, see left_out of the result. Materials which are still see-through or cut out are in see_through. The terrain needs baked or minimap textures for this.' },
+	collision: { ...MODEL_OPTIONS.collision, formats: ['BLEND', 'OBJ'], description: 'Include collision of buildings and objects, which is in a hidden collection of BLEND files. Not for GLB and RAW.' },
 	related_files: { ...MODEL_OPTIONS.related_files, description: 'Include the files which buildings and objects consist of, such as their textures and skeletons, if the format is RAW.' }
 };
 
@@ -220,10 +221,17 @@ const describe_tiles = async (selections) => {
 /**
  * Get the textures to export terrain with, as a value of the setting for them.
  * @param {string|undefined} name - One of TERRAIN_TEXTURES
+ * @param {string} format
  * @returns {number}
  */
-const get_terrain_quality = (name) => {
-	const quality = TERRAIN_TEXTURES.get(name) ?? core.view.config.exportMapQuality;
+const get_terrain_quality = (name, format) => {
+	if (name === 'ALPHA_MAPS' && format === 'GLB')
+		throw new ApiError('INVALID', 'ALPHA_MAPS cannot be used for GLB, as only Blender can blend them.');
+
+	let quality = TERRAIN_TEXTURES.get(name) ?? core.view.config.exportMapQuality;
+	if (format === 'GLB')
+		quality = MapSceneExporter.get_quality(quality);
+
 	if (quality > 0 && typeof document === 'undefined')
 		throw new ApiError('GPU_REQUIRED', 'Baked textures and minimaps can only be exported inside of the application.');
 
@@ -233,12 +241,19 @@ const get_terrain_quality = (name) => {
 const get_terrain_texture_name = quality => [...TERRAIN_TEXTURES].find(([, value]) => value === quality)?.[0];
 
 /**
- * Export a tile as an OBJ file, or as RAW if this is the format of the settings.
+ * Get the settings which decide what the exporter of tiles writes.
+ * @param {string} format
+ * @returns {object}
+ */
+const get_format_settings = format => format === 'GLB' ? MapSceneExporter.SETTINGS : { exportMapFormat: format };
+
+/**
+ * Export a tile as an OBJ file, or as something else if this is the format of the settings.
  * @param {ADTExporter} adt
  * @param {string} directory
  * @param {number} quality
  * @param {object} helper
- * @returns {Promise<{ path: string }>}
+ * @returns {Promise<{ path: string, tile?: object }>}
  */
 const export_tile = async (adt, directory, quality, helper) => {
 	const has_game_objects = core.config.exportMapFormat !== 'RAW' && core.config.mapsIncludeGameObjects;
@@ -519,10 +534,10 @@ const describe_map = {
 const TERRAIN_TEXTURES_PARAM = {
 	type: 'string',
 	enum: [...TERRAIN_TEXTURES.keys()],
-	description: 'ALPHA_MAPS looks the best, and like the game, but only works in Blender. BAKED are images of the terrain in the given size, which work everywhere. MINIMAP is a small image that also shows buildings. LOD is what the game shows in the distance. The setting of the user if left out.'
+	description: 'ALPHA_MAPS looks the best, and like the game, but only works in Blender and not for GLB. BAKED are images of the terrain in the given size, which work everywhere. MINIMAP is a small image that also shows buildings. LOD is what the game shows in the distance. The setting of the user if left out.'
 };
 
-const FRONT_PARAM = { ...MODEL_EXPORT_PARAMS.front, description: 'Turns BLEND files the same way as models which are exported with this front, so that they fit. The game has +X, where north is at -Y in Blender. With +Y it is at +X, and with -Y at -X. The setting of the user if left out.' };
+const FRONT_PARAM = { ...MODEL_EXPORT_PARAMS.front, description: 'Turns BLEND and GLB files the same way as models which are exported with this front, so that they fit. The game has +X, where north is at -Y in Blender. With +Y it is at +X, and with -Y at -X. The setting of the user if left out.' };
 
 const export_map_tiles = {
 	title: 'Export tiles of a map',
@@ -542,10 +557,10 @@ const export_map_tiles = {
 			format: {
 				type: 'string',
 				enum: MAP_FORMATS,
-				description: 'BLEND has everything in one file for each tile, and requires Blender 5.0 or newer. OBJ has the terrain, with a .csv file for where to place the other models. RAW are the files of the game.'
+				description: 'BLEND has everything in one file for each tile, and requires Blender 5.0 or newer. GLB has too, for any other software, but with simple materials and without foliage and collision. OBJ has the terrain, with a .csv file for where to place the other models. RAW are the files of the game.'
 			},
 			terrain_textures: { ...TERRAIN_TEXTURES_PARAM, description: TERRAIN_TEXTURES_PARAM.description + ' Not for RAW, which always has the original textures.' },
-			units: { ...MODEL_EXPORT_PARAMS.units, description: 'Units of BLEND files. The others always have those of the game, which are yards. The setting of the user if left out.' },
+			units: { ...MODEL_EXPORT_PARAMS.units, description: 'Units of BLEND and GLB files. The others always have those of the game, which are yards. The setting of the user if left out.' },
 			front: FRONT_PARAM,
 			origin: {
 				type: ['string', 'array'],
@@ -553,7 +568,7 @@ const export_map_tiles = {
 				minItems: 2,
 				maxItems: 3,
 				default: 'world',
-				description: 'What is at the origin of BLEND files. "world" leaves everything where it is on the map, which can be thousands of yards away. "tile" is the middle of the first tile. A position such as [-9460, 62] or [-9460, 62, 56] is one of the game, like those of search_maps. Heights only change with the last one. All tiles of a call have the same origin. The result has it as a position, which makes further tiles fit if it is used for them.'
+				description: 'What is at the origin of BLEND and GLB files. "world" leaves everything where it is on the map, which can be thousands of yards away. "tile" is the middle of the first tile. A position such as [-9460, 62] or [-9460, 62, 56] is one of the game, like those of search_maps. Heights only change with the last one. All tiles of a call have the same origin. The result has it as a position, which makes further tiles fit if it is used for them.'
 			},
 			folder: FOLDER_PARAM,
 			overwrite: OVERWRITE_PARAM,
@@ -571,18 +586,19 @@ const export_map_tiles = {
 
 		const map = find_map(params.map);
 		const { names: wanted, tiles, get_error } = await get_wanted_tiles(map, params.tiles);
-		const quality = format === 'RAW' ? 0 : get_terrain_quality(params.terrain_textures);
+		const quality = format === 'RAW' ? 0 : get_terrain_quality(params.terrain_textures, format);
 		const exporters = new Map(wanted.filter(tile => tiles.has(tile)).map(tile => [tile, new ADTExporter(map.id, map.directory, tiles.get(tile))]));
 
 		const asked_origin = get_origin(params.origin, exporters.keys().next().value);
 		const origin = PLACED_FORMATS.includes(format) ? asked_origin : undefined;
 
-		// shared by all tiles, as they often have the same buildings.
+		// shared by all tiles, as they often have the same buildings and textures.
 		WMOExporter.clearCache();
+		const scenes = new MapSceneExporter();
 
 		try {
 			// for OBJ files, whatever imports them knows which objects are in several tiles.
-			const selections = format === 'BLEND' ? await select_unique_objects([...exporters.values()]) : null;
+			const selections = PLACED_FORMATS.includes(format) ? await select_unique_objects([...exporters.values()]) : null;
 
 			const report = await export_items(params, wanted, tile => ({ tile }), context, async (tile, session) => {
 				const adt = exporters.get(tile);
@@ -590,29 +606,33 @@ const export_map_tiles = {
 					throw get_error(tile);
 
 				const base = path.join('maps', map.directory, format === 'RAW' ? map.directory + '_' + tile : 'adt_' + tile);
-				const out = session.claim(base + { BLEND: '.blend', OBJ: '.obj', RAW: '.adt' }[format]);
+				const out = session.claim(base + { BLEND: '.blend', GLB: '.glb', OBJ: '.obj', RAW: '.adt' }[format]);
 
 				adt.setSelection(selections?.get(adt));
 				if (origin !== undefined)
 					adt.setOrigin(origin);
 
+				const write = directory => export_tile(adt, directory, quality, session.helper);
 				if (format === 'BLEND')
-					await session.blend.export(out, '.obj', session.helper, staged => export_tile(adt, path.dirname(staged), quality, session.helper), origin);
+					await session.blend.export(out, '.obj', session.helper, staged => write(path.dirname(staged)), origin);
+				else if (format === 'GLB')
+					await scenes.export(out, session.helper, write);
 				else
-					await export_tile(adt, path.dirname(out), quality, session.helper);
+					await write(path.dirname(out));
 
 				if (!session.helper.isCancelled())
 					await session.export_paths?.writeLine('ADT_' + format + ':' + out);
 			}, {
 				available_options: MAP_OPTIONS,
-
-				// this also decides what the exporter writes.
-				settings: { exportMapFormat: format }
+				settings: get_format_settings(format)
 			});
 
 			const { units, front, options, ignored_options = [] } = get_export_options(params, MAP_OPTIONS, PLACED_FORMATS);
 			if (asked_origin !== origin)
 				ignored_options.push('origin');
+
+			if (format === 'GLB')
+				options.simple_materials = true;
 
 			return {
 				map: map.directory,
@@ -620,7 +640,7 @@ const export_map_tiles = {
 				terrain_textures: format === 'RAW' ? undefined : get_terrain_texture_name(quality),
 				units,
 				front,
-				north: format === 'BLEND' ? NORTH[front] : undefined,
+				north: PLACED_FORMATS.includes(format) ? NORTH[front] : undefined,
 				origin: origin ?? [0, 0, 0],
 				options,
 				ignored_options: ignored_options.length > 0 ? ignored_options : undefined
@@ -634,7 +654,7 @@ const export_map_tiles = {
 const export_map_area = {
 	title: 'Export a part of a map',
 	changes: 'files',
-	description: 'Export everything around a position on a map to a single .blend file, such as a town, no matter which tiles it is on. The position is at the origin of the file. Requires Blender 5.0 or newer. The terrain consists of squares of 33 yards, and has all that are at least partly inside of the radius, along with everything on them. Buildings are complete if a part of them is inside, and some cities are a single building. Usually takes 5 to 60 seconds. ' + CONTENTS_DESCRIPTION + ' Foliage does not count.',
+	description: 'Export everything around a position on a map to a single file, such as a town, no matter which tiles it is on. The position is at the origin of the file. The terrain consists of squares of 33 yards, and has all that are at least partly inside of the radius, along with everything on them. Buildings are complete if a part of them is inside, and some cities are a single building. Usually takes 5 to 60 seconds. ' + CONTENTS_DESCRIPTION + ' Foliage does not count.',
 	params: {
 		type: 'object',
 		properties: {
@@ -644,10 +664,16 @@ const export_map_area = {
 				description: 'Position in the game, such as that of a place from search_maps. The third number is the height, which is 0 if left out. Files which are exported with the same position fit together, and so do tiles of export_map_tiles which have it as their origin.'
 			},
 			radius: { ...RADIUS_PARAM, description: 'How far to go from the position, in yards. Small towns need about 100 to 150, large ones 200 to 300.' },
+			format: {
+				type: 'string',
+				enum: PLACED_FORMATS,
+				default: 'BLEND',
+				description: 'BLEND requires Blender 5.0 or newer. GLB is for any other software, and has simple materials, but no foliage and collision.'
+			},
 			name: { type: 'string', minLength: 1, description: 'Name of the file, such as goldshire. It is named after the position if left out.' },
 			terrain_textures: TERRAIN_TEXTURES_PARAM,
 			units: { ...MODEL_EXPORT_PARAMS.units, description: 'Units of the file. The radius and position are always in yards, like in the game. The setting of the user if left out.' },
-			front: { ...FRONT_PARAM, description: FRONT_PARAM.description.replace('BLEND files', 'the file') },
+			front: { ...FRONT_PARAM, description: FRONT_PARAM.description.replace('BLEND and GLB files', 'the file') },
 			folder: FOLDER_PARAM,
 			overwrite: OVERWRITE_PARAM,
 			options: get_options_param(MAP_AREA_OPTIONS)
@@ -658,9 +684,9 @@ const export_map_area = {
 	run: async (params, context) => {
 		await load_data(context);
 
-		const format = 'BLEND';
+		const { format } = params;
 		const map = find_map(params.map);
-		const quality = get_terrain_quality(params.terrain_textures);
+		const quality = get_terrain_quality(params.terrain_textures, format);
 		const [x, y, height = 0] = params.position;
 
 		const name = ExportHelper.sanitizeFilename(params.name ?? 'area_' + Math.round(x) + '_' + Math.round(y)).trim();
@@ -678,32 +704,40 @@ const export_map_area = {
 				adt.setOrigin(origin);
 			}
 
-			const { results, exported, failed, ...report } = await export_items({ ...params, format }, [name], name => ({ name }), context, async (name, session) => {
-				const out = session.claim(path.join('maps', map.directory, name + '.blend'));
-
-				await session.blend.export(out, '.obj', session.helper, async staged => {
-					const sources = [];
+			const { results, exported, failed, ...report } = await export_items(params, [name], name => ({ name }), context, async (name, session) => {
+				const out = session.claim(path.join('maps', map.directory, name + '.' + format.toLowerCase()));
+				const write = async (directory) => {
+					const tiles = [];
 					for (const adt of exporters) {
-						const { path: source } = await export_tile(adt, path.dirname(staged), quality, session.helper) ?? {};
+						const tile = await export_tile(adt, directory, quality, session.helper);
 						if (session.helper.isCancelled())
 							break;
 
-						sources.push(source);
+						tiles.push(tile);
 					}
 
-					return sources;
-				}, origin);
+					return tiles;
+				};
+
+				if (format === 'GLB')
+					await new MapSceneExporter().export(out, session.helper, write);
+				else
+					await session.blend.export(out, '.obj', session.helper, async staged => (await write(path.dirname(staged))).map(({ path: source }) => source), origin);
 
 				if (!session.helper.isCancelled())
-					await session.export_paths?.writeLine('ADT_BLEND:' + out);
+					await session.export_paths?.writeLine('ADT_' + format + ':' + out);
 			}, {
 				available_options: MAP_AREA_OPTIONS,
-				settings: { exportMapFormat: format }
+				settings: get_format_settings(format)
 			});
 
 			const [result] = results;
 			if (result?.error)
 				throw result.error;
+
+			const { options, ...export_options } = get_export_options(params, MAP_AREA_OPTIONS, PLACED_FORMATS);
+			if (format === 'GLB')
+				options.simple_materials = true;
 
 			return {
 				map: map.directory,
@@ -712,7 +746,8 @@ const export_map_area = {
 				tiles: exporters.map(adt => adt.tileID),
 				radius: params.radius,
 				terrain_textures: get_terrain_texture_name(quality),
-				...get_export_options({ ...params, format }, MAP_AREA_OPTIONS, PLACED_FORMATS),
+				...export_options,
+				options,
 				north: NORTH[params.front ?? core.view.config.exportFront],
 				origin
 			};

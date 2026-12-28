@@ -125,6 +125,37 @@ for path in paths:
     }), flush=True)
 `;
 
+// lists where the objects of maps are, along with their size.
+const LIST_IMPORTED = `
+import json, sys
+import bpy
+import numpy as np
+
+directory, glb, blend = sys.argv[sys.argv.index('--') + 1:]
+sys.path.insert(0, directory)
+
+from wow_export.importer import Importer, ImportSettings
+
+
+def list_placed():
+    bpy.context.view_layer.update()
+    placed = []
+    for obj in bpy.data.objects:
+        name = obj.get('wow_placement_id') or (obj.get('wow_game_object_id') and f"game object {obj['wow_game_object_id']}")
+        if name and obj.type == 'MESH' and obj.data.vertices:
+            corners = np.array([obj.matrix_world @ vertex.co for vertex in obj.data.vertices])
+            placed.append((name, {'triangles': len(obj.data.loop_triangles) or sum(len(face.vertices) - 2 for face in obj.data.polygons), 'corners': [*corners.min(0).tolist(), *corners.max(0).tolist()]}))
+
+    print('PLACED ' + json.dumps(placed), flush=True)
+
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+Importer(ImportSettings()).import_file(glb)
+list_placed()
+bpy.ops.wm.open_mainfile(filepath=blend, load_ui=False)
+list_placed()
+`;
+
 describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' }, () => {
 	let core;
 	let call;
@@ -958,6 +989,68 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.equal(report.exported, 2);
 		assert.deepEqual(report.results.map(result => result.files.items), [['maps/azeroth/adt_31_49.blend'], ['maps/azeroth/adt_32_49.blend']]);
 		assert.deepEqual(get_missing_files(report), []);
+	});
+
+	test('map tiles are exported to .glb files, where objects share their models', async () => {
+		const options = { building_doodads: true, game_objects: true, liquids: true, foliage: true, collision: true };
+		const params = { map: 'azeroth', format: 'GLB', terrain_textures: 'LOD', options };
+		const report = await call('export_map_tiles', { ...params, tiles: [TILE], origin: 'tile', folder: 'glb_map' });
+
+		const [{ output, files, contents, ok }] = report.results;
+		assert.deepEqual([ok, files.items], [true, ['maps/azeroth/adt_31_49.glb']]);
+		assert.deepEqual([report.north, report.options.simple_materials, report.ignored_options], ['-Y', true, ['foliage', 'collision']]);
+
+		const { nodes, meshes, materials, images } = read_glb(path.join(report.directory, files.items[0]));
+		assert.equal(path.basename(output), 'adt_31_49.glb');
+		assert.deepEqual(nodes[0].extras, { wow_origin: report.origin });
+		assert.deepEqual(nodes[0].children.map(index => nodes[index].name), ['Terrain', 'Liquids', 'Buildings', 'Doodads', 'Game Objects']);
+
+		const used = nodes.flatMap(({ mesh }) => mesh ?? []);
+		assert.equal(used.length, contents.objects);
+		assert.equal(new Set(used).size, meshes.length);
+		assert.ok(meshes.length * 5 < used.length);
+		assert.equal(materials.length, contents.materials);
+		assert.equal(new Set(images.map(({ name }) => name.toLowerCase())).size, images.length);
+
+		// everything is there, except for models which are nothing but effects.
+		const ids = nodes.flatMap(({ extras }) => extras?.wow_placement_id ?? extras?.wow_game_object_id ?? []);
+		const { buildings, doodads, game_objects } = (await call('describe_map', { map: 'azeroth', tiles: [TILE] })).tiles.items[0];
+		assert.equal(new Set(ids).size, ids.length);
+		assert.ok(ids.length <= buildings + doodads + game_objects && ids.length > 0.98 * (buildings + doodads + game_objects));
+
+		await assert.rejects(call('export_map_tiles', { ...params, tiles: [TILE], terrain_textures: 'ALPHA_MAPS' }), { code: 'INVALID' });
+
+		// this is what the user chose for .blend files, which has to be baked for these.
+		core.view.config.exportMapQuality = -1;
+		await assert.rejects(call('export_map_tiles', { ...params, tiles: [TILE], terrain_textures: undefined }), { code: 'GPU_REQUIRED' });
+		core.view.config.exportMapQuality = 4096;
+	});
+
+	test('parts of a map are the same in .glb and .blend files', async t => {
+		const [install] = await require_source('blender').find_supported_installations();
+		if (install === undefined)
+			return t.skip('Blender 5.0 or newer is not installed');
+
+		const options = { building_doodads: true, game_objects: true, liquids: true, foliage: false, collision: false, simple_materials: true };
+		const params = { map: 'kalimdor', position: [-7177, -3785, 8.4], radius: 60, name: 'town', units: 'metres', front: '-Y', terrain_textures: 'LOD', options };
+		const [glb, blend] = [await call('export_map_area', { ...params, format: 'GLB' }), await call('export_map_area', { ...params, format: 'BLEND' })];
+
+		assert.deepEqual([glb, blend].map(({ output }) => path.basename(output)), ['town.glb', 'town.blend']);
+		assert.equal(glb.contents.objects, blend.contents.objects);
+		for (const corner of ['min', 'max'])
+			assert.ok(glb.contents.bounds[corner].every((value, i) => Math.abs(value - blend.contents.bounds[corner][i]) < 0.01));
+
+		// Blender itself reads them, also with the extension, and removes nothing but repeated triangles.
+		const args = ['--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', LIST_IMPORTED, '--', path.join(ROOT, 'addons', 'blender'), glb.output, blend.output];
+		const { stdout } = await promisify(execFile)(install.executable, args, { maxBuffer: 64 * 1024 * 1024 });
+		const [imported, created] = stdout.split('\n').filter(line => line.startsWith('PLACED ')).map(line => new Map(JSON.parse(line.substring(7))));
+
+		assert.ok(created.size > 100);
+		assert.deepEqual([...imported.keys()].sort(), [...created.keys()].sort());
+		for (const [id, { triangles, corners }] of created) {
+			assert.equal(imported.get(id).triangles, triangles);
+			assert.ok(corners.every((value, i) => Math.abs(value - imported.get(id).corners[i]) < 0.001), id + ' is not in the same place');
+		}
 	});
 
 	test('the ground looks the same in Blender with a single alpha map for the tile', async t => {
