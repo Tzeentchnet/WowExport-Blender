@@ -6,7 +6,9 @@
  */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
@@ -40,4 +42,42 @@ test('property lists only lose what is removed from them', async () => {
 
 	assert.equal(set_plist_string(kept, 'Version', '0.3.4'), kept.replace('141.0', '0.3.4'));
 	assert.throws(() => set_plist_string(kept, 'Missing', ''), /Missing/);
+});
+
+test('builds do not have the name of who made them', async () => {
+	const { check_private_paths, get_cargo_args, get_tar_args } = await import('../build/private-paths.js');
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wowexport-private-'));
+
+	try {
+		const file = path.join(dir, 'file');
+		const windows = 'C:\\Users\\Some Name';
+		const check = async (data, dirs) => {
+			fs.writeFileSync(file, data);
+			await check_private_paths(file, dirs);
+		};
+
+		await check('at /home/other/file.rs', ['/home/name']);
+		await assert.rejects(check('at /home/name/file.rs', ['/other', '/home/name']), /includes the path \/home\/name/);
+		await assert.rejects(check('c:\\users\\some name\\file.pdb', [windows]), /includes/);
+		await assert.rejects(check(JSON.stringify(windows + '\\file.js'), [windows]), /includes/);
+		await assert.rejects(check(Buffer.from('\0' + windows, 'utf16le'), [windows]), /includes/);
+
+		// the folder of the build is often inside of the one of the user, and has to come last to be used.
+		const [, flags] = get_cargo_args('some-target', ['/home/name', '/home/name/app']);
+		assert.equal(flags, 'target.some-target.rustflags=["--remap-path-prefix=/home/name=~","--remap-path-prefix=/home/name/app=."]');
+
+		// tar archives have blocks of 512 bytes, and the owner of each file is at a fixed position of the first one.
+		const archive = path.join(dir, 'archive.tar');
+		const tar = args => execFileSync('tar', args, { cwd: dir, encoding: 'utf8' });
+		tar([...get_tar_args(tar(['--version'])), '-cf', 'archive.tar', 'file']);
+		const headers = fs.readFileSync(archive, 'latin1').match(/[^]{512}/g).filter(block => block.slice(257, 262) === 'ustar');
+		assert.ok(headers.length > 0);
+
+		for (const header of headers) {
+			assert.match(header.slice(108, 124), /^[0 \0]+$/);
+			assert.match(header.slice(265, 329), /^\0+$/);
+		}
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
 });

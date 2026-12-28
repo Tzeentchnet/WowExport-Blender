@@ -22,6 +22,9 @@
           "msvs_settings": {
             "VCCLCompilerTool": {
               "ExceptionHandling": 1
+            },
+            "VCLinkerTool": {
+              "GenerateDebugInformation": "false"
             }
           }
         }],

@@ -15,6 +15,7 @@ import rcedit from 'rcedit';
 import crypto from 'node:crypto';
 import { log, log_color } from './build/log.js';
 import { remove_plist_keys, set_plist_string } from './build/plist.js';
+import { check_private_paths, get_cargo_args } from './build/private-paths.js';
 
 const argv = process.argv.splice(2);
 
@@ -123,11 +124,12 @@ const compileHelper = async (name, config, dir, version) => {
 	};
 
 	await prepareRustTarget(config.target, run);
-	run('cargo', 'build', '--release', '--locked', '--package', name, '--target', config.target, '--target-dir', CARGO_DIR);
+	run('cargo', 'build', '--release', '--locked', '--package', name, '--target', config.target, '--target-dir', CARGO_DIR, ...get_cargo_args(config.target));
 
 	await fs.mkdir(dir, { recursive: true });
 	await fs.copyFile(path.join(CARGO_DIR, config.target, 'release', config.out), output);
 	await fs.chmod(output, 0o755);
+	await check_private_paths(output);
 
 	if (config.rcedit) {
 		const placeholders = { year: new Date().getFullYear() };
@@ -387,6 +389,9 @@ const deflateBuffer = util.promisify(zlib.deflate);
 				await fs.mkdir(path.dirname(targetPath), { recursive: true });
 				const func = map.clone ? fs.copyFile : fs.rename;
 				await func(map.source, targetPath);
+
+				if (build.updateBundle && targetPath.endsWith('.node'))
+					await check_private_paths(targetPath);
 			}
 		}
 
@@ -515,8 +520,10 @@ const deflateBuffer = util.promisify(zlib.deflate);
 				}
 			});
 
-			for (const output of out_build.outputs)
+			for (const output of out_build.outputs) {
+				await check_private_paths(output.path);
 				log.success('Created bundle *%s*', output.hash);
+			}
 		}
 
 		if (sourceType === 'CLONE' || isBundle) {

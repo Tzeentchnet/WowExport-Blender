@@ -12,6 +12,7 @@ import zlib from 'node:zlib';
 import fs from 'node:fs/promises';
 import manifest from './package.json';
 import AdmZip from 'adm-zip';
+import { get_tar_args } from './build/private-paths.js';
 
 const BUILD_DIR = path.join(__dirname, 'bin');
 const PUBLISH_DIR = path.join(__dirname, 'publish');
@@ -91,9 +92,11 @@ async function create_archive(source_dir, archive_path, is_windows) {
 		zip.addLocalFolder(source_dir);
 		zip.writeZip(archive_path);
 	} else {
+		const version = Bun.spawnSync({ cmd: ['tar', '--version'] }).stdout.toString();
 		const proc = Bun.spawn({
 			cmd: [
 				'tar',
+				...get_tar_args(version),
 				'-czf',
 				archive_path,
 				'-C',
