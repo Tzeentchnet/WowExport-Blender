@@ -163,6 +163,7 @@ module.exports = {
 			<div>
 				<h1>Path Separator Format</h1>
 				<p>Sets the path separator format used in exported files.</p>
+				<p>Relative paths in MTL files always use POSIX, as Blender needs this. It works on Windows as well.</p>
 				<ul class="ui-multi-button" id="export-meta-multi">
 					<li :class="{ selected: $core.view.configEdit.pathFormat == 'win32' }" @click.stop="$core.view.configEdit.pathFormat = 'win32'">Windows</li>
 					<li :class="{ selected: $core.view.configEdit.pathFormat == 'posix' }" @click.stop="$core.view.configEdit.pathFormat = 'posix'">POSIX</li>

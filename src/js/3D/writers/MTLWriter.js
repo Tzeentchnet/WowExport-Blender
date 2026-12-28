@@ -10,6 +10,7 @@ const path = require('path');
 const generics = require('../../generics');
 const FileWriter = require('../../file-writer');
 const core = require('../../core');
+const ExportHelper = require('../../casc/export-helper');
 
 class MTLWriter {
 	/**
@@ -60,10 +61,9 @@ class MTLWriter {
 			await writer.writeLine('newmtl ' + material.name);
 			await writer.writeLine('illum 1');
 
-			let materialFile = material.file;
-			if (useAbsolute)
-				materialFile = path.resolve(mtlDir, materialFile);
-
+			// Blender does not find textures in other folders with the separators of Windows. The
+			// others work everywhere, so this does not depend on the setting for them.
+			const materialFile = useAbsolute ? path.resolve(mtlDir, material.file) : ExportHelper.win32ToPosix(material.file);
 			await writer.writeLine('map_Kd ' + materialFile);
 		}
 

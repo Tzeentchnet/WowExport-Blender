@@ -6,6 +6,7 @@
 - Added `Show unknown creatures` to the settings, to find all other creatures by their display ID. This includes the guards of Stormwind in Classic, for example. See KB016 in the help for how to find these IDs.
 - Fixed buildings, trees and other objects which are tilted being turned the wrong way in the map viewer. AI assistants also missed sounds of rooms in tilted buildings when looking for them by position. Exports were not affected.
 - Fixed walls, roofs and floors of many newer buildings having wrong textures in Blender, such as stripes on the towers of Silvermoon City. This affected OBJ, glTF and GLB files of everything since Dragonflight which blends several textures, but not .blend files. Export them again and update the Blender extension for this.
+- Fixed pink textures of OBJ files from Windows in Blender, if you import them without the Blender extension. This affected all textures in other folders, such as those of helmets, weapons and buildings. Export them again for this.
 - Fixed glTF files with `Simple Materials` having textures next to them which they do not use.
 - Fixed wrong ground textures in the Blender extension for map tiles exported with `Split Alpha Maps` disabled. They now look the same as those exported with it.
 - Fixed thin dark lines between map tiles in the Blender extension if they have baked textures.
