@@ -278,50 +278,56 @@ function find_keyframe(timestamps, time) {
 }
 
 /**
- * compute model matrix from placement data, for both doodads (MDDF) and buildings (MODF).
- * position is in WoW global coords [X, Y_up, Z]:
- *   position[0] = WoW X (horizontal), position[1] = WoW Y (altitude), position[2] = WoW Z (horizontal)
- * viewer (MCNK-derived) coords:
- *   viewer_x = MAP_COORD_BASE - WoW_X, viewer_y = WoW_Y, viewer_z = MAP_COORD_BASE - WoW_Z
- * rotation order: Ry * Rx * Rz (degrees), scale: uint16 (1024 = 1.0)
+ * multiply two quaternions: the result turns something by b, and then by a
+ * @param {number[]} a
+ * @param {number[]} b
+ * @returns {number[]}
+ */
+function quat_multiply([ax, ay, az, aw], [bx, by, bz, bw]) {
+	return [
+		aw * bx + ax * bw + ay * bz - az * by,
+		aw * by - ax * bz + ay * bw + az * bx,
+		aw * bz + ax * by - ay * bx + az * bw,
+		aw * bw - ax * bx - ay * by - az * bz
+	];
+}
+
+/**
+ * get where something is on a map from its placement data, for both doodads (MDDF) and buildings (MODF).
+ * positions are measured from the north-western corner of the map, towards the east and south, with the height
+ * in between. rotations are in degrees: first the third one around X, then the first one around -Z and
+ * then the second one around Y. the bounds of tilted buildings in the files of the game only fit this order.
+ * @param {number[]} position
+ * @param {number[]} rotation
+ * @param {number} scale - 1024 is the size of the model
+ * @returns {{ translation: number[], rotation: number[], scale: number }}
+ */
+function get_placement(position, rotation, scale) {
+	const turn = (degrees, axis) => {
+		const half = degrees * DEG_TO_RAD / 2;
+		return [0, 1, 2].map(i => i === axis ? Math.sin(half) : 0).concat(Math.cos(half));
+	};
+
+	const [x, y, z] = rotation;
+	return {
+		translation: [MAP_COORD_BASE - position[0], position[1], MAP_COORD_BASE - position[2]],
+		rotation: quat_multiply(quat_multiply(turn(y + 90, 1), turn(-x, 2)), turn(z, 0)),
+		scale: scale / 1024
+	};
+}
+
+/**
+ * compute model matrix from placement data, see get_placement().
  * @param {number[]} position
  * @param {number[]} rotation
  * @param {number} scale
  * @returns {Float32Array}
  */
 function get_placement_matrix(position, rotation, scale) {
-	const s = scale / 1024;
-	const ax = rotation[0] * DEG_TO_RAD;
-	const ay = (rotation[1] - 90) * DEG_TO_RAD;
-	const az = rotation[2] * DEG_TO_RAD;
-
-	const ca = Math.cos(ax), sa = Math.sin(ax);
-	const cb = Math.cos(ay), sb = Math.sin(ay);
-	const cc = Math.cos(az), sc = Math.sin(az);
-
-	// R = Ry * Rx * Rz
-	const r00 = cb * cc + sa * sb * sc;
-	const r01 = -cb * sc + sa * sb * cc;
-	const r02 = ca * sb;
-	const r10 = ca * sc;
-	const r11 = ca * cc;
-	const r12 = -sa;
-	const r20 = -sb * cc + sa * cb * sc;
-	const r21 = sb * sc + sa * cb * cc;
-	const r22 = ca * cb;
-
-	const px = position[0];
-	const py = position[1];
-	const pz = position[2];
-
-	// column-major; rows 0/2 negated for axis inversion (MAP_COORD_BASE - value)
-	const mat = new Float32Array(16);
-	mat[0]  = -s * r00;  mat[4]  = -s * r01;  mat[8]  = -s * r02;  mat[12] = MAP_COORD_BASE - px;
-	mat[1]  =  s * r10;  mat[5]  =  s * r11;  mat[9]  =  s * r12;  mat[13] = py;
-	mat[2]  = -s * r20;  mat[6]  = -s * r21;  mat[10] = -s * r22;  mat[14] = MAP_COORD_BASE - pz;
-	mat[3]  = 0;          mat[7]  = 0;          mat[11] = 0;          mat[15] = 1;
-
-	return mat;
+	const placement = get_placement(position, rotation, scale);
+	const matrix = new Float32Array(16);
+	mat4_from_quat_trs(matrix, placement.translation, placement.rotation, Array(3).fill(placement.scale));
+	return matrix;
 }
 
 module.exports = {
@@ -335,6 +341,8 @@ module.exports = {
 	mat4_from_euler_trs,
 	lerp,
 	quat_slerp,
+	quat_multiply,
 	find_keyframe,
+	get_placement,
 	get_placement_matrix
 };
