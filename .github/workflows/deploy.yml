@@ -21,10 +21,7 @@ jobs:
             os: windows-latest
           - platform: linux-x64
             os: ubuntu-22.04
-          # copies of up to 0.3.4 look for osx-arm64, but macOS does not let them install updates.
-          - platform: osx-arm64
-            update: macos-arm64 # same as in build.json
-            os: macos-latest
+          # those for macOS are made by hand, see "Releasing" in CONTRIBUTING.md.
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -56,7 +53,7 @@ jobs:
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: publish/${{ matrix.platform }}/update
-          asset_name: update-${{ matrix.update || matrix.platform }}
+          asset_name: update-${{ matrix.platform }}
           tag: ${{ github.ref }}
       - name: Upload update.json file
         id: upload-manifest
@@ -64,7 +61,7 @@ jobs:
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: publish/${{ matrix.platform }}/update.json
-          asset_name: update-${{ matrix.update || matrix.platform }}.json
+          asset_name: update-${{ matrix.platform }}.json
           tag: ${{ github.ref }}
       - name: Upload package
         id: upload-package

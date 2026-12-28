@@ -85,6 +85,21 @@ bun ./build.js <BUILD1> <BUILD2> ...
 2. Create an image of each, and add the new version to their names, such as `docs/whats-new-0.3.3.webp` and `docs/behind-the-scenes-0.3.3.webp`. Keep the images of earlier versions. They are 1000x560 with a device scale factor of 2, and not included in builds.
 3. Show the new images at the top of the README, and later in the notes of the release.
 4. Set the version in `package.json`, and replace `Unreleased` in `CHANGELOG.md` with it and the date.
+5. Push a tag with the version. GitHub then builds the files for Windows and Linux, and creates the release.
+6. Build the files for macOS on a Mac, and add them to the release:
+
+```bash
+bun install
+bun build.js osx-arm64
+bun publish.js osx-arm64
+
+cd publish/osx-arm64
+mv update update-macos-arm64
+mv update.json update-macos-arm64.json
+gh release upload <TAG> *-<TAG>.tar.gz update-macos-arm64 update-macos-arm64.json --repo Tzeentchnet/WowExport-Blender
+```
+
+> **Note**: The update files have to be named like this. Copies of 0.3.4 and older look for `osx-arm64` instead, and do not start again after installing an update.
 
 ## Testing (Developers Only)
 `npm test` runs the tests in `tests` with Node.js, without starting the application:

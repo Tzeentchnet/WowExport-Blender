@@ -17,12 +17,15 @@ test('updates are published with the name that builds look for', () => {
 	const { builds } = JSON.parse(fs.readFileSync(path.join(ROOT, 'build.json'), 'utf8'));
 	const workflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'deploy.yml'), 'utf8');
 
-	const published = [...workflow.matchAll(/- platform: (\S+)\s+(?:update: (\S+))?/g)].map(([, platform, update]) => [platform, update ?? platform]);
-	const wanted = builds.filter(build => build.updateBundle).map(build => [build.name, build.updateBundle.name ?? build.name]);
+	const guide = fs.readFileSync(path.join(ROOT, 'CONTRIBUTING.md'), 'utf8');
+
+	// those for macOS are added to releases by hand.
+	const published = [...workflow.matchAll(/- platform: (\S+)/g), ...guide.matchAll(/^mv update\.json update-(\S+)\.json/gm)].map(([, name]) => name);
+	const wanted = builds.filter(build => build.updateBundle).map(build => build.updateBundle.name ?? build.name);
 	assert.deepEqual(published, wanted);
 
 	// copies of up to 0.3.4 look for this, but macOS blocks what they download and they never start again.
-	assert.ok(!published.some(([, update]) => update === 'osx-arm64'));
+	assert.ok(!published.includes('osx-arm64'));
 });
 
 test('property lists only lose what is removed from them', async () => {
