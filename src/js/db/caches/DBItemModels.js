@@ -16,7 +16,7 @@ const DBComponentModelFileData = require('./DBComponentModelFileData');
 // maps ItemID -> Map<ItemAppearanceModifierID, ItemDisplayInfoID>
 const item_to_display_ids = new Map();
 
-// maps ItemDisplayInfoID -> { modelOptions: [[fdid, ...], ...], modelIndices: [index, ...], modelTextures: [[fdid, ...], ...], geosetGroup: [...], attachmentGeosetGroup: [...] }
+// maps ItemDisplayInfoID -> { modelOptions: [[fdid, ...], ...], modelIndices: [index, ...], modelTypes: [type, ...], modelTextures: [[fdid, ...], ...], geosetGroup: [...], attachmentGeosetGroup: [...] }
 const display_to_data = new Map();
 
 let is_initialized = false;
@@ -70,12 +70,14 @@ const initialize = async () => {
 			// store ALL file data IDs per model resource (filter by race/gender at query time)
 			const model_options = [];
 			const model_indices = [];
+			const model_types = [];
 			const model_textures = [];
 			for (const [model_index, model_res_id] of row.ModelResourcesID.entries()) {
 				if (model_res_id <= 0)
 					continue;
 
 				model_indices.push(model_index);
+				model_types.push(row.ModelType?.[model_index]);
 				model_textures.push(DBItemDisplayInfoModelMatRes.getModelTextures(display_id, model_index) ?? []);
 
 				const file_data_ids = DBModelFileData.getModelFileDataID(model_res_id);
@@ -95,6 +97,7 @@ const initialize = async () => {
 			display_to_data.set(display_id, {
 				modelOptions: model_options,
 				modelIndices: model_indices,
+				modelTypes: model_types,
 				modelTextures: model_textures,
 				geosetGroup: geoset_group,
 				attachmentGeosetGroup: attachment_geoset_group
@@ -166,6 +169,7 @@ const SHOULDER_POSITIONS = ['left', 'right'];
  * @property {number[]} models
  * @property {number[]} modelIndices - Which of the two models of the item each of them is, as one of
  * them can be missing. This decides on where it is worn, see get_attachment_id() in EquipmentSlots
+ * @property {Array<number|undefined>} modelTypes - ModelType of each of them, see there as well
  * @property {Array<Array<number|undefined>>} modelTextures
  * @property {number[]} geosetGroup
  * @property {number[]} attachmentGeosetGroup
@@ -183,6 +187,7 @@ const SHOULDER_POSITIONS = ['left', 'right'];
 const select_display_models = (display_id, data, race_id, gender_index, shoulder_position) => {
 	const models = [];
 	const model_indices = [];
+	const model_types = [];
 	const model_textures = [];
 
 	const has_character = race_id !== undefined && gender_index !== undefined;
@@ -210,6 +215,7 @@ const select_display_models = (display_id, data, race_id, gender_index, shoulder
 
 		models.push(file_data_id);
 		model_indices.push(model_index);
+		model_types.push(data.modelTypes[index]);
 		model_textures.push(data.modelTextures[index]);
 	}
 
@@ -217,6 +223,7 @@ const select_display_models = (display_id, data, race_id, gender_index, shoulder
 		ID: display_id,
 		models,
 		modelIndices: model_indices,
+		modelTypes: model_types,
 		modelTextures: model_textures,
 		geosetGroup: data.geosetGroup,
 		attachmentGeosetGroup: data.attachmentGeosetGroup

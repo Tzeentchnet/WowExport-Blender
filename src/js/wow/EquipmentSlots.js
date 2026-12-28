@@ -158,6 +158,14 @@ const SLOT_TO_ATTACHMENT = {
 	17: [ATTACHMENT_ID.HAND_LEFT, ATTACHMENT_ID.SHIELD]                             // off-hand (weapon or shield)
 };
 
+// models with one of these types in ItemDisplayInfo are worn there with any slot. The data does not
+// have these points, but they are the ones where the models fit all races: quivers have their wide
+// side on the back like swords do, and books face forward, with ribbons that hang straight down.
+const MODEL_TYPE_TO_ATTACHMENT = {
+	2: ATTACHMENT_ID.SHEATH_MAIN_HAND, // quivers of artifact bows
+	3: ATTACHMENT_ID.BELT_BUCKLE       // books of artifact maces
+};
+
 const get_slot_id_for_inventory_type = (inventory_type) => {
 	return INVENTORY_TYPE_TO_SLOT_ID[inventory_type] ?? null;
 };
@@ -174,10 +182,11 @@ const get_slot_name = (slot_id) => {
  * Get where the model of an item is attached to a character.
  * @param {number} slot_id
  * @param {number} model_index - Which of the two models of the item it is
+ * @param {number} [model_type] - ModelType of the item for this model
  * @returns {number|undefined} Undefined if it shares the skeleton of the character instead
  */
-const get_attachment_id = (slot_id, model_index) => {
-	return SLOT_TO_ATTACHMENT[slot_id]?.[model_index];
+const get_attachment_id = (slot_id, model_index, model_type) => {
+	return MODEL_TYPE_TO_ATTACHMENT[model_type] ?? SLOT_TO_ATTACHMENT[slot_id]?.[model_index];
 };
 
 const get_slot_layer = (slot_id) => {
@@ -193,6 +202,7 @@ module.exports = {
 	WMV_SLOT_TO_SLOT_ID,
 	ATTACHMENT_ID,
 	SLOT_TO_ATTACHMENT,
+	MODEL_TYPE_TO_ATTACHMENT,
 	SLOT_LAYER,
 	get_slot_id_for_inventory_type,
 	get_slot_id_for_wmv_slot,

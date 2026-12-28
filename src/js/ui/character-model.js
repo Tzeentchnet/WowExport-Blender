@@ -267,15 +267,15 @@ const load_equipment_models = async (gl_context, slot_id, entry, wearer, bones) 
 
 	for (let i = 0; i < display.models.length; i++) {
 		const file_data_id = display.models[i];
-		let attachment_id = get_attachment_id(slot_id, display.modelIndices[i]);
+		let attachment_id = get_attachment_id(slot_id, display.modelIndices[i], display.modelTypes[i]);
 		const is_attachment = attachment_id !== undefined;
 
-		// a few artifacts have a quiver or book as well, but it is not known where to wear them
+		// a few swords have the same model twice, but there is only one for each hand
 		if (slot_id === SLOT_MAIN_HAND && !is_attachment)
 			continue;
 
 		// bows held in left hand
-		if (is_bow)
+		if (is_bow && attachment_id === ATTACHMENT_ID.HAND_RIGHT)
 			attachment_id = ATTACHMENT_ID.HAND_LEFT;
 
 		try {

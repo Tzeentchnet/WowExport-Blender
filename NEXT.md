@@ -14,15 +14,10 @@ AI assistants can already find and export them, and know how loud they are, but 
 
 ## Known problems
 
-These are not fixed yet:
-
-- A few artifact weapons are missing their quiver or book, such as Thas'dorah and The Silver Hand.
+All of those which were here are fixed. The fixes will be in the next version as well.
 
 ## Notes for developers
 
 **Plans**
 - `describe_loudness()` in `src/js/api/sounds.js` decodes sounds with Web Audio, which only works in the app itself. Pictures could use the same samples, and be drawn like those of textures.
 - Only Blender puts terrain, buildings and objects together, so GLB files of map tiles need a new writer.
-
-**Known problems**
-- Quivers and books are the second model of an item for the main hand. It is not known which attachment point the game uses for them, so `load_equipment_models()` in `src/js/ui/character-model.js` skips them.

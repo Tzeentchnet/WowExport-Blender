@@ -1271,6 +1271,22 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		await assert.rejects(call('describe_characters', { race: 'nightelf', sex: 'male' }), error => error.code === 'NOT_FOUND' && error.details.suggestions.includes('Night Elf'));
 	});
 
+	test('artifact weapons have their quiver on the back and their book at the belt', async () => {
+		await call('describe_characters', { race: 'Human', sex: 'male' });
+		const ItemModels = require_source('db/caches/DBItemModels');
+		const listfile = require_source('casc/listfile');
+		const { get_attachment_id, ATTACHMENT_ID } = require_source('wow/EquipmentSlots');
+
+		const get_models = display_id => {
+			const { models, modelIndices, modelTypes } = ItemModels.getDisplayData(display_id, 1, 0);
+			return models.map((id, i) => [listfile.getByID(id).match(/[^/]+(?=_artifact)/)[0], get_attachment_id(16, modelIndices[i], modelTypes[i])]);
+		};
+
+		// Thas'dorah and The Silver Hand.
+		assert.deepEqual(get_models(155891), [['bow_1h', ATTACHMENT_ID.HAND_RIGHT], ['quiver', ATTACHMENT_ID.SHEATH_MAIN_HAND]]);
+		assert.deepEqual(get_models(158894), [['mace_2h', ATTACHMENT_ID.HAND_RIGHT], ['offhand_1h', ATTACHMENT_ID.BELT_BUCKLE]]);
+	});
+
 	test('Gilneans have eyes and hair, although some or all of their options have no textures for them', async () => {
 		const CharacterCustomization = require_source('db/caches/DBCharacterCustomization');
 		const listfile = require_source('casc/listfile');
