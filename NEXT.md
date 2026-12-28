@@ -4,9 +4,7 @@ This is what comes after 0.3.6. There is no date yet, and plans can change. What
 
 ## Music and sounds
 
-AI assistants can already find and export them, and know how loud they are, but can't listen to them. This would help them to choose:
-
-- **Pictures of sounds.** Assistants could look at up to 16 sounds at once, with their volume and pitch over time, to tell a short knock from a long rumble.
+- **Pictures of sounds.** AI assistants can't listen to sounds, but can look at up to 16 of them at once, with their volume and pitch over time, to tell a short knock from a long rumble. **This is finished, and will be in the next version.**
 
 ## Maps
 
@@ -19,5 +17,4 @@ All of those which were here are fixed. The fixes will be in the next version as
 ## Notes for developers
 
 **Plans**
-- `describe_loudness()` in `src/js/api/sounds.js` decodes sounds with Web Audio, which only works in the app itself. Pictures could use the same samples, and be drawn like those of textures.
 - Only Blender puts terrain, buildings and objects together, so GLB files of map tiles need a new writer.

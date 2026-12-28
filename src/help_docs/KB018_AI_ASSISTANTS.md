@@ -1,4 +1,4 @@
-! ai assistant claude mcp server folder directory path project cursor agent automation script llm chat maps textures icons sounds music audio ogg mp3 loudness volume silence lufs ambience voice footsteps mounts pets characters race equipment items armor weapons sets random seed units metres front origin town area game engine animations simple materials attachment points bones events triangles polygons file size ground street
+! ai assistant claude mcp server folder directory path project cursor agent automation script llm chat maps textures icons sounds music audio ogg mp3 loudness volume pitch spectrogram silence lufs ambience voice footsteps mounts pets characters race equipment items armor weapons sets random seed units metres front origin town area game engine animations simple materials attachment points bones events triangles polygons file size ground street
 # KB018: AI Assistants
 AI assistants such as Claude can use WowExport-Blender for you. Describe what you want, for example:
 
@@ -19,7 +19,7 @@ AI assistants such as Claude can use WowExport-Blender for you. Describe what yo
 - "Export every sound that Ragnaros makes."
 - "Export the names of all maps to a CSV file."
 
-They can search, look at and export models, creatures, NPCs, characters, mounts, pets and textures. They can also search and export sounds, maps and data tables. If you have the ID of a file, ask for its name, or the other way around.
+They can search, look at and export models, creatures, NPCs, characters, mounts, pets, textures and sounds. They can also search and export maps and data tables. If you have the ID of a file, ask for its name, or the other way around.
 
 ## Setting It Up
 Your assistant needs to support MCP servers on your own computer, which most of them do. Each assistant has to be set up once.
@@ -59,11 +59,12 @@ Your assistant can export directly to where you need the files, such as the fold
 - Everything you do not mention a folder for is still exported to your `Export Directory`.
 
 ## Choosing Between Several
-Names of files often do not say what something looks like. Your assistant can look at a picture of up to 16 models, skins, creatures, NPCs, characters, mounts, pets or textures at once, without exporting any. Ask it to compare them, or describe what you are looking for.
+Names of files often do not say what something looks like. Your assistant can look at a picture of up to 16 models, skins, creatures, NPCs, characters, mounts, pets, textures or sounds at once, without exporting any. Ask it to compare them, or describe what you are looking for.
 
 - Everything is shown as large as possible, so ask for the size of models if it matters.
 - Particles such as smoke and fire are not part of pictures.
 - Some models are partly light blue, as the game only decides on their textures when it uses them.
+- Sounds are shown with their volume and pitch over time. This is enough to tell a short knock from a long rumble, or speech from music, but not whether something sounds good.
 - Your assistant needs an AI model that can see images. Not all of them show you the pictures as well.
 
 ## Exporting Mounts and Pets
@@ -94,7 +95,7 @@ Sounds are exported as the original OGG and MP3 files of the game, which most pr
 - **Models**: The sounds of doors, chests and other objects, of all rooms of a building, and of the creatures with this model.
 - **Animations**: Which animations play a sound, such as the wing flaps of a gryphon. Together with the times of these events, this is what you need to use them in a game.
 
-A sound often has several files, of which the game plays a random one. Your assistant can look up how long each of them is, whether it repeats, and how loud and how high the game plays it, but can't listen to them. To choose between them yourself, search for their names in the `Audio` tab.
+A sound often has several files, of which the game plays a random one. Your assistant can look up how long each of them is, whether it repeats, and how loud and how high the game plays it. It can't listen to them, but look at pictures of their volume and pitch. To choose between them yourself, search for their names in the `Audio` tab.
 
 It also knows how loud the files themselves are, and how much silence they start and end with. Ask for this if some sounds of your game are too loud next to others, or if there is a gap when a sound repeats. Loudness is in LUFS, which most audio programs show as well: closer to 0 is louder, and 10 more sounds about twice as loud.
 

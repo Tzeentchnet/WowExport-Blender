@@ -1458,7 +1458,7 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 	});
 
 	test('pictures need the application, and are for a few items', async () => {
-		const pictures = { preview_models: { models: [{ model: MURLOC }] }, preview_creatures: { creatures: [MECHANOCAT] }, preview_characters: { characters: [{}] }, preview_textures: { textures: ['interface/icons/inv_sword_01.blp'] } };
+		const pictures = { preview_models: { models: [{ model: MURLOC }] }, preview_creatures: { creatures: [MECHANOCAT] }, preview_characters: { characters: [{}] }, preview_textures: { textures: ['interface/icons/inv_sword_01.blp'] }, preview_sounds: { sounds: ['kit:2523'] } };
 
 		for (const [name, params] of Object.entries(pictures)) {
 			await assert.rejects(call(name, params), { code: 'GPU_REQUIRED' });

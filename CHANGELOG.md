@@ -1,4 +1,5 @@
 ## Unreleased
+- Added pictures of sounds for AI assistants, as they can't listen to them. They look at the volume and pitch of up to 16 sounds at once, for example to tell a short knock from a long rumble.
 - Fixed buildings, trees and other objects which are tilted being turned the wrong way in the map viewer. AI assistants also missed sounds of rooms in tilted buildings when looking for them by position. Exports were not affected.
 - Fixed glTF files with `Simple Materials` having textures next to them which they do not use.
 - Fixed wrong ground textures in the Blender extension for map tiles exported with `Split Alpha Maps` disabled. They now look the same as those exported with it.

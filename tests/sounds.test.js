@@ -19,6 +19,9 @@ after(() => fs.rmSync(directory, { recursive: true, force: true }));
 const BufferWrapper = require_source('buffer');
 const { get_audio_info } = require_source('audio-info');
 const { measure_loudness } = require_source('audio-loudness');
+const { get_spectrum, get_peaks } = require_source('audio-spectrum');
+const { get_color, get_time_labels } = require_source('api/sound-pictures');
+const { share_room } = require_source('api/sounds');
 const { get_export_name } = require_source('ui/sound-exporter');
 const { MapBuilding, get_terrain_height } = require_source('3D/MapGround');
 
@@ -220,4 +223,74 @@ test('short sounds are measured with the silence around them', () => {
 
 	assert.equal(measure_loudness([create_tone(44100, [[-70, 1]])], 44100), undefined);
 	assert.equal(measure_loudness([new Float32Array(0)], 44100), undefined);
+});
+
+test('pitches are where they are in a sound', () => {
+	const options = { columns: 20, rows: 60, lowest: 40, highest: 16000 };
+
+	for (const sample_rate of [22050, 44100, 48000]) {
+		// 80 Hz for a second, and then 5 kHz with a tenth of its level for another one.
+		const samples = Float32Array.from({ length: 2 * sample_rate }, (_, i) => i < sample_rate ? Math.sin(2 * Math.PI * 80 * i / sample_rate) : 0.1 * Math.sin(2 * Math.PI * 5000 * i / sample_rate));
+		const levels = get_spectrum([samples], sample_rate, options);
+		const get_loudest = (column) => {
+			const rows = Array.from({ length: options.rows }, (_, row) => levels[row * options.columns + column]);
+			const level = Math.max(...rows);
+			return { level, frequency: 40 * 400 ** (1 - (rows.indexOf(level) + 0.5) / options.rows) };
+		};
+
+		for (const [column, expected, level] of [[4, 80, 0], [15, 5000, -20]]) {
+			const loudest = get_loudest(column);
+			assert_close(loudest.frequency / expected, 1, 0.15);
+			assert_close(loudest.level, level, 1.5);
+		}
+
+		// this is higher than what files with this rate can have.
+		assert.equal(levels[0] === -Infinity, sample_rate === 22050);
+	}
+
+	// channels count the same, no matter if there is one or two.
+	const tone = create_tone(48000, [[-6, 1]]);
+	const get_level = channels => Math.max(...get_spectrum(channels, 48000, options));
+	assert_close(get_level([tone]), -6, 1);
+	assert_close(get_level([tone, tone]), get_level([tone]), 0.001);
+	assert_close(get_level([tone, new Float32Array(tone.length)]), get_level([tone]) - 3, 0.1);
+	assert_close(get_level([new Float32Array(tone.length), tone]), get_level([tone]) - 3, 0.1);
+
+	assert.ok(get_spectrum([new Float32Array(0)], 48000, options).every(level => level === -Infinity));
+	assert.ok(get_spectrum([new Float32Array(1000)], 48000, options).every(level => level === -Infinity));
+});
+
+test('volume is that of the highest sample at each time', () => {
+	const round = values => [...values].map(value => Math.round(value * 100) / 100);
+	assert.deepEqual(round(get_peaks([Float32Array.of(0.1, -0.5, 0.2, 0.3), Float32Array.of(0, 0, -0.9, 0)], 2)), [0.5, 0.9]);
+
+	// very short ones have less samples than there is room for.
+	assert.deepEqual(round(get_peaks([Float32Array.of(0.1, 0.2)], 4)), [0.1, 0.1, 0.2, 0.2]);
+	assert.deepEqual(round(get_peaks([new Float32Array(0)], 2)), [0, 0]);
+});
+
+test('pictures of sounds have times and colors that can be told apart', () => {
+	const get_texts = (seconds, width = 320) => get_time_labels(seconds, width).map(({ text }) => text);
+	assert.deepEqual(get_texts(0.35), ['0 s', '0.1 s', '0.2 s', '0.3 s']);
+	assert.deepEqual(get_texts(21), ['0 s', '5 s', '10 s', '15 s', '20 s']);
+	assert.deepEqual(get_texts(200), ['0 s', '1:00', '2:00', '3:00']);
+	assert.deepEqual(get_time_labels(2, 200).map(({ position }) => position), [0, 100, 200]);
+
+	for (const seconds of [0.02, 0.35, 7, 59, 61, 400, 3000]) {
+		const labels = get_time_labels(seconds, 320);
+		assert.ok(labels.length >= 2 && labels.length <= 6, seconds + ' seconds have ' + labels.length);
+	}
+
+	const get_brightness = level => get_color(level).reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
+	for (let level = 0; level < 1; level += 0.05)
+		assert.ok(get_brightness(level + 0.05) > get_brightness(level));
+
+	assert.deepEqual(get_color(-Infinity), get_color(0));
+	assert.deepEqual(get_color(2), get_color(1));
+});
+
+test('each sound has at least one of its files in a picture', () => {
+	assert.deepEqual(share_room([1, 3], 16), [1, 3]);
+	assert.deepEqual(share_room([20, 1, 20], 16), [8, 1, 7]);
+	assert.deepEqual(share_room(Array(16).fill(5), 16), Array(16).fill(1));
 });

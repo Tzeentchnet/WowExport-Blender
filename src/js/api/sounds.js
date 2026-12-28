@@ -29,6 +29,8 @@ const { FOLDER_PARAM, OVERWRITE_PARAM, export_items } = require('./export-sessio
 const { MODEL_TYPE_M2, MODEL_TYPE_WMO, MODEL_PARAM, read_model, load_wmo } = require('./models');
 const creatures = require('./creatures');
 const maps = require('./maps');
+const pictures = require('./pictures');
+const { draw_sound } = require('./sound-pictures');
 const { find_places_at } = require('./map-places');
 
 const KIT_PATTERN = /^kit:(\d+)$/i;
@@ -466,22 +468,25 @@ const read_sound = async (file_data_id) => {
 
 const round_level = level => Math.round(level * 10) / 10 + 0;
 
+// only the application itself can do this.
+const can_decode = () => typeof OfflineAudioContext !== 'undefined';
+
 /**
- * Describe how loud a file is. It has to be decoded for this, which only the application itself can do.
+ * Decode a file.
  * @param {Buffer} contents
  * @param {AudioInfo} info
  * @param {number} sample_count
- * @returns {Promise<object>}
+ * @returns {Promise<Float32Array[]>} Samples of each channel
  */
-const describe_loudness = async (contents, { channels, sample_rate }, sample_count) => {
-	if (typeof OfflineAudioContext === 'undefined')
-		return {};
-
+const decode_sound = async (contents, { channels, sample_rate }, sample_count) => {
 	// samples are only the ones in the file at the same rate. Decoding empties what it gets, so this is a copy.
 	const audio = await new OfflineAudioContext(channels, 1, sample_rate).decodeAudioData(new Uint8Array(contents).buffer);
 
 	// OGG files have some more samples than they should be played with, to fill their last block.
-	const samples = Array.from({ length: audio.numberOfChannels }, (_, index) => audio.getChannelData(index).subarray(0, sample_count));
+	return Array.from({ length: audio.numberOfChannels }, (_, index) => audio.getChannelData(index).subarray(0, sample_count));
+};
+
+const describe_loudness = (samples, sample_rate) => {
 	const result = measure_loudness(samples, sample_rate);
 	if (result === undefined)
 		return { is_silent: true };
@@ -499,7 +504,8 @@ const describe_file = async (file_data_id) => {
 	const entry = { file: get_file_name(file_data_id), file_data_id };
 	try {
 		const { contents, sample_count, info } = await read_sound(file_data_id);
-		return { ...entry, ...info, ...await describe_loudness(contents, info, sample_count), file_size: contents.length };
+		const loudness = can_decode() ? describe_loudness(await decode_sound(contents, info, sample_count), info.sample_rate) : {};
+		return { ...entry, ...info, ...loudness, file_size: contents.length };
 	} catch (e) {
 		return { ...entry, error: ApiError.from(e) };
 	}
@@ -568,7 +574,7 @@ const list_sounds = {
 
 const describe_sounds = {
 	title: 'Describe sounds',
-	description: 'Get the length, size and loudness of sounds, to choose between them without exporting any, or to give them the same loudness in a game. loudness is the average of a file and loudest that of its loudest 0.4 seconds, both in LUFS like in other audio software. Closer to 0 is louder, and 10 more sounds about twice as loud. peak is the highest sample in dBFS, and can be a little above 0. silence has the seconds at the start and end which are below -60 dBFS, such as gaps to cut off before repeating a sound. is_silent means that nothing can be heard at all. All of this is about the file itself. The volume of a sound is how loud the game plays it, where 0.5 is 6 dB less. There is no way to listen to sounds here, but the user can do so in the Audio tab of the application.',
+	description: 'Get the length, size and loudness of sounds, to choose between them without exporting any, or to give them the same loudness in a game. loudness is the average of a file and loudest that of its loudest 0.4 seconds, both in LUFS like in other audio software. Closer to 0 is louder, and 10 more sounds about twice as loud. peak is the highest sample in dBFS, and can be a little above 0. silence has the seconds at the start and end which are below -60 dBFS, such as gaps to cut off before repeating a sound. is_silent means that nothing can be heard at all. All of this is about the file itself. The volume of a sound is how loud the game plays it, where 0.5 is 6 dB less. There is no way to listen to sounds here, but preview_sounds shows what they are like, and the user can listen to them in the Audio tab of the application.',
 	params: {
 		type: 'object',
 		properties: { sounds: { type: 'array', minItems: 1, maxItems: MAX_DESCRIBED_FILES, items: SOUND_PARAM } },
@@ -601,6 +607,65 @@ const describe_sounds = {
 		}
 
 		return { sounds };
+	}
+};
+
+/**
+ * Choose which files to show, as sounds can have more of them than there is room for.
+ * @param {number[]} counts - How many files each sound has
+ * @param {number} room
+ * @returns {number[]} How many to show of each
+ */
+const share_room = (counts, room) => {
+	const shares = counts.map(() => 0);
+	while (room > 0 && shares.some((share, index) => share < counts[index])) {
+		for (let index = 0; index < counts.length && room > 0; index++) {
+			if (shares[index] < counts[index]) {
+				shares[index]++;
+				room--;
+			}
+		}
+	}
+
+	return shares;
+};
+
+const preview_sounds = {
+	title: 'Look at sounds',
+	description: 'Get a picture of up to 16 sounds, with their number and file name below them, to choose between them without exporting any. For each of them, the blue curve at the top is its volume over time, where a higher one sounds louder. Below that is its pitch, from 40 Hz at the bottom to 16000 Hz at the top, with labels at 100, 1k and 10k. The brighter a color, the louder this pitch is, compared to the loudest one of the same sound. Short noises such as a knock are bright vertical lines, tones such as those of music are horizontal ones, a rumble is only bright at the bottom, and wind or rain is an even area. All of them are drawn with the same width, so look at the times below them. For the loudness in numbers, see describe_sounds.',
+	params: {
+		type: 'object',
+		properties: { sounds: { type: 'array', minItems: 1, maxItems: pictures.MAX_ITEMS, items: { ...SOUND_PARAM, description: SOUND_PARAM.description + ' If there is no room for all of them, some are left out.' } } },
+		required: ['sounds']
+	},
+
+	run: async (params, context) => {
+		get_game();
+
+		const found = [];
+		for (const sound of params.sounds) {
+			try {
+				found.push({ sound, items: (await find_sound(sound, context)).file_data_ids.map(file_data_id => ({ sound, file_data_id })) });
+			} catch (error) {
+				found.push({ sound, items: [{ sound, error }] });
+			}
+		}
+
+		const shares = share_room(found.map(({ items }) => items.length), pictures.MAX_ITEMS);
+		const items = found.flatMap(({ items }, index) => items.slice(0, shares[index]));
+		const left_out = found.map(({ sound, items }, index) => ({ sound, files: items.length - shares[index] })).filter(({ files }) => files > 0);
+
+		const picture = await pictures.create_picture(items, ({ sound }) => ({ sound }), context, async ({ file_data_id, error }, size) => {
+			if (error !== undefined)
+				throw error;
+
+			const { contents, sample_count, info } = await read_sound(file_data_id);
+			const samples = await decode_sound(contents, info, sample_count);
+			const file = get_file_name(file_data_id);
+			return { image: draw_sound(samples, info.sample_rate, size), name: path.basename(file), details: { file, file_data_id, seconds: info.seconds } };
+		});
+
+		return { ...picture, left_out: left_out.length > 0 ? left_out : undefined };
 	}
 };
 
@@ -662,4 +727,4 @@ const export_sounds = {
 	}
 };
 
-module.exports = { operations: { search_sounds, list_sounds, describe_sounds, export_sounds } };
+module.exports = { share_room, operations: { search_sounds, list_sounds, describe_sounds, preview_sounds, export_sounds } };

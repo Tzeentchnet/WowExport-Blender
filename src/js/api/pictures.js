@@ -199,6 +199,7 @@ const create_picture = async (items, get_reference, context, draw_item) => {
 	get_picture_context();
 
 	const { columns, rows, size } = get_layout(items.length);
+	const shown_size = size - GAP;
 	const canvas = document.createElement('canvas');
 	canvas.width = columns * size;
 	canvas.height = rows * (size + LABEL_HEIGHT);
@@ -224,9 +225,9 @@ const create_picture = async (items, get_reference, context, draw_item) => {
 
 		await recorder.record(async record => {
 			try {
-				const drawn = await draw_item(item, size);
+				const drawn = await draw_item(item, shown_size);
 				const { image } = drawn;
-				const scale = (size - GAP) / Math.max(image.width, image.height);
+				const scale = shown_size / Math.max(image.width, image.height);
 				const [width, height] = [image.width, image.height].map(length => Math.max(1, Math.round(length * scale)));
 				const area = [x + Math.round((size - width) / 2), y + Math.round((size - height) / 2), width, height];
 
