@@ -54,14 +54,23 @@ class FileWriter {
 	/**
 	 * Write a line to the file.
 	 * @param {string} line 
+	 * @returns {Promise}
 	 */
-	async writeLine(line) {	
+	writeLine(line) {
+		return this.write(line + '\n');
+	}
+
+	/**
+	 * Write text to the file, without ending the line.
+	 * @param {string} text
+	 */
+	async write(text) {
 		if (this.lines) {
-			this.lines.push(line, '\n');
+			this.lines.push(text);
 			return;
 		}
 
-		this.pending += line + '\n';
+		this.pending += text;
 
 		if (this.pending.length >= BATCH_LENGTH) {
 			if (this.blocked)

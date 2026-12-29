@@ -18,6 +18,7 @@ start(directory);
 
 const recorder = require_source('export-recorder');
 const BonePose = require_source('3D/BonePose');
+const JSONWriter = require_source('3D/writers/JSONWriter');
 const OBJWriter = require_source('3D/writers/OBJWriter');
 const STLWriter = require_source('3D/writers/STLWriter');
 
@@ -53,6 +54,44 @@ test('files without any triangles take no space', async () => {
 	});
 
 	assert.deepEqual(contents, [{ triangles: 0, materials: 0, bounds: undefined }]);
+});
+
+test('OBJ files leave out vertices which nothing uses', async () => {
+	const writer = new OBJWriter(path.join(directory, 'unused.obj'));
+	writer.setVertArray(new Float32Array([9, 9, 9, 0, 0, 0, 8, 8, 8, 1, 0, 0, 0, 1, 0.1]));
+	writer.setNormalArray(new Float32Array([9, 9, 9, 0, 0, 1, 8, 8, 8, 0, 1, 0, 1, 0, 0]));
+	writer.addUVArray(new Float32Array([9, 9, 0, 0, 8, 8, 1, 0, 0, 0.5]));
+	writer.addMesh('Wall', new Uint32Array([4, 1, 3]), 'mat_wall');
+	await writer.write();
+
+	assert.deepEqual([...writer.getVertexIndices()], [1, 3, 4]);
+	assert.deepEqual(fs.readFileSync(writer.out, 'utf8').trim().split('\n').slice(2), [
+		'v 0 0 0', 'v 1 0 0', 'v 0 1 0.10000000149011612',
+		'vn 0 0 1', 'vn 0 1 0', 'vn 1 0 0',
+		'vt 0 0', 'vt 1 0', 'vt 0 0.5',
+		'g Wall', 's 1', 'usemtl mat_wall', 'f 3/3/3 1/1/1 2/2/2'
+	]);
+});
+
+test('JSON files are the same as if they were written at once', async () => {
+	const data = {
+		fileType: 'wmo', nothing: undefined, none: null, size: 2n ** 60n, text: 'two\nlines "quoted"', empty: {}, list: [], unset: { a: undefined },
+		groups: [{ name: 'a', colors: [[1, 2], [3]], liquid: undefined, info: { deep: { deeper: [{ x: 1 }, [], {}] } } }, undefined, 5, [[[[1]]]]],
+		date: new Date(0), buffer: Buffer.from([1, 2])
+	};
+
+	const writer = new JSONWriter(path.join(directory, 'model.json'));
+	for (const [name, value] of Object.entries(data))
+		writer.addProperty(name, value);
+
+	await writer.write();
+	const expected = JSON.stringify(data, (key, value) => typeof value === 'bigint' ? value.toString() : value, '\t') + '\n';
+	assert.equal(fs.readFileSync(writer.out, 'utf8'), expected);
+
+	// arrays with a type are only a smaller way to store the same numbers.
+	writer.data = { groups: [{ colors: [new Uint8Array([1, 2]), new Uint8Array([3])] }] };
+	await writer.write();
+	assert.deepEqual(JSON.parse(fs.readFileSync(writer.out, 'utf8')), { groups: [{ colors: [[1, 2], [3]] }] });
 });
 
 test('nothing is counted if nobody asked for it', () => {

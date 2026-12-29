@@ -16,6 +16,8 @@ const MeshCounter = require('../MeshCounter');
 
 const PACKED_MAGIC = Buffer.from('WOWMESH1', 'latin1');
 
+const to_floats = values => values instanceof Float32Array ? values : Float32Array.from(values);
+
 class OBJWriter {
 	/**
 	 * Construct a new OBJWriter instance.
@@ -170,9 +172,9 @@ class OBJWriter {
 		const parts = [PACKED_MAGIC, header_size, header];
 		const add = (array) => parts.push(Buffer.from(array.buffer, array.byteOffset, array.byteLength));
 
-		add(Float32Array.from(this.verts));
+		add(to_floats(this.verts));
 		if (has_normals)
-			add(Float32Array.from(this.normals));
+			add(to_floats(this.normals));
 
 		if (has_colors)
 			add(Float32Array.from(this.colors));
@@ -189,15 +191,15 @@ class OBJWriter {
 	}
 
 	/**
-	 * Get the vertices used by any mesh (accounting for vertex offsets from appended geometry).
-	 * @returns {Set<number>}
+	 * Get which vertices are used by any mesh (accounting for vertex offsets from appended geometry).
+	 * @returns {Uint8Array} 1 for each vertex which is.
 	 */
 	_getUsedIndices() {
-		const used = new Set();
+		const used = new Uint8Array(this.verts.length / 3);
 		for (const mesh of this.meshes) {
 			const offset = mesh.vertexOffset || 0;
 			for (const index of mesh.triangles)
-				used.add(index + offset);
+				used[index + offset] = 1;
 		}
 
 		return used;
@@ -205,15 +207,15 @@ class OBJWriter {
 
 	/**
 	 * Get which vertices the file has, in order. Unused ones are only kept in files for Blender.
-	 * @returns {number[]}
+	 * @returns {Uint32Array}
 	 */
 	getVertexIndices() {
-		const indices = Array.from({ length: this.verts.length / 3 }, (_, i) => i);
+		const indices = new Uint32Array(this.verts.length / 3).map((_, i) => i);
 		if (staging.contains(this.out))
 			return indices;
 
 		const used = this._getUsedIndices();
-		return indices.filter(index => used.has(index));
+		return indices.filter(index => used[index] === 1);
 	}
 
 	/**
@@ -242,35 +244,33 @@ class OBJWriter {
 		if (this.mtl)
 			await writer.writeLine('mtllib ' + this.mtl);
 
-		const usedIndices = this._getUsedIndices();
-
-		const vertMap = new Map();
-		const normalMap = new Map();
-		const uvMap = new Map();
+		// Number the vertices which are used, starting at 1. Normals and UVs have the same numbers.
+		const used = this._getUsedIndices();
+		const numbers = new Uint32Array(used.length);
+		for (let i = 0, count = 0; i < used.length; i++) {
+			if (used[i])
+				numbers[i] = ++count;
+		}
 
 		// Write verts.
 		const verts = this.verts;
-		for (let i = 0, j = 0, u = 0, n = verts.length; i < n; j++, i+= 3) {
-			if (usedIndices.has(j)) {
-				vertMap.set(j, u++);
+		for (let i = 0, j = 0, n = verts.length; i < n; j++, i+= 3) {
+			if (used[j])
 				await writer.writeLine('v ' + verts[i] + ' ' + verts[i + 1] + ' ' + verts[i + 2]);
-			}
 		}
 
 		// Write normals.
 		const normals = this.normals;
-		for (let i = 0, j = 0, u = 0, n = normals.length; i < n; j++, i += 3) {
-			if (usedIndices.has(j)) {
-				normalMap.set(j, u++);
+		for (let i = 0, j = 0, n = normals.length; i < n; j++, i += 3) {
+			if (used[j])
 				await writer.writeLine('vn ' + normals[i] + ' ' + normals[i + 1] + ' ' + normals[i + 2]);
-			}
 		}
 
 		// Write vertex colors (non-standard, used by wow.export Blender addon).
 		if (this.colors) {
 			const colors = this.colors;
 			for (let i = 0, j = 0, n = colors.length; i < n; j++, i += 4) {
-				if (usedIndices.has(j))
+				if (used[j])
 					await writer.writeLine('vc ' + colors[i] + ' ' + colors[i + 1] + ' ' + colors[i + 2] + ' ' + colors[i + 3]);
 			}
 		}
@@ -288,13 +288,8 @@ class OBJWriter {
 				if (uvIndex > 0)
 					prefix += (uvIndex + 1);
 
-				for (let i = 0, j = 0, u = 0, n = uv.length; i < n; j++, i += 2) {
-					if (usedIndices.has(j)) {
-						// Build the index reference using just the first layer
-						// since it will be identical for all other layers.
-						if (uvIndex === 0)
-							uvMap.set(j, u++);
-
+				for (let i = 0, j = 0, n = uv.length; i < n; j++, i += 2) {
+					if (used[j]) {
 						const v = this.flip_uvs ? (1 - uv[i + 1]) : uv[i + 1];
 						await writer.writeLine(prefix + ' ' + uv[i] + ' ' + v);
 					}
@@ -303,11 +298,11 @@ class OBJWriter {
 		}
 
 		const get_point = (index) => {
-			const point = String(vertMap.get(index) + 1);
-			const uv = hasUV ? uvMap.get(index) + 1 : '';
+			const point = String(numbers[index]);
+			const uv = hasUV ? point : '';
 
 			if (normals.length > 0)
-				return point + '/' + uv + '/' + (normalMap.get(index) + 1);
+				return point + '/' + uv + '/' + point;
 
 			return hasUV ? point + '/' + uv : point;
 		};

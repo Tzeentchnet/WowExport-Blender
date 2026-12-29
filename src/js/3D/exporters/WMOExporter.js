@@ -728,17 +728,17 @@ class WMOExporter {
 		if (!core.config.modelsExportUV2 && ExportHelper.stagingDirectory === null)
 			maxLayerCount = Math.min(maxLayerCount, 1);
 
-		const vertsArray = new Array(nInd * 3);
-		const normalsArray = new Array(nInd * 3);
+		const vertsArray = new Float32Array(nInd * 3);
+		const normalsArray = new Float32Array(nInd * 3);
 		const uvArrays = new Array(maxLayerCount);
 
 		// Create all necessary UV layer arrays.
 		for (let i = 0; i < maxLayerCount; i++)
-			uvArrays[i] = new Array(nInd * 2);
+			uvArrays[i] = new Float32Array(nInd * 2);
 
 		// colors2 provides vertex blend weights for shader 20.
 		const hasColors2 = groups.some(g => g.colors2);
-		const colorsArray = hasColors2 ? new Array(nInd * 4).fill(0) : null;
+		const colorsArray = hasColors2 ? new Float64Array(nInd * 4) : null;
 
 		// Iterate over groups again and fill the allocated arrays.
 		let indOfs = 0;
@@ -784,7 +784,7 @@ class WMOExporter {
 			// Load all render batches into the mesh.
 			for (let bI = 0, bC = group.renderBatches.length; bI < bC; bI++) {
 				const batch = group.renderBatches[bI];
-				const indices = new Array(batch.numFaces);
+				const indices = new Uint32Array(batch.numFaces);
 
 				for (let i = 0; i < batch.numFaces; i++)
 					indices[i] = group.indices[batch.firstFace + i] + indOfs;
@@ -1099,8 +1099,8 @@ class WMOExporter {
 			groups.push(group);
 		}
 
-		const vertsArray = new Array(nInd * 3);
-		const normalsArray = new Array(nInd * 3);
+		const vertsArray = new Float32Array(nInd * 3);
+		const normalsArray = new Float32Array(nInd * 3);
 
 		// iterate over groups again and fill the allocated arrays
 		let indOfs = 0;
@@ -1122,7 +1122,7 @@ class WMOExporter {
 			// load all render batches into the mesh
 			for (let bI = 0, bC = group.renderBatches.length; bI < bC; bI++) {
 				const batch = group.renderBatches[bI];
-				const indices = new Array(batch.numFaces);
+				const indices = new Uint32Array(batch.numFaces);
 
 				for (let i = 0; i < batch.numFaces; i++)
 					indices[i] = group.indices[batch.firstFace + i] + indOfs;

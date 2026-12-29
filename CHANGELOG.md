@@ -1,3 +1,6 @@
+## Unreleased
+- Fixed the app closing while exporting very large buildings as OBJ or BLEND, such as the raid of Ula'tek, as it ran out of memory. These exports now need less than half as much.
+
 ## 0.3.6 (28-12-2026)
 - Added `Export GLB` for map tiles. Each file has the terrain, buildings, objects and water of a tile, for any 3D software and without needing Blender. Objects which appear several times share their model and textures, which keeps files small.
 - Added GLB files to what AI assistants can export of maps, both for map tiles and for a part of a map, such as a town.

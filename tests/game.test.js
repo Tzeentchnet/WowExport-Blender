@@ -1694,7 +1694,7 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		const get_top = lists => lists.flat().reduce((top, value, i) => i % 3 === 1 ? Math.max(top, value) : top, -Infinity);
 		const top = get_top(await renderer.getVisiblePositions());
 		assert.ok(top > 10 && top < 20, String(top));
-		assert.ok(get_top(groups.map(group => group.vertices)) > 40);
+		assert.ok(get_top(groups.map(group => [...group.vertices])) > 40);
 	});
 
 	test('mounts and pets are found by name, and by where they come from', async () => {

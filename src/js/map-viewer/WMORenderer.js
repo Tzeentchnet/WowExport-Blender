@@ -44,7 +44,7 @@ const MOHD_LIGHTEN_INTERIORS = 0x08;
  * preprocess MOCV vertex colors to match the WoW client pipeline.
  * subtracts WMO header ambient, applies alpha-weighted scaling, divides by 2.
  * sets alpha channel for interior/exterior blending.
- * colors is a Uint8Array in BGRA layout, modified in-place.
+ * colors is a Uint8Array in BGRA layout, modified in-place. Colors darker than the ambient become black.
  */
 function fix_color_vertex_alpha(colors, amb_color, wmo_flags, group_flags, trans_batch_count, batches) {
 	if (!colors)
@@ -80,16 +80,10 @@ function fix_color_vertex_alpha(colors, amb_color, wmo_flags, group_flags, trans
 	for (let i = 0; i < begin_second; i++) {
 		const c = i * 4;
 
-		// subtract ambient in-place (uint8 wrapping matches reference)
-		colors[c] -= amb_b;
-		colors[c + 1] -= amb_g;
-		colors[c + 2] -= amb_r;
-
-		// read modified values + alpha
+		const r = colors[c + 2] - amb_r, g = colors[c + 1] - amb_g, b = colors[c] - amb_b;
 		const alpha = colors[c + 3] / 255.0;
-		const r = colors[c + 2], g = colors[c + 1], b = colors[c];
 
-		// (channel * (1 - alpha)) / 2
+		// ((channel - ambChannel) * (1 - alpha)) / 2
 		colors[c + 2] = Math.max(0, Math.floor((r - alpha * r) / 2));
 		colors[c + 1] = Math.max(0, Math.floor((g - alpha * g) / 2));
 		colors[c] = Math.max(0, Math.floor((b - alpha * b) / 2));

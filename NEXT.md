@@ -11,7 +11,6 @@ This is what comes after 0.3.6. There is no date yet, and plans can change. What
 
 ## Known problems
 
-- Exporting very large buildings as OBJ or BLEND can run out of memory and close the app, such as the raid of Ula'tek. GLB works for this one ([#590](https://github.com/Kruithne/wow.export/pull/590)).
 - Shields of characters and NPCs are held in the hand, instead of being strapped to the forearm ([#617](https://github.com/Kruithne/wow.export/pull/617)).
 - Importing characters from Wowhead puts some items in the wrong slots, such as a shield on the back ([#571](https://github.com/Kruithne/wow.export/issues/571)).
 - One-hand weapons can't be equipped in the off-hand. When choosing an item for the main hand in the `Characters` tab, one-hand and two-hand weapons are missing ([#611](https://github.com/Kruithne/wow.export/issues/611)).

@@ -97,6 +97,35 @@ const WMOOptionalChunks = [
 	0x4D44414C, // MDAL (Ambient Color)
 ];
 
+/**
+ * Read bytes which are kept as long as the model is.
+ * @param {BufferWrapper} data
+ * @param {number} length
+ * @returns {Uint8Array}
+ */
+const read_bytes = (data, length) => Uint8Array.from(data.readBuffer(length, false));
+
+/**
+ * Read the flags and material of each triangle. The largest buildings have millions of them, but only a few
+ * different ones, so triangles share these objects.
+ * @param {number} count
+ * @param {function(): number} read_value
+ * @returns {Array<{ flags: number, materialID: number }>}
+ */
+const read_material_info = (count, read_value) => {
+	const known = new Map();
+	return Array.from({ length: count }, () => {
+		const flags = read_value();
+		const materialID = read_value();
+		const key = flags * 0x10000 + materialID;
+
+		if (!known.has(key))
+			known.set(key, { flags, materialID });
+
+		return known.get(key);
+	});
+};
+
 const WMOChunkHandlers = {
 	// MVER (Version) [WMO Root, WMO Group]
 	0x4D564552: function(data) {
@@ -351,7 +380,7 @@ const WMOChunkHandlers = {
 		if (!this.vertexColours)
 			this.vertexColours = [];
 
-		this.vertexColours.push(data.readUInt8(chunkSize));
+		this.vertexColours.push(read_bytes(data, chunkSize));
 	},
 
 	// MDAL (Ambient Color) [WMO Group]
@@ -401,13 +430,13 @@ const WMOChunkHandlers = {
 
 	// MOVI (indices) [WMO Group]
 	0x4D4F5649: function(data, chunkSize) {
-		this.indices = data.readUInt16LE(chunkSize / 2);
+		this.indices = Uint16Array.from(data.readUInt16LE(chunkSize / 2));
 	},
 
 	// MOVT (vertices) [WMO Group]
 	0x4D4F5654: function(data, chunkSize) {
 		const count = chunkSize / 4;
-		const vertices = this.vertices = new Array(count);
+		const vertices = this.vertices = new Float32Array(count);
 
 		for (let i = 0; i < count; i += 3) {
 			vertices[i] = data.readFloatLE();
@@ -422,7 +451,7 @@ const WMOChunkHandlers = {
 			this.uvs = [];
 		
 		const count = chunkSize / 4;
-		const uvs = new Array(count);
+		const uvs = new Float32Array(count);
 		for (let i = 0; i < count; i += 2) {
 			uvs[i] = data.readFloatLE();
 			uvs[i + 1] = data.readFloatLE();
@@ -434,7 +463,7 @@ const WMOChunkHandlers = {
 	// MONR (Normals) [WMO Group]
 	0x4D4F4E52: function(data, chunkSize) {
 		const count = chunkSize / 4;
-		const normals = this.normals = new Array(count);
+		const normals = this.normals = new Float32Array(count);
 
 		for (let i = 0; i < count; i += 3) {
 			normals[i] = data.readFloatLE();
@@ -464,25 +493,17 @@ const WMOChunkHandlers = {
 
 	// MOPY (Material Info) [WMO Group]
 	0x4D4F5059: function(data, chunkSize) {
-		const count = chunkSize / 2;
-		const materialInfo = this.materialInfo = new Array(count);
-
-		for (let i = 0; i < count; i++)
-			materialInfo[i] = { flags: data.readUInt8(), materialID: data.readUInt8() };
+		this.materialInfo = read_material_info(chunkSize / 2, () => data.readUInt8());
 	},
 
 	// MPY2 (Material Info, replaces MOPY) [WMO Group]
 	0x4D505932: function(data, chunkSize) {
-		const count = chunkSize / 4;
-		const materialInfo = this.materialInfo = new Array(count);
-
-		for (let i = 0; i < count; i++)
-			materialInfo[i] = { flags: data.readUInt16LE(), materialID: data.readUInt16LE() };
+		this.materialInfo = read_material_info(chunkSize / 4, () => data.readUInt16LE());
 	},
 
 	// MOC2 (Colors 2) [WMO Group]
 	0x4D4F4332: function(data, chunkSize) {
-		this.colors2 = data.readUInt8(chunkSize)
+		this.colors2 = read_bytes(data, chunkSize);
 	},
 };
 
