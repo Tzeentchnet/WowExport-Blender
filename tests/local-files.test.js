@@ -92,3 +92,28 @@ test('damaged files of a local installation are downloaded', async () => {
 	// nothing else can be done if this is damaged as well.
 	await assert.rejects(async () => read(create_source(key, damage(data.length - 1), damage(data.length - 1))), /Invalid block data hash/);
 });
+
+test('files which macOS adds are not read as data of the game', async () => {
+	const index = Buffer.alloc(0x20 + 8 + 18);
+	index.writeInt32LE(0x10);
+	index.writeInt32LE(18, 0x20);
+	index.write('0123456789abcdef01', 0x28, 'hex');
+
+	const apple_double = Buffer.alloc(64);
+	apple_double.writeUInt32BE(0x00051607);
+
+	fs.writeFileSync(path.join(storage, '0000000001.idx'), index);
+	fs.writeFileSync(path.join(storage, '._0000000001.idx'), apple_double);
+
+	const source = new CASCLocal(directory);
+	await source.loadIndexes();
+	assert.deepEqual([...source.localIndexes.keys()], ['0123456789abcdef01']);
+
+	const legacy = path.join(directory, 'legacy');
+	fs.mkdirSync(legacy);
+	for (const name of ['common.MPQ', '._common.MPQ', 'readme.txt'])
+		fs.writeFileSync(path.join(legacy, name), '');
+
+	const { MPQInstall } = require_source('mpq/mpq-install');
+	assert.deepEqual(await new MPQInstall(legacy)._scan_mpq_files(legacy), [path.join(legacy, 'common.MPQ')]);
+});

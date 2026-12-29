@@ -244,7 +244,7 @@ class CASCLocal extends CASC {
 
 		const entries = await fsp.readdir(this.storageDir, { withFileTypes: true });
 		for (const entry of entries) {
-			if (entry.isFile() && entry.name.endsWith('.idx')) {
+			if (entry.isFile() && entry.name.endsWith('.idx') && !generics.isAppleDouble(entry.name)) {
 				await this.parseIndex(path.join(this.storageDir, entry.name));
 				indexCount++;
 			}

@@ -13,7 +13,6 @@ This is what comes after 0.3.6. There is no date yet, and plans can change. What
 
 - `Display File Lists in Numerical Order` in the settings does nothing. Lists such as those of textures and models are always in this order ([#592](https://github.com/Kruithne/wow.export/issues/592)).
 - About 5,000 files in the lists can't be opened. Some of them only exist in other languages of the game ([#597](https://github.com/Kruithne/wow.export/issues/597)).
-- On macOS, opening a game can fail with "offset out of bounds". This is most likely due to hidden files which macOS adds on some external drives ([#596](https://github.com/Kruithne/wow.export/issues/596)).
 - `Browse Raw Client Files` fails if no game is open yet ([#603](https://github.com/Kruithne/wow.export/issues/603)).
 - Newer buildings still have wrong textures in Blender if they are exported as OBJ with `Split WMO Groups`. Leave it disabled for them, or export them as BLEND, glTF or GLB.
 - The older Blender add-on, for versions before 5.0, puts wrong textures on parts of some characters and NPCs, such as the helmets of guards in Classic.

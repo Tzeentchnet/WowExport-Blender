@@ -494,6 +494,14 @@ const formatPlaybackSeconds = (seconds) => {
 	return Math.floor(seconds / 60).toString().padStart(2, 0) + ':' + Math.round(seconds % 60).toString().padStart(2, 0);
 };
 
+/**
+ * Check if a file only has what macOS knows about another one. It creates these on drives which are not in
+ * its own format, with the same extension.
+ * @param {string} name - Without its folder
+ * @returns {boolean}
+ */
+const isAppleDouble = name => name.startsWith('._');
+
 module.exports = { 
 	getJSON,
 	readJSON,
@@ -511,5 +519,6 @@ module.exports = {
 	readFile,
 	deleteDirectory,
 	formatPlaybackSeconds,
-	batchWork
+	batchWork,
+	isAppleDouble
 };

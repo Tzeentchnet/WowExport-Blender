@@ -5,6 +5,7 @@
 - Fixed one-hand weapons only fitting the main hand in the `Characters` tab. Weapons can now be chosen for either hand, and the list for the main hand has all of them instead of only a few.
 - Fixed a few swords, such as Akama's Edge, appearing twice in the off-hand.
 - Fixed damaged files of a local installation causing errors. They are now downloaded instead, like missing ones.
+- Fixed opening a game which is on an external drive on macOS, which could fail with "offset out of bounds".
 
 ## 0.3.6 (28-12-2026)
 - Added `Export GLB` for map tiles. Each file has the terrain, buildings, objects and water of a tile, for any 3D software and without needing Blender. Objects which appear several times share their model and textures, which keeps files small.

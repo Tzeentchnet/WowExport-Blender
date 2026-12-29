@@ -2,11 +2,15 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 const path = require('path');
 const fsp = require('fs').promises;
 const { MPQArchive } = require('./mpq');
 const { detect_build_version } = require('./build-version');
+const generics = require('../generics');
 const log = require('../log');
 
 class MPQInstall {
@@ -32,7 +36,7 @@ class MPQInstall {
 			if (entry.isDirectory()) {
 				const sub_results = await this._scan_mpq_files(full_path);
 				results.push(...sub_results);
-			} else if (entry.name.toLowerCase().endsWith('.mpq')) {
+			} else if (entry.name.toLowerCase().endsWith('.mpq') && !generics.isAppleDouble(entry.name)) {
 				results.push(full_path);
 			}
 		}
