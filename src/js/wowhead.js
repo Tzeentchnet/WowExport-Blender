@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 
 const charset = '0zMcmVokRsaqbdrfwihuGINALpTjnyxtgevElBCDFHJKOPQSUWXYZ123456';
@@ -23,6 +26,13 @@ const WOWHEAD_SLOT_TO_SLOT_ID = {
 	12: 16, // main-hand
 	13: 17  // off-hand
 };
+
+// since version 15, everything has a fixed position: pairs of an option and its choice come first,
+// then an item and its bonuses for each slot. Weapons also have an enchantment.
+const CUSTOMIZATION_START = 6;
+const CUSTOMIZATION_COUNT = 50;
+const EQUIPMENT_START = CUSTOMIZATION_START + CUSTOMIZATION_COUNT * 2;
+const WOWHEAD_MAIN_HAND = 12;
 
 function decode(str) {
 	if (!str)
@@ -55,6 +65,14 @@ function decompress_zeros(str) {
 	});
 }
 
+// 7 is followed by how many more segments are empty, where 8 is what separates them
+function decompress_empty(str) {
+	return str.replace(/7(.)/g, (_, count_char) => {
+		const count = charset.indexOf(count_char);
+		return count < 0 ? _ : '8'.repeat(count);
+	});
+}
+
 function extract_hash_from_url(url) {
 	const match = url.match(/dressing-room#(.+)/);
 	return match ? match[1] : null;
@@ -63,12 +81,11 @@ function extract_hash_from_url(url) {
 function wowhead_parse_hash(hash) {
 	const version = charset.indexOf(hash[0]);
 	const decompressed = decompress_zeros(hash.substring(1));
-	const segments = decompressed.split('8');
 
 	if (version >= 15)
-		return parse_v15(segments, version);
+		return parse_v15(decompress_empty(decompressed).split('8'), version);
 
-	return parse_legacy(segments, version);
+	return parse_legacy(decompressed.split('8'), version);
 }
 
 function parse_v15(segments, version) {
@@ -87,82 +104,19 @@ function parse_v15(segments, version) {
 	const pepe = charset.indexOf(opts[1] || '0');
 	const mount = decode(opts.substring(2));
 
-	// find equipment start by looking for first segment with 7 prefix
-	let equip_start = -1;
-	for (let i = 6; i < segments.length; i++) {
-		if (segments[i] && segments[i].startsWith('7')) {
-			equip_start = i;
-			break;
-		}
-	}
-
-	// customization choices are between segment 6 and equipment start
 	const customizations = [];
-	if (equip_start > 6) {
-		for (let i = 6; i < equip_start; i += 2) {
-			const choice_id = decode(segments[i + 1] || '');
-			if (choice_id !== 0)
-				customizations.push(choice_id);
-		}
+	for (let i = CUSTOMIZATION_START; i < EQUIPMENT_START; i += 2) {
+		const choice_id = decode(segments[i + 1]);
+		if (choice_id !== 0)
+			customizations.push(choice_id);
 	}
 
-	// parse equipment
-	// v15 format: 7X marks equipment start, items follow sequentially
-	// 7<slot> markers indicate slot jumps when slots are skipped
-	// format: 7X<item>8<bonus>8<item>8<bonus>...87<slot><item>8<bonus>...
 	const equipment = {};
-
-	if (equip_start > 0) {
-		let seg_idx = equip_start;
-		let wh_slot = 1;
-
-		while (seg_idx < segments.length && wh_slot <= 13) {
-			let seg = segments[seg_idx] || '';
-
-			// handle 7X prefix (equipment start or slot marker)
-			if (seg.startsWith('7') && seg.length >= 2) {
-				const marker_char = seg[1];
-				const marker_val = charset.indexOf(marker_char);
-
-				// slot markers are 0-indexed, so marker_val 7 = slot 8
-				// valid range: 0-12 maps to slots 1-13
-				if (marker_val >= 0 && marker_val <= 12) {
-					wh_slot = marker_val + 1;
-					seg = seg.substring(2);
-				} else {
-					// invalid slot (like X=50): this is equipment section start marker
-					// strip 7X prefix and continue with slot 1
-					seg = seg.substring(2);
-				}
-			}
-
-			// empty segment after stripping, skip
-			if (!seg) {
-				seg_idx++;
-				continue;
-			}
-
-			// decode item
-			const item_id = decode(seg);
-
-			if (item_id > 0 && wh_slot <= 13) {
-				const slot_id = WOWHEAD_SLOT_TO_SLOT_ID[wh_slot];
-				if (slot_id)
-					equipment[slot_id] = item_id;
-			}
-
-			seg_idx++;
-
-			// skip bonus segment if it doesn't have 7 prefix
-			if (seg_idx < segments.length && !segments[seg_idx].startsWith('7'))
-				seg_idx++;
-
-			// weapons (slots 12-13) also have enchant segment
-			if (wh_slot >= 12 && seg_idx < segments.length && !segments[seg_idx].startsWith('7'))
-				seg_idx++;
-
-			wh_slot++;
-		}
+	for (const [wh_slot, slot_id] of Object.entries(WOWHEAD_SLOT_TO_SLOT_ID)) {
+		const enchantments = Math.max(wh_slot - WOWHEAD_MAIN_HAND, 0);
+		const item_id = decode(segments[EQUIPMENT_START + (wh_slot - 1) * 2 + enchantments]);
+		if (item_id !== 0)
+			equipment[slot_id] = item_id;
 	}
 
 	return {

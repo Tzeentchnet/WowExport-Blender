@@ -92,6 +92,19 @@ test('saved characters are read, also those of earlier versions', async () => {
 	assert.deepEqual([latest.equipment, latest.equipment_skins, latest.choices.length], [{ [SHOULDER_SLOT_L]: 10 }, {}, 1]);
 });
 
+test('characters of Wowhead have each item in its slot', () => {
+	const { wowhead_parse } = require_source('wowhead');
+	const character = wowhead_parse('https://www.wowhead.com/fr/dressing-room#fz80z0zg89c8a8I8s8m8q848b8zc8fh8M2S8d8zh8fu8M218sc8zya8MEt8wUK8fG8M3k8k58zdN8zYw8dAG8Mx2808MDN8hzg8MDw8hzk8MDi8hza8MDh8hzr8MDG8hzA8MDI8hzn8MDA8hzl8MDL8hzD8MDp8hzK8MDT8hzS8MDj8hzY8MDy8hz187XcFf808cFw808Rub808cFa87cEaP87cuNA808N2O808cFi808cFr808zaP587MGK87o');
+
+	assert.deepEqual([character.race, character.gender, character.class, character.level], [1, 0, 1, 90]);
+	assert.deepEqual(character.customizations.slice(0, 5), [21, 4, 56, 61, 9907]);
+	assert.equal(character.customizations.length, 24);
+
+	// there is no shirt, and nothing on the wrists.
+	assert.deepEqual(character.equipment, { 1: 12427, 3: 12428, 15: 28026, 5: 12422, 19: 118365, 10: 65215, 6: 77184, 7: 12429, 8: 12426, 16: 231419, 17: 1203 });
+	assert.throws(() => wowhead_parse('https://www.wowhead.com/dressing-room'), /invalid wowhead url/);
+});
+
 test('items are equipped where they were chosen for, if they fit', (t) => {
 	const DBItems = require_source('db/caches/DBItems');
 	const { equip_item } = require_source('wow/equip-item');

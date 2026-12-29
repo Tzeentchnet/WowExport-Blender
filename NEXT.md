@@ -11,7 +11,6 @@ This is what comes after 0.3.6. There is no date yet, and plans can change. What
 
 ## Known problems
 
-- Importing characters from Wowhead puts some items in the wrong slots, such as a shield on the back ([#571](https://github.com/Kruithne/wow.export/issues/571)).
 - `Display File Lists in Numerical Order` in the settings does nothing. Lists such as those of textures and models are always in this order ([#592](https://github.com/Kruithne/wow.export/issues/592)).
 - About 5,000 files in the lists can't be opened. Some of them only exist in other languages of the game ([#597](https://github.com/Kruithne/wow.export/issues/597)).
 - On macOS, opening a game can fail with "offset out of bounds". This is most likely due to hidden files which macOS adds on some external drives ([#596](https://github.com/Kruithne/wow.export/issues/596)).

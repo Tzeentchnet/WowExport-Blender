@@ -1012,7 +1012,7 @@ async function apply_import_data(core, data, source) {
 
 		customizations = [];
 		for (const choice_id of data.customizations) {
-			const choice_row = db2.ChrCustomizationChoice.getRow(choice_id);
+			const choice_row = await db2.ChrCustomizationChoice.getRow(choice_id);
 			if (!choice_row)
 				continue;
 
