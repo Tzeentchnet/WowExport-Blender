@@ -1,8 +1,14 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const log = require('../log');
 const path = require('path');
 const ExportHelper = require('../casc/export-helper');
 const generics = require('../generics');
 const listfile = require('../casc/listfile');
+const InstallType = require('../install-type');
 
 let manifest = null;
 
@@ -155,7 +161,7 @@ const back_to_manifest = (core) => {
 
 module.exports = {
 	register() {
-		this.registerContextMenuOption('Browse Install Manifest', 'clipboard-list.svg');
+		this.registerContextMenuOption('Browse Install Manifest', 'clipboard-list.svg', InstallType.CASC);
 	},
 
 	template: `

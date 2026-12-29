@@ -8,6 +8,7 @@
 - Fixed about 5,000 files in the lists which could not be opened, as they only exist in other languages of the game or in a version with less violence.
 - Fixed damaged files of a local installation causing errors. They are now downloaded instead, like missing ones.
 - Fixed opening a game which is on an external drive on macOS, which could fail with "offset out of bounds".
+- Fixed `Browse Raw Client Files` and `Browse Install Manifest` being in the menu before a game is open, where they only caused errors.
 
 ## 0.3.6 (28-12-2026)
 - Added `Export GLB` for map tiles. Each file has the terrain, buildings, objects and water of a tile, for any 3D software and without needing Blender. Objects which appear several times share their model and textures, which keeps files small.

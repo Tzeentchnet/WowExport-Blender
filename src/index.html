@@ -23,7 +23,7 @@
 					<div id="nav-extra" v-if="!isBusy" @click="contextMenus.stateNavExtra = true"></div>
 					<context-menu @close="contextMenus.stateNavExtra = false" :node="contextMenus.stateNavExtra" id="menu-extra">
 						<template v-for="opt in modContextMenuOptions" :key="opt.id">
-							<span v-if="!opt.action?.dev_only || isDev" @click.self="handleContextMenuClick(opt)" :style="opt.icon ? 'background-image: url(./fa-icons/' + opt.icon + ')' : ''">{{ opt.label }}</span>
+							<span v-if="(!opt.action?.dev_only || isDev) && (!opt.installTypes || opt.installTypes & installType)" @click.self="handleContextMenuClick(opt)" :style="opt.icon ? 'background-image: url(./fa-icons/' + opt.icon + ')' : ''">{{ opt.label }}</span>
 						</template>
 					</context-menu>
 				</div>

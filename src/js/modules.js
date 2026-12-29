@@ -169,8 +169,8 @@ function update_nav_buttons() {
 	core.view.modNavButtons = buttons;
 }
 
-function register_context_menu_option(id, label, icon, action = null) {
-	const option = { id, label, icon, action };
+function register_context_menu_option(id, label, icon, action = null, install_types = undefined) {
+	const option = { id, label, icon, action, installTypes: install_types };
 	module_context_menu_options.set(id, option);
 	update_context_menu_options();
 	log.write('registered context menu option: %s', id);
@@ -223,7 +223,8 @@ function wrap_module(module_name, module_def) {
 				display_label = label;
 				register_nav_button(module_name, label, icon, install_types);
 			},
-			registerContextMenuOption: (label, icon) => register_context_menu_option(module_name, label, icon)
+			// without install types, it is always available.
+			registerContextMenuOption: (label, icon, install_types) => register_context_menu_option(module_name, label, icon, null, install_types)
 		};
 		module_def.register.call(register_context);
 	}

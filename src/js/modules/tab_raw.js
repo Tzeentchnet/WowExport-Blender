@@ -1,3 +1,8 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const util = require('util');
 const path = require('path');
 const log = require('../log');
@@ -6,6 +11,7 @@ const generics = require('../generics');
 const constants = require('../constants');
 const listfile = require('../casc/listfile');
 const listboxContext = require('../ui/listbox-context');
+const InstallType = require('../install-type');
 
 let is_dirty = true;
 
@@ -138,7 +144,7 @@ const export_raw_files = async (core) => {
 
 module.exports = {
 	register() {
-		this.registerContextMenuOption('Browse Raw Client Files', 'fish.svg');
+		this.registerContextMenuOption('Browse Raw Client Files', 'fish.svg', InstallType.CASC);
 	},
 
 	template: `
