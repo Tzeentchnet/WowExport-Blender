@@ -17,6 +17,9 @@ const BLTE_MAGIC = 0x45544c42;
 const ENC_TYPE_SALSA20 = 0x53;
 const EMPTY_HASH = '00000000000000000000000000000000';
 
+// Data which was checked as a whole, so its blocks do not have to be checked again.
+const verified = new WeakSet();
+
 class EncryptionError extends Error {
 	constructor(key, ...params) {
 		super('[BLTE] Missing decryption key ' + key, ...params);
@@ -36,6 +39,20 @@ class BLTEIntegrityError extends Error {
 	}
 }
 
+/**
+ * Check if a block has the right contents.
+ * @param {Buffer} data
+ * @param {string} hash
+ */
+const check_block = (data, hash) => {
+	if (hash === EMPTY_HASH)
+		return;
+
+	const actual = crypto.createHash('md5').update(data).digest('hex');
+	if (actual !== hash)
+		throw new BLTEIntegrityError(hash, actual);
+};
+
 class BLTEReader extends BufferWrapper {
 	/**
 	 * Check if the given data is a BLTE file.
@@ -49,6 +66,22 @@ class BLTEReader extends BufferWrapper {
 		data.seek(0);
 
 		return magic === BLTE_MAGIC;
+	}
+
+	/**
+	 * Check all blocks of a BLTE file, which otherwise only happens once they are needed.
+	 * Throws an error if any of the data is damaged.
+	 * @param {BufferWrapper} buf
+	 * @param {string} hash
+	 */
+	static verify(buf, hash) {
+		const { blocks, dataStart } = BLTEReader.parseBLTEHeader(buf, hash);
+		for (const block of blocks) {
+			const start = dataStart + block.fileOffset;
+			check_block(buf.raw.subarray(start, start + block.CompSize), block.Hash);
+		}
+
+		verified.add(buf);
 	}
 
 	/**
@@ -148,7 +181,9 @@ class BLTEReader extends BufferWrapper {
 		this.blockWriteIndex = 0;
 		this.partialDecrypt = partialDecrypt;
 
-		const metadata = BLTEReader.parseBLTEHeader(buf, hash, true, false);
+		this.isVerified = verified.has(buf);
+
+		const metadata = BLTEReader.parseBLTEHeader(buf, hash, !this.isVerified, false);
 		this.blocks = metadata.blocks;
 
 		this._buf = Buffer.alloc(metadata.totalSize);
@@ -176,13 +211,8 @@ class BLTEReader extends BufferWrapper {
 		const block = this.blocks[this.blockIndex];
 		const bltePos = this._blte.offset;
 
-		if (block.Hash !== EMPTY_HASH) {
-			const blockData = this._blte.raw.subarray(bltePos, bltePos + block.CompSize);
-			const blockHash = crypto.createHash('md5').update(blockData).digest('hex');
-
-			if (blockHash !== block.Hash)
-				throw new BLTEIntegrityError(block.Hash, blockHash);
-		}
+		if (!this.isVerified)
+			check_block(this._blte.raw.subarray(bltePos, bltePos + block.CompSize), block.Hash);
 
 		this._handleBlock(this._blte, bltePos + block.CompSize, this.blockIndex);
 		this._blte.seek(bltePos + block.CompSize);

@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const path = require('path');
 const fsp = require('fs').promises;
@@ -333,7 +336,7 @@ class CASCLocal extends CASC {
 
 	/**
 	 * Obtain a data file from the local archives.
-	 * If not stored locally, file will be downloaded from a CDN.
+	 * If not stored locally or damaged, file will be downloaded from a CDN.
 	 * @param {string} key 
 	 * @param {boolean} [forceFallback=false]
 	 */
@@ -349,10 +352,11 @@ class CASCLocal extends CASC {
 			if (!BLTEReader.check(local))
 				throw new Error('Local data file is not a valid BLTE');
 
+			BLTEReader.verify(local, key);
 			return local;
 		} catch (e) {
 			// Attempt 2: Load from cache from previous fallback.
-			log.write('Local data file %s does not exist, falling back to cache...', key);
+			log.write('Local data file %s can not be used (%s), falling back to cache...', key, e.message);
 			const cached = await this.cache.getFile(key, constants.CACHE.DIR_DATA);
 			if (cached !== null)
 				return cached;
