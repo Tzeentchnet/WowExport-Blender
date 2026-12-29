@@ -1,10 +1,12 @@
-## Unreleased
+## 0.3.6 (28-12-2026)
 - Added `Export GLB` for map tiles. Each file has the terrain, buildings, objects and water of a tile, for any 3D software and without needing Blender. Objects which appear several times share their model and textures, which keeps files small.
 - Added GLB files to what AI assistants can export of maps, both for map tiles and for a part of a map, such as a town.
+- Added loudness to what AI assistants know about sounds: on average, at the loudest moment and at the highest peak, along with the silence at both ends. This helps them to choose between sounds, or to give all sounds of a game the same loudness.
 - Added pictures of sounds for AI assistants, as they can't listen to them. They look at the volume and pitch of up to 16 sounds at once, for example to tell a short knock from a long rumble.
 - Added creatures that you met in the game to the `Creatures` tab and to what AI assistants can find. The game files only have the names of some, which are very few in Classic. This needs a local installation.
 - Added `Show unknown creatures` to the settings, to find all other creatures by their display ID. This includes the guards of Stormwind in Classic, for example. See KB016 in the help for how to find these IDs.
 - Improved speed of loading the map viewer. The districts of Stormwind City are complete after about 3 seconds instead of 10, and everything around the city after 9 instead of 22. Moving around while a map loads is also smoother.
+- Fixed textures not being saved as WebP, which always failed unless you built the app yourself. Maps of zones and parts of textures only failed with a quality of 100.
 - Fixed edges of some textures in the map viewer, such as those of leaves. Objects can repeat the same texture in different ways, but the first one to load decided this for all others.
 - Fixed buildings, trees and other objects which are tilted being turned the wrong way in the map viewer. AI assistants also missed sounds of rooms in tilted buildings when looking for them by position. Exports were not affected.
 - Fixed walls, roofs and floors of many newer buildings having wrong textures in Blender, such as stripes on the towers of Silvermoon City. This affected OBJ, glTF and GLB files of everything since Dragonflight which blends several textures, but not .blend files. Export them again and update the Blender extension for this.
@@ -18,10 +20,6 @@
 - Fixed `No Animation` in previews, which showed some characters walking or attacking instead of standing, such as male Nightborne and female void elves.
 - Fixed parts of models which stood still or were turned the wrong way in previews and the map viewer, as they move on their own during all animations.
 - Fixed open hands of NPCs which hold a weapon, in previews and exports with `Apply pose`. Without an animation, this was most of them. Nightborne, void elves, mechagnomes and others with animations of their own also had it with an animation, and as characters.
-
-## 0.3.6 (28-12-2026)
-- Added loudness to what AI assistants know about sounds: on average, at the loudest moment and at the highest peak, along with the silence at both ends. This helps them to choose between sounds, or to give all sounds of a game the same loudness.
-- Fixed textures not being saved as WebP, which always failed unless you built the app yourself. Maps of zones and parts of textures only failed with a quality of 100.
 
 ## 0.3.5 (27-12-2026)
 - Added characters to what AI assistants can look at and export. They choose the race, appearance and equipment that you ask for, and everything else is random. Each random character has a number, which creates the same one again.
