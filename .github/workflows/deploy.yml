@@ -55,6 +55,7 @@ jobs:
           file: publish/${{ matrix.platform }}/update
           asset_name: update-${{ matrix.platform }}
           tag: ${{ github.ref }}
+          release_name: ${{ github.ref_name }}
       - name: Upload update.json file
         id: upload-manifest
         uses: svenstaro/upload-release-action@v2
@@ -63,6 +64,7 @@ jobs:
           file: publish/${{ matrix.platform }}/update.json
           asset_name: update-${{ matrix.platform }}.json
           tag: ${{ github.ref }}
+          release_name: ${{ github.ref_name }}
       - name: Upload package
         id: upload-package
         uses: svenstaro/upload-release-action@v2
@@ -71,6 +73,7 @@ jobs:
           file: publish/${{ matrix.platform }}/WowExport-Blender-${{ matrix.platform }}-*.*
           file_glob: true
           tag: ${{ github.ref }}
+          release_name: ${{ github.ref_name }}
       - name: Upload portable package
         id: upload-portable
         uses: svenstaro/upload-release-action@v2
@@ -79,3 +82,4 @@ jobs:
           file: publish/${{ matrix.platform }}/portable-WowExport-Blender-${{ matrix.platform }}-*.*
           file_glob: true
           tag: ${{ github.ref }}
+          release_name: ${{ github.ref_name }}
