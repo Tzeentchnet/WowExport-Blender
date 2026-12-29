@@ -16,13 +16,18 @@ const { resolve_animation_alias } = require_source('3D/loaders/M2Generics');
 const M2LegacyRendererGL = require_source('3D/renderers/M2LegacyRendererGL');
 const M2RendererGL = require_source('3D/renderers/M2RendererGL');
 const M3RendererGL = require_source('3D/renderers/M3RendererGL');
+const BufferWrapper = require_source('buffer');
 const FogDataProvider = require_source('map-viewer/FogDataProvider');
+const GroundBlender = require_source('map-viewer/GroundBlender');
 const LiquidRenderer = require_source('map-viewer/LiquidRenderer');
 const M2Renderer = require_source('map-viewer/M2Renderer');
+const MapObjectRenderer = require_source('map-viewer/MapObjectRenderer');
 const PerspectiveCamera = require_source('map-viewer/PerspectiveCamera');
 const SkyboxM2Renderer = require_source('map-viewer/SkyboxM2Renderer');
 const TerrainRenderer = require_source('map-viewer/TerrainRenderer');
-const { build_model_geometry, build_draw_calls, compute_bone_matrices, create_effects, is_pose_fixed, load_animation } = require_source('map-viewer/m2-model');
+const WMORenderer = require_source('map-viewer/WMORenderer');
+const { build_model_geometry, build_draw_calls, compute_bone_matrices, create_effects, get_texture_loads, is_pose_fixed, load_animation } = require_source('map-viewer/m2-model');
+const { blend_chunk } = require_source('workers/ground-blender');
 const { get_frustum_planes, get_local_planes, is_box_visible, is_sphere_visible, get_box_sphere, get_vertex_box, set_world_sphere } = require_source('map-viewer/culling');
 
 const get_camera = (position, target) => {
@@ -124,6 +129,209 @@ test('doodads which are off screen are neither drawn nor animated', () => {
 	assert.deepEqual(poses, [both_sides.bone_ubo, behind.bone_ubo]);
 	assert.equal(Math.round(behind.anim_time), 300);
 	assert.equal(both_sides.instance_count, 3);
+});
+
+test('only doodads which are placed or removed are sorted again while the camera stands still', () => {
+	const uploads = [];
+	const renderer = Object.assign(Object.create(M2Renderer.prototype), {
+		gl: { bindBuffer() {}, bufferData: (target, size) => uploads.push(size / 64) },
+		enabled: true,
+		render_distance: 500,
+		_last_cam: new Float32Array(3),
+		_visible_matrices: new Float32Array(0),
+		_model_cache: new Map(),
+		_model_loading: new Set(),
+		_model_load_queue: [],
+		_obj0_loading: new Set(),
+		_obj0_load_queue: [],
+		_upload_queue: [],
+		_outdated_models: new Set()
+	});
+
+	const get_placement = (file_data_id, x) => ({ file_data_id, matrix: get_matrix(0, 1, [x, 0, 0]), world_pos: [x, 0, 0] });
+	for (const id of [1, 2])
+		renderer._model_cache.set(id, { ...renderer._create_model_entry(), vao: {}, sphere: [0, 0, 0, 1] });
+
+	const update = (camera_x = 0) => {
+		uploads.length = 0;
+		renderer.update([camera_x, 0, 0]);
+		return [[1, 2].map(id => renderer._model_cache.get(id).instance_count), uploads.length];
+	};
+
+	renderer.add_instances('tile', [get_placement(1, 10), get_placement(1, 20), get_placement(2, 510)]);
+	assert.deepEqual(update(), [[2, 0], 1]);
+	assert.deepEqual(update(), [[2, 0], 0]);
+
+	renderer.add_instances('building', [get_placement(2, 30)]);
+	assert.deepEqual(update(), [[2, 1], 1]);
+
+	// too short to sort all of them again, so those which change don't use the new position either.
+	renderer.add_instances('building', [get_placement(2, 40)]);
+	assert.deepEqual(update(20), [[2, 1], 1]);
+	assert.deepEqual(update(40), [[2, 2], 2]);
+
+	renderer.remove_instances('building');
+	assert.deepEqual(update(40), [[2, 1], 1]);
+});
+
+test('uploads of the map viewer end when their time is over, but never stop', (context) => {
+	let time = 0;
+	context.mock.method(performance, 'now', () => time);
+
+	const uploaded = [];
+	const renderer = Object.assign(Object.create(MapObjectRenderer.prototype), {
+		_upload_queue: [1, 1, 1, 1, 1, 50, 50, 1],
+		_upload_next() {
+			const duration = this._upload_queue.shift();
+			uploaded.push(duration);
+			time += duration;
+		}
+	});
+
+	const frames = [];
+	while (renderer._upload_queue.length > 0) {
+		renderer._process_uploads();
+		frames.push(uploaded.splice(0));
+	}
+
+	assert.deepEqual(frames, [[1, 1, 1, 1], [1, 50], [50], [1]]);
+});
+
+test('buildings are uploaded in parts, and start again if they were unloaded in between', () => {
+	const uploaded = [];
+	const renderer = Object.assign(Object.create(WMORenderer.prototype), {
+		_model_cache: new Map(),
+		_texture_cache: new Map([[1, { ref_count: 0 }], [2, { ref_count: 3 }]]),
+		_upload_queue: [],
+		_upload_group: (entry, group) => uploaded.push([entry.name, group])
+	});
+
+	const load = name => {
+		const entry = { name, groups: null, queued: true };
+		renderer._model_cache.set(5, entry);
+		renderer._upload_queue.push({ file_data_id: 5, entry, group_data: ['a', 'b'], textures: [1, 2, 3].map(key => ({ key, blp: null })), bounding_box: {} });
+		return entry;
+	};
+
+	const old = load('old');
+	for (let i = 0; i < 4; i++)
+		renderer._upload_next();
+
+	// the third texture could not be read
+	assert.deepEqual([...old.texture_keys], [1, 2]);
+	assert.deepEqual([...renderer._texture_cache.values()].map(texture => texture.ref_count), [1, 4]);
+	assert.deepEqual(uploaded.splice(0), [['old', 'a']]);
+	assert.equal(old.queued, true);
+
+	const current = load('current');
+	while (renderer._upload_queue.length > 0)
+		renderer._upload_next();
+
+	assert.deepEqual(uploaded, [['current', 'a'], ['current', 'b']]);
+	assert.deepEqual([...current.texture_keys], [1, 2]);
+	assert.equal(current.queued, false);
+	assert.ok(current.bounding_box);
+});
+
+test('models which repeat the same texture in different ways do not depend on which one loads first', () => {
+	const get_draw_calls = (...flags) => build_draw_calls({
+		textures: flags.map(flags => ({ fileDataID: 50, flags })),
+		textureCombos: flags.map((_, i) => i),
+		colors: [],
+		transparencyLookup: [],
+		textureWeights: [],
+		textureTransformsLookup: [],
+		textureTransforms: []
+	}, {
+		subMeshes: [{ triangleStart: 0, triangleCount: 3 }],
+		textureUnits: flags.map((_, i) => ({ skinSectionIndex: 0, textureCount: 1, textureComboIndex: i, shaderID: 0 }))
+	});
+
+	// other flags have nothing to do with this
+	const cache = new Map();
+	const get_loads = draw_calls => [...get_texture_loads(draw_calls, cache)].map(([key, { file_data_id, flags }]) => [key, file_data_id, flags]);
+	const [repeated, clamped] = [get_draw_calls(0x3, 0x7), get_draw_calls(0x0)];
+	assert.deepEqual(get_loads(repeated), [[203, 50, 0x3]]);
+
+	cache.set(repeated[0].tex_keys[0], {});
+	assert.deepEqual(get_loads(repeated), []);
+	assert.deepEqual(get_loads(clamped), [[200, 50, 0x0]]);
+	assert.equal(new Set([[false, false], [true, false], [false, true], [true, true]].map(wrap => GLTexture.get_cache_key(50, ...wrap))).size, 4);
+	assert.equal(GLTexture.get_cache_key(0, true, true), 0);
+});
+
+test('ground of the map viewer has all of its layers, and leaves out those without a texture', () => {
+	const atlas_size = 1024;
+	const get_texture = (width, height, ...color) => ({ width, height, pixels: Uint8Array.from({ length: width * height * 4 }, (_, i) => color[i % 4]) });
+	const textures = { 1: get_texture(8, 4, 200, 100, 0, 255), 2: get_texture(2, 2, 0, 200, 100, 255), 3: get_texture(4, 4, 100, 100, 200, 255) };
+	textures[1].pixels.set([1, 2, 3], (1 * 8 + 1) * 4);
+
+	const chunk = {
+		layers: [{ textureId: 0 }, { textureId: 1 }, { textureId: 2 }, { textureId: 3 }],
+		alphaLayers: [255, 0, 255, 128].map(value => new Uint8Array(64 * 64).fill(value))
+	};
+	chunk.alphaLayers[1].fill(51, 63 * 64);
+
+	const atlas = new Uint8Array(atlas_size * atlas_size * 4);
+	const get_pixel = (x, y) => [...atlas.subarray((y * atlas_size + x) * 4, (y * atlas_size + x) * 4 + 4)];
+
+	// the third one does not exist
+	blend_chunk(atlas, 1, 2, chunk, [1, 2, 4, 3], { get_texture: id => textures[id] });
+	const blend = (from, to, alpha) => from + (to - from) * alpha / 255;
+	const get_color = (...alphas) => [[200, 0, 100], [100, 200, 100], [0, 100, 200]].map(([a, b, c]) => Math.floor(blend(blend(a, b, alphas[0]), c, alphas[1])));
+	assert.deepEqual(get_pixel(128, 64), [...get_color(0, 128), 255]);
+	assert.deepEqual(get_pixel(191, 127), [...get_color(51, 128), 255]);
+	assert.deepEqual([get_pixel(127, 64), get_pixel(192, 64), get_pixel(128, 63), get_pixel(128, 128)], Array(4).fill([0, 0, 0, 0]));
+});
+
+test('ground is blended in another thread, and tiles which fail do not stop the others', async () => {
+	const get_chunk = (id, ...data) => {
+		const contents = Buffer.concat(data.map(part => Buffer.from(part.buffer, part.byteOffset, part.byteLength)));
+		const header = Buffer.alloc(8);
+		header.write([...id].reverse().join(''), 'latin1');
+		header.writeUInt32LE(contents.length, 4);
+		return Buffer.concat([header, contents]);
+	};
+
+	// two textures with 4 x 4 pixels of DXT1, one of them red and the other blue
+	const get_texture = color => get_chunk('TXMD', Uint16Array.of(color, 0, 0, 0));
+	const get_entry = (id, offset) => Buffer.concat([Buffer.from(Uint32Array.of(id, offset).buffer), Buffer.of(4, 4, 1, 0)]);
+	const textures = Buffer.concat([
+		get_chunk('TXVR', Uint32Array.of(1)),
+		get_chunk('TXBT', get_entry(10, 0), get_entry(20, 16)),
+		get_texture(0xF800),
+		get_texture(0x001F)
+	]);
+
+	// the second texture covers a fifth of the first chunk, and the last chunk only has the first one
+	const get_layers = (...ids) => get_chunk('MCLY', Uint32Array.from(ids.flatMap((id, i) => [id, i > 0 ? 0x100 : 0, 0, 0])));
+	const get_tile = (...ids) => new BufferWrapper(Buffer.concat([
+		get_chunk('MDID', Uint32Array.from(ids)),
+		get_chunk('MCNK', get_layers(0, 1), get_chunk('MCAL', new Uint8Array(4096).fill(51))),
+		...Array.from({ length: 254 }, () => get_chunk('MCNK')),
+		get_chunk('MCNK', get_layers(0))
+	]));
+
+	const blender = new GroundBlender(new BufferWrapper(textures), 0x4);
+	const get_pixel = (atlas, x, y) => [...atlas.subarray((y * 1024 + x) * 4, (y * 1024 + x) * 4 + 4)];
+
+	try {
+		const tiles = [get_tile(10, 20), new BufferWrapper(get_chunk('MCNK', get_layers(0, 1), get_chunk('MCAL', new Uint8Array(10)))), get_tile(20, 10), new BufferWrapper(get_chunk('MCNK'))];
+		const [first, broken, second, empty] = await Promise.all(tiles.map(tile => blender.blend(tile)));
+
+		assert.equal(first.length, 1024 * 1024 * 4);
+		assert.deepEqual([get_pixel(first, 0, 0), get_pixel(first, 64, 0), get_pixel(first, 1023, 1023)], [[204, 0, 51, 255], [0, 0, 0, 0], [255, 0, 0, 255]]);
+		assert.deepEqual([get_pixel(second, 63, 63), get_pixel(second, 1023, 1023)], [[51, 0, 204, 255], [0, 0, 255, 255]]);
+		assert.deepEqual([broken, empty], [null, null]);
+
+		// nothing waits forever for a thread which has stopped
+		const waiting = blender.blend(get_tile(10, 20));
+		blender.dispose();
+		assert.equal(await waiting, null);
+		assert.equal(await blender.blend(get_tile(10, 20)), null);
+	} finally {
+		blender.dispose();
+	}
 });
 
 test('only doodads which move get a new pose', () => {

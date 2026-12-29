@@ -76,7 +76,7 @@ Set `TEST_GAME_PATH` to a retail installation of the game to include the tests w
 - **Export option for Blender:** the exporter writes the data, and the extension reads it. For models this has to be in `SceneWriter` and in the `extras` of glTF files, for OBJ files it is in the `.json` file next to them. Files of earlier versions still have to import.
 - **Blender extension:** increase the version in `blender_manifest.toml` if it is the same as in the latest release, or users are not offered the update. The older add-on has its version in `__init__.py`.
 - **Help article:** the first line is `!` and its search terms, the second `# KB019: Title`. Link to others with `[KB015](::KB015)`.
-- **JavaScript file that is not loaded with `require`**, such as a worker: it is not part of the bundle, so add it to `include` of each release build in `build.json`.
+- **JavaScript file that is not loaded with `require`**, such as a worker: it is not part of the bundle, so add it and every file that it requires to `include` of each release build in `build.json`.
 
 Add changes that users notice to `Unreleased` in `CHANGELOG.md`, in plain language and without names of functions. Bigger features also go into the README. `src/whats-new.html` is only updated for releases, which have new images with their version in the name. See "Releasing" in CONTRIBUTING.md.
 

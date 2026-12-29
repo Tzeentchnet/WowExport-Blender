@@ -169,6 +169,18 @@ class GLTexture {
 	}
 
 	/**
+	 * Identify a texture and how it repeats, as models can use the same file in different ways.
+	 * If only the file counted, the first of them to load would decide for all others.
+	 * @param {number} file_data_id
+	 * @param {boolean} wrap_s
+	 * @param {boolean} wrap_t
+	 * @returns {number} 0 if there is no texture
+	 */
+	static get_cache_key(file_data_id, wrap_s, wrap_t) {
+		return file_data_id > 0 ? file_data_id * 4 + (wrap_s ? 1 : 0) + (wrap_t ? 2 : 0) : 0;
+	}
+
+	/**
 	 * Create texture from BLP file
 	 * @param {BLPFile} blp
 	 * @param {object} [flags] - texture flags from M2/WMO

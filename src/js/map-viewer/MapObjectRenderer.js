@@ -9,10 +9,14 @@ const core = require('../core');
 const Shaders = require('../3D/Shaders');
 const VertexArray = require('../3D/gl/VertexArray');
 const GLTexture = require('../3D/gl/GLTexture');
+const BLPFile = require('../casc/blp');
+
+// how long to upload in each frame, in milliseconds. the camera would not move smoothly with more.
+const UPLOAD_TIME = 4;
 
 /**
  * What the doodads (M2Renderer) and buildings (WMORenderer) of a map have in common.
- * These have to implement _start_obj0_load(key) and _dispose_model(file_data_id).
+ * These have to implement _start_obj0_load(key), _upload_next() and _dispose_model(file_data_id).
  */
 class MapObjectRenderer {
 	/**
@@ -33,6 +37,7 @@ class MapObjectRenderer {
 		this._model_cache = new Map();
 		this._tile_data = new Map();
 		this._texture_cache = new Map();
+		this._texture_loading = new Map();
 
 		this._max_obj0_loads = max_obj0_loads;
 		this._obj0_load_queue = [];
@@ -82,6 +87,37 @@ class MapObjectRenderer {
 				continue;
 
 			this._start_obj0_load(key);
+		}
+	}
+
+	/**
+	 * read a texture, only once if several models which are loading need it.
+	 * @param {number} file_data_id
+	 * @returns {Promise<BLPFile>}
+	 */
+	_load_texture(file_data_id) {
+		let loading = this._texture_loading.get(file_data_id);
+		if (!loading) {
+			loading = this._casc.getFile(file_data_id)
+				.then(data => new BLPFile(data))
+				.finally(() => this._texture_loading.delete(file_data_id));
+
+			this._texture_loading.set(file_data_id, loading);
+		}
+
+		return loading;
+	}
+
+	/**
+	 * upload what has been read. how long this takes differs a lot, so it is not limited by count.
+	 */
+	_process_uploads() {
+		const end = performance.now() + UPLOAD_TIME;
+		while (this._upload_queue.length > 0) {
+			this._upload_next();
+
+			if (performance.now() >= end)
+				break;
 		}
 	}
 
@@ -263,19 +299,19 @@ class MapObjectRenderer {
 		this.ctx.set_depth_write(true);
 	}
 
-	_release_textures(texture_ids) {
-		if (!texture_ids)
+	_release_textures(texture_keys) {
+		if (!texture_keys)
 			return;
 
-		for (const fid of texture_ids) {
-			const cached = this._texture_cache.get(fid);
+		for (const key of texture_keys) {
+			const cached = this._texture_cache.get(key);
 			if (!cached)
 				continue;
 
 			cached.ref_count--;
 			if (cached.ref_count <= 0) {
 				cached.texture.dispose();
-				this._texture_cache.delete(fid);
+				this._texture_cache.delete(key);
 			}
 		}
 	}

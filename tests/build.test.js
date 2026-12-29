@@ -28,6 +28,33 @@ test('updates are published with the name that builds look for', () => {
 	assert.ok(!published.includes('osx-arm64'));
 });
 
+test('release builds have everything that workers need, as these are not in the bundle', () => {
+	const get_files = (file, files = new Set()) => {
+		if (!files.has(file)) {
+			files.add(file);
+			for (const [, name] of fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/require\('(\.[^']+)'\)/g))
+				get_files(path.posix.join(path.posix.dirname(file), name.replace(/(\.js)?$/, '.js')), files);
+		}
+
+		return files;
+	};
+
+	const files = fs.readdirSync(path.join(ROOT, 'src/js/workers')).flatMap(name => [...get_files('src/js/workers/' + name)]);
+	assert.ok(files.includes('src/js/3D/loaders/ADTLoader.js'));
+
+	const builds = JSON.parse(fs.readFileSync(path.join(ROOT, 'build.json'), 'utf8')).builds.filter(build => build.sourceMethod === 'BUNDLE');
+	assert.equal(builds.length, 3);
+
+	for (const { name, include, sourceTarget } of builds) {
+		for (const file of files)
+			assert.equal(path.posix.normalize(include[file] ?? 'missing'), path.posix.join(sourceTarget, '..', file), name + ' has ' + file);
+	}
+
+	// nothing replaces these outside of the bundle.
+	for (const file of files)
+		assert.doesNotMatch(fs.readFileSync(path.join(ROOT, file), 'utf8'), /BUILD_RELEASE|\bnw\./, file);
+});
+
 test('property lists only lose what is removed from them', async () => {
 	const { remove_plist_keys, set_plist_string } = await import('../build/plist.js');
 	const get_entry = (key, value) => `\t<key>${key}</key>\n${value.split('\n').map(line => '\t' + line).join('\n')}\n`;

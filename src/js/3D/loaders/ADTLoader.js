@@ -456,7 +456,7 @@ const TexMCNKChunkHandlers = {
 	0x4D43414C: function(data, chunkSize, root) {
 		const layerCount = this.layers.length;
 		const alphaLayers = this.alphaLayers = new Array(layerCount);
-		alphaLayers[0] = new Array(64 * 64).fill(255);
+		alphaLayers[0] = new Uint8Array(64 * 64).fill(255);
 
 		let ofs = 0;
 		for (let i = 1; i < layerCount; i++) {
@@ -467,7 +467,7 @@ const TexMCNKChunkHandlers = {
 
 			if (layer.flags & 0x200) {
 				// Compressed.
-				const alphaLayer = alphaLayers[i] = new Array(64 * 64);
+				const alphaLayer = alphaLayers[i] = new Uint8Array(64 * 64);
 
 				let inOfs = 0;
 				let outOfs = 0;
@@ -477,25 +477,17 @@ const TexMCNKChunkHandlers = {
 					inOfs++;
 
 					const mode = (info & 0x80) >> 7;
-					let count = (info & 0x7F);
+					const count = Math.min(info & 0x7F, 4096 - outOfs);
 
 					if (mode !== 0) {
-						const value = data.readUInt8();
+						alphaLayer.fill(data.readUInt8(), outOfs, outOfs + count);
 						inOfs++;
-
-						while (count-- > 0 && outOfs < 4096) {
-							alphaLayer[outOfs] = value;
-							outOfs++;
-						}
 					} else {
-						while (count-- > 0 && outOfs < 4096) {
-							const value = data.readUInt8();
-							inOfs++;
-
-							alphaLayer[outOfs] = value;
-							outOfs++;
-						}
+						alphaLayer.set(data.readBuffer(count, false), outOfs);
+						inOfs += count;
 					}
+
+					outOfs += count;
 				}
 
 				ofs += inOfs;
@@ -503,12 +495,12 @@ const TexMCNKChunkHandlers = {
 					throw new Error('Broken ADT.');
 			} else if (root.flags & 0x4 || root.flags & 0x80) {
 				// Uncompressed (4096)
-				alphaLayers[i] = data.readUInt8(4096);
+				alphaLayers[i] = new Uint8Array(data.readBuffer(4096, false));
 				ofs += 4096;
 			} else {
 				// Uncompressed (2048)
-				const alphaLayer = alphaLayers[i] = new Array(64 * 64);
-				const rawLayer = data.readUInt8(2048);
+				const alphaLayer = alphaLayers[i] = new Uint8Array(64 * 64);
+				const rawLayer = data.readBuffer(2048, false);
 				ofs += 2048;
 
 				for (let j = 0; j < 2048; j++) {

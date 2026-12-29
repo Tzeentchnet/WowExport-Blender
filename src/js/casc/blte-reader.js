@@ -7,6 +7,8 @@
 	Changes copyright (c) 2026 Tzeentchnet
  */
 const util = require('util');
+const zlib = require('zlib');
+const crypto = require('crypto');
 const BufferWrapper = require('../buffer');
 const Salsa20 = require('./salsa20');
 const tactKeys = require('./tact-keys');
@@ -175,11 +177,8 @@ class BLTEReader extends BufferWrapper {
 		const bltePos = this._blte.offset;
 
 		if (block.Hash !== EMPTY_HASH) {
-			const blockData = this._blte.readBuffer(block.CompSize);
-			const blockHash = blockData.calculateHash();
-
-			// Reset after reading the hash.
-			this._blte.seek(bltePos);
+			const blockData = this._blte.raw.subarray(bltePos, bltePos + block.CompSize);
+			const blockHash = crypto.createHash('md5').update(blockData).digest('hex');
 
 			if (blockHash !== block.Hash)
 				throw new BLTEIntegrityError(block.Hash, blockHash);
@@ -242,8 +241,12 @@ class BLTEReader extends BufferWrapper {
 	 * @param {number} index 
 	 */
 	_decompressBlock(data, blockEnd, index) {
-		const decomp = data.readBuffer(blockEnd - data.offset, true, true);
 		const expectedSize = this.blocks[index].DecompSize;
+
+		// The result fits into a single chunk with this size, which is otherwise put together from
+		// many small ones. It has to be larger, as a chunk which is full is followed by another.
+		const chunkSize = Math.max(expectedSize + 1, zlib.constants.Z_MIN_CHUNK);
+		const decomp = new BufferWrapper(zlib.inflateSync(data.raw.subarray(data.offset, blockEnd), { chunkSize }));
 
 		// Reallocate buffer to compensate.
 		if (decomp.byteLength > expectedSize)

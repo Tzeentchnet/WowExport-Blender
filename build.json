@@ -107,7 +107,12 @@
 				"addons/blender/wow_export/*": "addon/wow_export",
 				"node_modules/webp-wasm/webp_node_enc.wasm": "webp_node_enc.wasm",
 				"node_addons/mmap/build/Release/mmap.node": "mmap.node",
-				"src/js/workers/cache-collector.js": "src/js/workers/cache-collector.js"
+				"src/js/workers/cache-collector.js": "src/js/workers/cache-collector.js",
+				"src/js/workers/ground-blender.js": "src/js/workers/ground-blender.js",
+				"src/js/3D/loaders/ADTLoader.js": "src/js/3D/loaders/ADTLoader.js",
+				"src/js/3D/loaders/DXTDecoder.js": "src/js/3D/loaders/DXTDecoder.js",
+				"src/js/3D/loaders/LoaderGenerics.js": "src/js/3D/loaders/LoaderGenerics.js",
+				"src/js/3D/loaders/TEXLoader.js": "src/js/3D/loaders/TEXLoader.js"
 			},
 			"remap": {
 				"nw.exe": "WowExport-Blender.exe",
@@ -173,7 +178,12 @@
 				"addons/blender/wow_export/*": "addon/wow_export",
 				"node_modules/webp-wasm/webp_node_enc.wasm": "webp_node_enc.wasm",
 				"node_addons/mmap/build/Release/mmap.node": "mmap.node",
-				"src/js/workers/cache-collector.js": "src/js/workers/cache-collector.js"
+				"src/js/workers/cache-collector.js": "src/js/workers/cache-collector.js",
+				"src/js/workers/ground-blender.js": "src/js/workers/ground-blender.js",
+				"src/js/3D/loaders/ADTLoader.js": "src/js/3D/loaders/ADTLoader.js",
+				"src/js/3D/loaders/DXTDecoder.js": "src/js/3D/loaders/DXTDecoder.js",
+				"src/js/3D/loaders/LoaderGenerics.js": "src/js/3D/loaders/LoaderGenerics.js",
+				"src/js/3D/loaders/TEXLoader.js": "src/js/3D/loaders/TEXLoader.js"
 			},
 			"strip": [
 				"chrome_crashpad_handler",
@@ -247,7 +257,12 @@
 				"addons/blender/wow_export/*": "./WowExport-Blender.app/Contents/Resources/app.nw/addon/wow_export",
 				"node_modules/webp-wasm/webp_node_enc.wasm": "./WowExport-Blender.app/Contents/Resources/app.nw/webp_node_enc.wasm",
 				"node_addons/mmap/build/Release/mmap.node": "./WowExport-Blender.app/Contents/Resources/app.nw/mmap.node",
-				"src/js/workers/cache-collector.js": "./WowExport-Blender.app/Contents/Resources/app.nw/src/js/workers/cache-collector.js"
+				"src/js/workers/cache-collector.js": "./WowExport-Blender.app/Contents/Resources/app.nw/src/js/workers/cache-collector.js",
+				"src/js/workers/ground-blender.js": "./WowExport-Blender.app/Contents/Resources/app.nw/src/js/workers/ground-blender.js",
+				"src/js/3D/loaders/ADTLoader.js": "./WowExport-Blender.app/Contents/Resources/app.nw/src/js/3D/loaders/ADTLoader.js",
+				"src/js/3D/loaders/DXTDecoder.js": "./WowExport-Blender.app/Contents/Resources/app.nw/src/js/3D/loaders/DXTDecoder.js",
+				"src/js/3D/loaders/LoaderGenerics.js": "./WowExport-Blender.app/Contents/Resources/app.nw/src/js/3D/loaders/LoaderGenerics.js",
+				"src/js/3D/loaders/TEXLoader.js": "./WowExport-Blender.app/Contents/Resources/app.nw/src/js/3D/loaders/TEXLoader.js"
 			},
 			"remap": {
 				"nwjs.app": "WowExport-Blender.app",

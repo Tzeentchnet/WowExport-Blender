@@ -74,6 +74,7 @@ Nine map tiles around Stormwind (about 16,800 objects) import in about 30 second
 | Open the Creatures tab | 8.0 s | **4.9 s** | **39% less time** |
 | Open the Items tab | 4.5 s | **2.3 s** | **49% less time** |
 | Open the Models tab | 2.7 s | **1.7 s** | **39% less time** |
+| Load Stormwind City in the map viewer | 26.8 s | **2.5 s** | **91% less time** |
 | Draw Stormwind City in the map viewer | 51 ms | **8 ms** | **84% less time** |
 
 - Textures are decoded and saved as PNG with less work, and only once for each export, no matter how many objects share them. OBJ files are written in large pieces instead of line by line.
@@ -85,7 +86,7 @@ Nine map tiles around Stormwind (about 16,800 objects) import in about 30 second
 
 Both apps export the tile with the same models and textures, apart from what was fixed, such as the shading of terrain. PNG files are about 2% larger, and there is one more file, for placing foliage in Blender.
 
-Each was measured once, with caches already filled, on a Ryzen 7 9800X3D with a GeForce RTX 5070, using a local installation of the game. Exports to `.blend` include starting Blender 5.3. The tile is in Elwynn Forest and has all of its buildings and objects. The map viewer looks over the whole city in a window of 2055 x 1312 pixels.
+Each was measured once, with caches already filled, on a Ryzen 7 9800X3D with a GeForce RTX 5070, using a local installation of the game. Exports to `.blend` include starting Blender 5.3. The tile is in Elwynn Forest and has all of its buildings and objects. The map viewer looks over the whole city in a window of 2055 x 1312 pixels. Loading the city ends when all of its districts are complete. Everything around it is there after 9.4 s, compared with more than 280 s in the original.
 
 ### Character and NPC fixes
 - Weapons, helmets and shoulders are placed correctly in glTF and posed OBJ character exports, and keep the right size during glTF animations ([#437](https://github.com/Kruithne/wow.export/issues/437)).

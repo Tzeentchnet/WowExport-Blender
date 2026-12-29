@@ -12,7 +12,7 @@ const Shaders = require('../3D/Shaders');
 const VertexArray = require('../3D/gl/VertexArray');
 const GLTexture = require('../3D/gl/GLTexture');
 const BLPFile = require('../casc/blp');
-const TEXLoader = require('../3D/loaders/TEXLoader');
+const GroundBlender = require('./GroundBlender');
 const listfile = require('../casc/listfile');
 const { get_frustum_planes, is_box_visible } = require('./culling');
 const { set_fog_uniforms } = require('./scene-uniforms');
@@ -28,9 +28,7 @@ const UNLOAD_PADDING = 2;
 const DEFAULT_RENDER_DISTANCE = 8;
 const GRID_Y_BIAS = 0.5;
 
-const ADT_TEX_TILE_REPEAT = 8;
-const ADT_TEX_CHUNK_RES = 64;
-const ADT_TEX_ATLAS_RES = ADT_TEX_CHUNK_RES * 16;
+const ADT_TEX_ATLAS_RES = 1024;
 
 const MAX_FULL_CONCURRENT_LOADS = 2;
 const FULL_UPLOAD_BUDGET = 4;
@@ -66,7 +64,7 @@ class TerrainRenderer {
 		this._chunk_count = 0;
 		this._disposed = false;
 		this._wdt = null;
-		this._tex_loader = null;
+		this._ground_blender = null;
 
 		this._on_tile_load = null;
 		this._on_tile_unload = null;
@@ -199,8 +197,7 @@ class TerrainRenderer {
 		if (wdt.texFileDataID > 0) {
 			try {
 				const tex_file = await this._casc.getFile(wdt.texFileDataID);
-				this._tex_loader = new TEXLoader(tex_file);
-				this._tex_loader.load();
+				this._ground_blender = new GroundBlender(tex_file, wdt.flags);
 			} catch (e) {
 				// tex blob not available
 			}
@@ -363,79 +360,13 @@ class TerrainRenderer {
 	}
 
 	async _load_adt_tex(info) {
-		if (!this._tex_loader || !info.tex0_id || info.tex0_id <= 0)
+		if (!this._ground_blender || !info.tex0_id || info.tex0_id <= 0)
 			return null;
 
 		try {
-			const tex0_file = await this._casc.getFile(info.tex0_id);
-			const tex_adt = new ADTLoader(tex0_file);
-			tex_adt.loadTex(this._wdt);
-			return this._composite_tile(tex_adt);
+			return await this._ground_blender?.blend(await this._casc.getFile(info.tex0_id));
 		} catch {}
 		return null;
-	}
-
-	_composite_tile(tex_adt) {
-		const diffuse_ids = tex_adt.diffuseTextureFileDataIDs;
-		if (!diffuse_ids)
-			return null;
-
-		const atlas = new Uint8Array(ADT_TEX_ATLAS_RES * ADT_TEX_ATLAS_RES * 4);
-
-		for (let cx = 0; cx < 16; cx++) {
-			for (let cy = 0; cy < 16; cy++) {
-				const chunk = tex_adt.texChunks[cx * 16 + cy];
-				if (!chunk?.layers || chunk.layers.length === 0)
-					continue;
-
-				this._composite_chunk(atlas, cx, cy, chunk, diffuse_ids);
-			}
-		}
-
-		return atlas;
-	}
-
-	_composite_chunk(atlas, cx, cy, chunk, diffuse_ids) {
-		const layers = chunk.layers;
-		const alpha_layers = chunk.alphaLayers;
-		const base_px = cy * ADT_TEX_CHUNK_RES;
-		const base_py = cx * ADT_TEX_CHUNK_RES;
-
-		for (let py = 0; py < ADT_TEX_CHUNK_RES; py++) {
-			for (let px = 0; px < ADT_TEX_CHUNK_RES; px++) {
-				const u = (px / ADT_TEX_CHUNK_RES) * ADT_TEX_TILE_REPEAT;
-				const v = (py / ADT_TEX_CHUNK_RES) * ADT_TEX_TILE_REPEAT;
-
-				let r = 0, g = 0, b = 0;
-
-				for (let li = 0; li < layers.length; li++) {
-					const tex = this._tex_loader.get_texture(diffuse_ids[layers[li].textureId]);
-					if (!tex)
-						continue;
-
-					const tx = Math.floor(u * tex.width) % tex.width;
-					const ty = Math.floor(v * tex.height) % tex.height;
-					const ti = (ty * tex.width + tx) * 4;
-
-					if (li === 0) {
-						r = tex.pixels[ti];
-						g = tex.pixels[ti + 1];
-						b = tex.pixels[ti + 2];
-					} else {
-						const a = alpha_layers?.[li] ? alpha_layers[li][py * 64 + px] / 255 : 0;
-						r += (tex.pixels[ti] - r) * a;
-						g += (tex.pixels[ti + 1] - g) * a;
-						b += (tex.pixels[ti + 2] - b) * a;
-					}
-				}
-
-				const dst = ((base_py + py) * ADT_TEX_ATLAS_RES + (base_px + px)) * 4;
-				atlas[dst] = r;
-				atlas[dst + 1] = g;
-				atlas[dst + 2] = b;
-				atlas[dst + 3] = 255;
-			}
-		}
 	}
 
 	_process_uploads(budget = 1) {
@@ -1899,9 +1830,9 @@ class TerrainRenderer {
 
 		this._vao_pool.length = 0;
 
-		if (this._tex_loader) {
-			this._tex_loader.dispose();
-			this._tex_loader = null;
+		if (this._ground_blender) {
+			this._ground_blender.dispose();
+			this._ground_blender = null;
 		}
 
 		if (this._grid_vao) {

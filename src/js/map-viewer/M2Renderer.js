@@ -8,7 +8,6 @@
 */
 
 const constants = require('../constants');
-const BLPFile = require('../casc/blp');
 const M2Loader = require('../3D/loaders/M2Loader');
 const ADTLoader = require('../3D/loaders/ADTLoader');
 const listfile = require('../casc/listfile');
@@ -22,8 +21,8 @@ const { set_scene_uniforms } = require('./scene-uniforms');
 const { get_frustum_planes, is_sphere_visible, get_vertex_box, get_box_sphere, set_world_sphere } = require('./culling');
 
 const MAP_COORD_BASE = constants.GAME.MAP_COORD_BASE;
-const MAX_M2_CONCURRENT = 2;
-const UPLOAD_BUDGET = 2;
+const MAX_M2_CONCURRENT = 8;
+const MAX_WAITING_UPLOADS = 32;
 const CAMERA_DIRTY_THRESHOLD_SQ = 33.33 * 33.33;
 
 // the bounding box of a few models is slightly too small for their animation.
@@ -60,7 +59,9 @@ class M2Renderer extends MapObjectRenderer {
 		this._model_load_queue = [];
 		this._model_loading = new Set();
 
+		// either all models, or only those whose instances have changed
 		this._instances_dirty = false;
+		this._outdated_models = new Set();
 		this._visible_matrices = new Float32Array(0);
 
 		// bind bone UBO block
@@ -108,12 +109,11 @@ class M2Renderer extends MapObjectRenderer {
 
 				entry.tile_instances.delete(key);
 				entry.ref_count--;
+				this._outdated_models.add(entry);
 
 				if (entry.ref_count <= 0)
 					this._dispose_model(id);
 			}
-
-			this._instances_dirty = true;
 		}
 
 		this._tile_data.delete(key);
@@ -142,8 +142,15 @@ class M2Renderer extends MapObjectRenderer {
 				this._queue_in_range_models();
 		}
 
-		if (this._instances_dirty)
-			this._rebuild_instance_buffers(camera_pos);
+		// the same position for all models, or some would be visible further away than others
+		if (this._instances_dirty) {
+			this._rebuild_instance_buffers(this._last_cam);
+		} else {
+			for (const entry of this._outdated_models)
+				this._rebuild_instance_buffer(entry, this._last_cam);
+		}
+
+		this._outdated_models.clear();
 
 		if (delta_time > 0)
 			this._advance_animations(delta_time);
@@ -237,8 +244,8 @@ class M2Renderer extends MapObjectRenderer {
 					ctx.set_depth_write(true);
 
 				for (let t = 0; t < 4; t++) {
-					const file_id = dc.tex_file_ids[t];
-					const cached = file_id > 0 ? this._texture_cache.get(file_id) : null;
+					const key = dc.tex_keys[t];
+					const cached = key > 0 ? this._texture_cache.get(key) : null;
 					const tex = cached?.texture ?? this._default_texture;
 					tex.bind(t);
 				}
@@ -309,14 +316,13 @@ class M2Renderer extends MapObjectRenderer {
 				entry.ref_count++;
 
 			entry.tile_instances.set(source_key, instances);
+			this._outdated_models.add(entry);
 
 			if (!entry.vao && !entry.queued && !this._model_loading.has(id) && this._has_in_range_instances(entry)) {
 				entry.queued = true;
 				this._model_load_queue.push(id);
 			}
 		}
-
-		this._instances_dirty = true;
 	}
 
 	remove_instances(source_key) {
@@ -328,6 +334,7 @@ class M2Renderer extends MapObjectRenderer {
 
 			entry.tile_instances.delete(source_key);
 			entry.ref_count--;
+			this._outdated_models.add(entry);
 
 			if (entry.ref_count <= 0)
 				to_dispose.push(id);
@@ -335,8 +342,6 @@ class M2Renderer extends MapObjectRenderer {
 
 		for (const id of to_dispose)
 			this._dispose_model(id);
-
-		this._instances_dirty = true;
 	}
 
 	_create_model_entry() {
@@ -346,7 +351,7 @@ class M2Renderer extends MapObjectRenderer {
 			opaque_calls: null,
 			transparent_calls: null,
 			effects: null,
-			texture_ids: null,
+			texture_keys: null,
 			instance_buffer: null,
 			instance_count: 0,
 			instance_matrices: null,
@@ -447,6 +452,7 @@ class M2Renderer extends MapObjectRenderer {
 
 				entry.ref_count++;
 				entry.tile_instances.set(key, instances);
+				this._outdated_models.add(entry);
 
 				if (!entry.vao && !entry.queued && !this._model_loading.has(id) && this._has_in_range_instances(entry)) {
 					entry.queued = true;
@@ -454,7 +460,6 @@ class M2Renderer extends MapObjectRenderer {
 				}
 			}
 
-			this._instances_dirty = true;
 		} catch (e) {
 			log.write('Failed to load obj0 for tile ' + key + ': ' + e.message);
 		}
@@ -463,7 +468,7 @@ class M2Renderer extends MapObjectRenderer {
 	}
 
 	_pump_model_queue() {
-		while (this._model_loading.size < MAX_M2_CONCURRENT && this._model_load_queue.length > 0) {
+		while (this._model_loading.size < MAX_M2_CONCURRENT && this._upload_queue.length < MAX_WAITING_UPLOADS && this._model_load_queue.length > 0) {
 			const id = this._model_load_queue.shift();
 			const entry = this._model_cache.get(id);
 
@@ -523,17 +528,13 @@ class M2Renderer extends MapObjectRenderer {
 			const texture_loads = get_texture_loads(draw_calls, this._texture_cache);
 
 			// fetch and parse BLP files
-			for (const [fid, entry] of texture_loads) {
-				if (this._disposed || !this._model_cache.has(file_data_id))
-					break;
-
+			await Promise.all([...texture_loads.values()].map(async (texture_load) => {
 				try {
-					const data = await this._casc.getFile(fid);
-					entry.blp = new BLPFile(data);
+					texture_load.blp = await this._load_texture(texture_load.file_data_id);
 				} catch (e) {
-					log.write('Failed to load M2 texture ' + fid + ': ' + e.message);
+					log.write('Failed to load M2 texture ' + texture_load.file_data_id + ': ' + e.message);
 				}
-			}
+			}));
 
 			if (this._disposed || !this._model_cache.has(file_data_id)) {
 				this._model_loading.delete(file_data_id);
@@ -560,20 +561,15 @@ class M2Renderer extends MapObjectRenderer {
 		this._model_loading.delete(file_data_id);
 	}
 
-	_process_uploads() {
-		let budget = UPLOAD_BUDGET;
+	_upload_next() {
+		const item = this._upload_queue.shift();
+		const entry = this._model_cache.get(item.file_data_id);
 
-		while (budget > 0 && this._upload_queue.length > 0) {
-			const item = this._upload_queue.shift();
-			const entry = this._model_cache.get(item.file_data_id);
+		if (!entry)
+			return;
 
-			if (!entry)
-				continue;
-
-			this._upload_model(entry, item);
-			budget--;
-			this._instances_dirty = true;
-		}
+		this._upload_model(entry, item);
+		this._outdated_models.add(entry);
 	}
 
 	_upload_model(entry, data) {
@@ -581,17 +577,17 @@ class M2Renderer extends MapObjectRenderer {
 		const { vao, instance_buffer } = create_model_vao(this.ctx, data, 64);
 
 		// upload textures to GPU
-		const texture_ids = upload_textures(this.ctx, data.texture_loads, this._texture_cache);
+		const texture_keys = upload_textures(this.ctx, data.texture_loads, this._texture_cache);
 
 		// ref-count textures already in cache (from other models)
 		for (const dc of data.draw_calls) {
 			for (let j = 0; j < 4; j++) {
-				const fid = dc.tex_file_ids[j];
-				if (fid > 0 && !texture_ids.has(fid)) {
-					const cached = this._texture_cache.get(fid);
+				const key = dc.tex_keys[j];
+				if (key > 0 && !texture_keys.has(key)) {
+					const cached = this._texture_cache.get(key);
 					if (cached) {
 						cached.ref_count++;
-						texture_ids.add(fid);
+						texture_keys.add(key);
 					}
 				}
 			}
@@ -602,7 +598,7 @@ class M2Renderer extends MapObjectRenderer {
 		entry.opaque_calls = data.draw_calls.filter(dc => !is_transparent(dc));
 		entry.transparent_calls = data.draw_calls.filter(is_transparent);
 		entry.effects = data.effects;
-		entry.texture_ids = texture_ids;
+		entry.texture_keys = texture_keys;
 		entry.instance_buffer = instance_buffer;
 		entry.bounding_box = data.bounding_box;
 		entry.sphere = data.sphere;
@@ -705,47 +701,50 @@ class M2Renderer extends MapObjectRenderer {
 
 	_rebuild_instance_buffers(camera_pos) {
 		this._instances_dirty = false;
+
+		for (const entry of this._model_cache.values())
+			this._rebuild_instance_buffer(entry, camera_pos);
+	}
+
+	_rebuild_instance_buffer(entry, camera_pos) {
+		if (!entry.vao)
+			return;
+
 		const gl = this.gl;
 		const rd_sq = this.render_distance * this.render_distance;
+		const matrices = [];
 
-		for (const entry of this._model_cache.values()) {
-			if (!entry.vao)
-				continue;
+		for (const instances of entry.tile_instances.values()) {
+			for (const inst of instances) {
+				const dx = inst.world_pos[0] - camera_pos[0];
+				const dy = inst.world_pos[1] - camera_pos[1];
+				const dz = inst.world_pos[2] - camera_pos[2];
 
-			const matrices = [];
-
-			for (const instances of entry.tile_instances.values()) {
-				for (const inst of instances) {
-					const dx = inst.world_pos[0] - camera_pos[0];
-					const dy = inst.world_pos[1] - camera_pos[1];
-					const dz = inst.world_pos[2] - camera_pos[2];
-
-					if (dx * dx + dy * dy + dz * dz <= rd_sq)
-						matrices.push(inst.matrix);
-				}
+				if (dx * dx + dy * dy + dz * dz <= rd_sq)
+					matrices.push(inst.matrix);
 			}
-
-			const count = matrices.length;
-			entry.instance_count = count;
-			entry.instance_matrices = matrices;
-			entry.instance_spheres = new Float32Array(count * 4);
-
-			// nothing is visible yet, so that _cull_instances() fills the buffer
-			entry.instance_visible = new Uint8Array(count);
-			entry.visible_count = 0;
-
-			if (count === 0)
-				continue;
-
-			for (let i = 0; i < count; i++)
-				set_world_sphere(entry.instance_spheres, i * 4, entry.sphere, matrices[i]);
-
-			if (this._visible_matrices.length < count * 16)
-				this._visible_matrices = new Float32Array(count * 16);
-
-			gl.bindBuffer(gl.ARRAY_BUFFER, entry.instance_buffer);
-			gl.bufferData(gl.ARRAY_BUFFER, count * 64, gl.DYNAMIC_DRAW);
 		}
+
+		const count = matrices.length;
+		entry.instance_count = count;
+		entry.instance_matrices = matrices;
+		entry.instance_spheres = new Float32Array(count * 4);
+
+		// nothing is visible yet, so that _cull_instances() fills the buffer
+		entry.instance_visible = new Uint8Array(count);
+		entry.visible_count = 0;
+
+		if (count === 0)
+			return;
+
+		for (let i = 0; i < count; i++)
+			set_world_sphere(entry.instance_spheres, i * 4, entry.sphere, matrices[i]);
+
+		if (this._visible_matrices.length < count * 16)
+			this._visible_matrices = new Float32Array(count * 16);
+
+		gl.bindBuffer(gl.ARRAY_BUFFER, entry.instance_buffer);
+		gl.bufferData(gl.ARRAY_BUFFER, count * 64, gl.DYNAMIC_DRAW);
 	}
 
 	_has_in_range_instances(entry) {
@@ -786,7 +785,7 @@ class M2Renderer extends MapObjectRenderer {
 		if (this._selected_id === file_data_id)
 			this.deselect();
 
-		this._release_textures(entry.texture_ids);
+		this._release_textures(entry.texture_keys);
 
 		if (entry.vao)
 			entry.vao.dispose();
@@ -797,6 +796,7 @@ class M2Renderer extends MapObjectRenderer {
 		if (entry.bone_ubo)
 			entry.bone_ubo.dispose();
 
+		this._outdated_models.delete(entry);
 		this._model_cache.delete(file_data_id);
 	}
 

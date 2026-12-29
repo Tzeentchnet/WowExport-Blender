@@ -35,7 +35,7 @@ class SkyboxM2Renderer {
 		this._instance_buffer = null;
 		this._draw_calls = null;
 		this._effects = null;
-		this._texture_ids = null;
+		this._texture_keys = null;
 
 		// animation state
 		this._animation = null;
@@ -128,15 +128,15 @@ class SkyboxM2Renderer {
 			// fetch textures
 			const texture_loads = get_texture_loads(draw_calls, this._texture_cache);
 
-			for (const [fid, entry] of texture_loads) {
+			for (const entry of texture_loads.values()) {
 				if (this._disposed || this._loading_id !== file_data_id)
 					return;
 
 				try {
-					const data = await this._casc.getFile(fid);
+					const data = await this._casc.getFile(entry.file_data_id);
 					entry.blp = new BLPFile(data);
 				} catch (e) {
-					log.write('Failed to load skybox texture ' + fid + ': ' + e.message);
+					log.write('Failed to load skybox texture ' + entry.file_data_id + ': ' + e.message);
 				}
 			}
 
@@ -156,13 +156,13 @@ class SkyboxM2Renderer {
 		// single instance for model matrix
 		const { vao, instance_buffer } = create_model_vao(this.ctx, geo, this._model_matrix);
 
-		const texture_ids = upload_textures(this.ctx, texture_loads, this._texture_cache);
+		const texture_keys = upload_textures(this.ctx, texture_loads, this._texture_cache);
 
 		this._vao = vao;
 		this._instance_buffer = instance_buffer;
 		this._draw_calls = draw_calls;
 		this._effects = effects;
-		this._texture_ids = texture_ids;
+		this._texture_keys = texture_keys;
 		this._animation = animation;
 
 		if (animation.bone_count > 0) {
@@ -279,8 +279,8 @@ class SkyboxM2Renderer {
 			}
 
 			for (let t = 0; t < 4; t++) {
-				const file_id = dc.tex_file_ids[t];
-				const cached = file_id > 0 ? this._texture_cache.get(file_id) : null;
+				const key = dc.tex_keys[t];
+				const cached = key > 0 ? this._texture_cache.get(key) : null;
 				const tex = cached?.texture ?? this._default_texture;
 				tex.bind(t);
 			}
@@ -312,19 +312,19 @@ class SkyboxM2Renderer {
 			this._bone_ubo = null;
 		}
 
-		if (this._texture_ids) {
-			for (const fid of this._texture_ids) {
-				const cached = this._texture_cache.get(fid);
+		if (this._texture_keys) {
+			for (const key of this._texture_keys) {
+				const cached = this._texture_cache.get(key);
 				if (!cached)
 					continue;
 
 				cached.ref_count--;
 				if (cached.ref_count <= 0) {
 					cached.texture.dispose();
-					this._texture_cache.delete(fid);
+					this._texture_cache.delete(key);
 				}
 			}
-			this._texture_ids = null;
+			this._texture_keys = null;
 		}
 
 		this._draw_calls = null;

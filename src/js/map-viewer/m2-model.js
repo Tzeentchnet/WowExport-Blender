@@ -297,6 +297,7 @@ function build_draw_calls(m2, skin) {
 
 		const tex_file_ids = [0, 0, 0, 0];
 		const tex_flags = [0, 0, 0, 0];
+		const tex_keys = [0, 0, 0, 0];
 		const texture_count = tex_unit.textureCount;
 
 		for (let j = 0; j < Math.min(texture_count, 4); j++) {
@@ -304,6 +305,7 @@ function build_draw_calls(m2, skin) {
 			if (tex?.fileDataID > 0) {
 				tex_file_ids[j] = tex.fileDataID;
 				tex_flags[j] = tex.flags;
+				tex_keys[j] = GLTexture.get_cache_key(tex.fileDataID, tex.flags & 0x1, tex.flags & 0x2);
 			}
 		}
 
@@ -322,6 +324,7 @@ function build_draw_calls(m2, skin) {
 			layer: tex_unit.materialLayer,
 			tex_file_ids,
 			tex_flags,
+			tex_keys,
 			has_effects: false,
 			...M2Effects.get_indices(m2, tex_unit)
 		});
@@ -420,15 +423,15 @@ function is_pose_fixed(bones, anim_index) {
  * get the textures of draw calls that still have to be read.
  * @param {object[]} draw_calls
  * @param {Map<number, { texture: GLTexture, ref_count: number }>} texture_cache
- * @returns {Map<number, { flags: number, blp: BLPFile|null }>} by file data ID, blp is for the caller to set
+ * @returns {Map<number, { file_data_id: number, flags: number, blp: BLPFile|null }>} by key of the cache, blp is for the caller to set
  */
 function get_texture_loads(draw_calls, texture_cache) {
 	const texture_loads = new Map();
 	for (const dc of draw_calls) {
 		for (let j = 0; j < 4; j++) {
-			const fid = dc.tex_file_ids[j];
-			if (fid > 0 && !texture_loads.has(fid) && !texture_cache.has(fid))
-				texture_loads.set(fid, { flags: dc.tex_flags[j], blp: null });
+			const key = dc.tex_keys[j];
+			if (key > 0 && !texture_loads.has(key) && !texture_cache.has(key))
+				texture_loads.set(key, { file_data_id: dc.tex_file_ids[j], flags: dc.tex_flags[j], blp: null });
 		}
 	}
 
@@ -440,13 +443,13 @@ function get_texture_loads(draw_calls, texture_cache) {
  * @param {GLContext} ctx
  * @param {Map<number, { flags: number, blp: BLPFile|null }>} texture_loads from get_texture_loads()
  * @param {Map<number, { texture: GLTexture, ref_count: number }>} texture_cache
- * @returns {Set<number>} file data IDs
+ * @returns {Set<number>} their keys in the cache
  */
 function upload_textures(ctx, texture_loads, texture_cache) {
-	const texture_ids = new Set();
-	for (const [fid, tex_load] of texture_loads) {
-		texture_ids.add(fid);
-		let cached = texture_cache.get(fid);
+	const texture_keys = new Set();
+	for (const [key, tex_load] of texture_loads) {
+		texture_keys.add(key);
+		let cached = texture_cache.get(key);
 		if (cached) {
 			cached.ref_count++;
 		} else {
@@ -455,11 +458,11 @@ function upload_textures(ctx, texture_loads, texture_cache) {
 				gl_tex.set_blp(tex_load.blp, { flags: tex_load.flags });
 
 			cached = { texture: gl_tex, ref_count: 1 };
-			texture_cache.set(fid, cached);
+			texture_cache.set(key, cached);
 		}
 	}
 
-	return texture_ids;
+	return texture_keys;
 }
 
 /**

@@ -10,7 +10,6 @@
 const constants = require('../constants');
 const VertexArray = require('../3D/gl/VertexArray');
 const GLTexture = require('../3D/gl/GLTexture');
-const BLPFile = require('../casc/blp');
 const WMOLoader = require('../3D/loaders/WMOLoader');
 const WMOShaderMapper = require('../3D/WMOShaderMapper');
 const { get_light_colors, get_blend_colors } = require('../3D/WMOVertexColors');
@@ -24,8 +23,8 @@ const { set_scene_uniforms } = require('./scene-uniforms');
 const { get_frustum_planes, get_local_planes, is_box_visible, get_vertex_box } = require('./culling');
 
 const MAP_COORD_BASE = constants.GAME.MAP_COORD_BASE;
-const MAX_WMO_CONCURRENT = 1;
-const UPLOAD_BUDGET_GROUPS = 2;
+const MAX_WMO_CONCURRENT = 2;
+const MAX_GROUP_CONCURRENT = 8;
 const CAMERA_DIRTY_THRESHOLD_SQ = 33.33 * 33.33;
 const WMO_GROUP_INTERIOR = 0x2000;
 const MAX_PORTAL_DEPTH = 8;
@@ -212,7 +211,7 @@ function build_group_geometry(group, amb_color, wmo_flags) {
 /**
  * build draw call descriptors from a group's render batches.
  */
-function build_group_draw_calls(group, materials, material_tex_ids) {
+function build_group_draw_calls(group, materials, material_tex_keys) {
 	if (!group.renderBatches || group.renderBatches.length === 0)
 		return [];
 
@@ -230,13 +229,13 @@ function build_group_draw_calls(group, materials, material_tex_ids) {
 				vertex_shader: 0,
 				pixel_shader: 0,
 				flags: 0,
-				tex_ids: [0, 0, 0, 0, 0, 0, 0, 0, 0]
+				tex_keys: [0, 0, 0, 0, 0, 0, 0, 0, 0]
 			});
 			continue;
 		}
 
 		const shader_info = WMOShaderMapper.WMOShaderMap[material.shader] ?? { VertexShader: 0, PixelShader: 0 };
-		const tex_ids = material_tex_ids.get(mat_id) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0];
+		const tex_keys = material_tex_keys.get(mat_id) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 		draw_calls.push({
 			start: batch.firstFace,
@@ -245,7 +244,7 @@ function build_group_draw_calls(group, materials, material_tex_ids) {
 			vertex_shader: shader_info.VertexShader,
 			pixel_shader: shader_info.PixelShader,
 			flags: material.flags,
-			tex_ids
+			tex_keys
 		});
 	}
 
@@ -253,16 +252,16 @@ function build_group_draw_calls(group, materials, material_tex_ids) {
 }
 
 /**
- * collect texture fileDataIDs from WMO materials.
- * returns material_tex_ids map and unique_textures map with wrap info.
+ * collect textures from WMO materials.
+ * returns material_tex_keys map and unique_textures map with file data IDs and wrap info, by key of the cache.
  */
 function collect_wmo_textures(wmo) {
-	const material_tex_ids = new Map();
+	const material_tex_keys = new Map();
 	const unique_textures = new Map();
 	const is_classic = !!wmo.textureNames;
 
 	if (!wmo.materials)
-		return { material_tex_ids, unique_textures };
+		return { material_tex_keys, unique_textures };
 
 	for (let i = 0; i < wmo.materials.length; i++) {
 		const mat = wmo.materials[i];
@@ -296,19 +295,20 @@ function collect_wmo_textures(wmo) {
 			}
 		}
 
-		material_tex_ids.set(i, tex_ids);
-
 		// WMO wrap flags are inverted: 0x40=clamp_s, 0x80=clamp_t
 		const wrap_s = !(mat.flags & 0x40);
 		const wrap_t = !(mat.flags & 0x80);
 
-		for (const fid of tex_ids) {
-			if (fid > 0 && !unique_textures.has(fid))
-				unique_textures.set(fid, { wrap_s, wrap_t });
+		const tex_keys = tex_ids.map(fid => GLTexture.get_cache_key(fid, wrap_s, wrap_t));
+		material_tex_keys.set(i, tex_keys);
+
+		for (const [t, key] of tex_keys.entries()) {
+			if (key > 0)
+				unique_textures.set(key, { file_data_id: tex_ids[t], wrap_s, wrap_t });
 		}
 	}
 
-	return { material_tex_ids, unique_textures };
+	return { material_tex_keys, unique_textures };
 }
 
 /**
@@ -571,6 +571,23 @@ function traverse_portals(group_idx, cam, portal_data, visible, visited, depth) 
 	}
 }
 
+/**
+ * collect the textures which are used by any group. materials can have others.
+ */
+function get_used_textures(group_data) {
+	const tex_keys = new Set();
+	for (const { draw_calls } of group_data) {
+		for (const dc of draw_calls) {
+			for (const key of dc.tex_keys) {
+				if (key > 0)
+					tex_keys.add(key);
+			}
+		}
+	}
+
+	return tex_keys;
+}
+
 class WMORenderer extends MapObjectRenderer {
 	constructor(gl_context) {
 		super(gl_context, {
@@ -670,7 +687,7 @@ class WMORenderer extends MapObjectRenderer {
 			entry = {
 				groups: null,
 				bounding_box: null,
-				texture_ids: null,
+				texture_keys: null,
 				doodad_data: null,
 				portal_data: null,
 				ref_count: 0,
@@ -799,9 +816,9 @@ class WMORenderer extends MapObjectRenderer {
 
 						ctx.apply_blend_mode(dc.blend_mode);
 
-						for (let t = 0; t < dc.tex_ids.length; t++) {
-							const fid = dc.tex_ids[t];
-							const cached = fid > 0 ? this._texture_cache.get(fid) : null;
+						for (let t = 0; t < dc.tex_keys.length; t++) {
+							const key = dc.tex_keys[t];
+							const cached = key > 0 ? this._texture_cache.get(key) : null;
 							const tex = cached?.texture ?? this._default_texture;
 							tex.bind(t);
 						}
@@ -989,7 +1006,7 @@ class WMORenderer extends MapObjectRenderer {
 					entry = {
 						groups: null,
 						bounding_box: null,
-						texture_ids: null,
+						texture_keys: null,
 						doodad_data: null,
 						portal_data: null,
 						ref_count: 0,
@@ -1072,43 +1089,50 @@ class WMORenderer extends MapObjectRenderer {
 			const portal_data = extract_portal_data(wmo);
 
 			// collect material texture references
-			const { material_tex_ids, unique_textures } = collect_wmo_textures(wmo);
+			const { material_tex_keys, unique_textures } = collect_wmo_textures(wmo);
 
-			// load groups, build geometry + draw calls
-			const group_meta = [];
-			const group_data = [];
-			for (let i = 0; i < wmo.groupCount; i++) {
-				if (this._disposed || !this._model_cache.has(file_data_id))
-					break;
+			// load groups, build geometry + draw calls. cities have about a hundred
+			const group_meta = new Array(wmo.groupCount);
+			const groups = new Array(wmo.groupCount);
+			let next_group = 0;
 
+			const load_groups = async () => {
+				while (next_group < wmo.groupCount && !this._disposed && this._model_cache.has(file_data_id))
+					await load_group(next_group++);
+			};
+
+			const load_group = async (i) => {
 				try {
 					const group = await wmo.getGroup(i);
 
 					// collect per-group metadata for portal culling
 					const bb1 = group.boundingBox1;
 					const bb2 = group.boundingBox2;
-					group_meta.push({
+					group_meta[i] = {
 						flags: group.flags || 0,
 						bb_min: (bb1 && bb2) ? [bb1[0], bb1[2], -bb2[1]] : null,
 						bb_max: (bb1 && bb2) ? [bb2[0], bb2[2], -bb1[1]] : null,
 						ofs_portals: group.ofsPortals || 0,
 						num_portals: group.numPortals || 0
-					});
+					};
 
 					const geo = build_group_geometry(group, wmo.ambientColor ?? 0, wmo.flags ?? 0);
 					if (!geo)
-						continue;
+						return;
 
-					const draw_calls = build_group_draw_calls(group, wmo.materials, material_tex_ids);
+					const draw_calls = build_group_draw_calls(group, wmo.materials, material_tex_keys);
 					if (draw_calls.length === 0)
-						continue;
+						return;
 
-					group_data.push({ ...geo, draw_calls, group_index: i, box: get_vertex_box(group.vertices) });
+					groups[i] = { ...geo, draw_calls, group_index: i, box: get_vertex_box(group.vertices) };
 				} catch (e) {
-					group_meta.push({ flags: 0, bb_min: null, bb_max: null, ofs_portals: 0, num_portals: 0 });
+					group_meta[i] = { flags: 0, bb_min: null, bb_max: null, ofs_portals: 0, num_portals: 0 };
 					log.write('Failed to load WMO group ' + i + ' for ' + file_data_id + ': ' + e.message);
 				}
-			}
+			};
+
+			await Promise.all(Array.from({ length: MAX_GROUP_CONCURRENT }, load_groups));
+			const group_data = groups.filter(Boolean);
 
 			// finalize portal data with per-group info
 			if (portal_data) {
@@ -1124,21 +1148,19 @@ class WMORenderer extends MapObjectRenderer {
 			}
 
 			// fetch BLP files for uncached textures
-			const texture_loads = new Map();
-			for (const [fid, wrap_info] of unique_textures) {
-				if (this._disposed || !this._model_cache.has(file_data_id))
-					break;
+			const textures = await Promise.all([...get_used_textures(group_data)].map(async (key) => {
+				if (this._texture_cache.has(key))
+					return { key, blp: null };
 
-				if (this._texture_cache.has(fid))
-					continue;
+				const { file_data_id: fid, ...wrap } = unique_textures.get(key);
 
 				try {
-					const data = await this._casc.getFile(fid);
-					texture_loads.set(fid, { blp: new BLPFile(data), wrap_s: wrap_info.wrap_s, wrap_t: wrap_info.wrap_t });
+					return { key, blp: await this._load_texture(fid), wrap };
 				} catch (e) {
 					log.write('Failed to load WMO texture ' + fid + ': ' + e.message);
+					return { key, blp: null };
 				}
-			}
+			}));
 
 			if (this._disposed || !this._model_cache.has(file_data_id)) {
 				this._wmo_loading.delete(file_data_id);
@@ -1154,7 +1176,7 @@ class WMORenderer extends MapObjectRenderer {
 			} : null;
 
 			if (group_data.length > 0)
-				this._upload_queue.push({ file_data_id, group_data, texture_loads, bounding_box });
+				this._upload_queue.push({ file_data_id, entry: this._model_cache.get(file_data_id), group_data, textures, bounding_box });
 		} catch (e) {
 			log.write('Failed to load WMO model ' + file_data_id + ': ' + e.message);
 		}
@@ -1162,68 +1184,53 @@ class WMORenderer extends MapObjectRenderer {
 		this._wmo_loading.delete(file_data_id);
 	}
 
-	_process_uploads() {
-		let budget = UPLOAD_BUDGET_GROUPS;
+	/**
+	 * upload a single texture or group, as all of those of a city would take too long at once.
+	 */
+	_upload_next() {
+		const item = this._upload_queue[0];
+		const entry = item.entry;
 
-		while (budget > 0 && this._upload_queue.length > 0) {
-			const item = this._upload_queue[0];
-			const entry = this._model_cache.get(item.file_data_id);
+		// it may also have been unloaded and is loading again, which must not get only what is left.
+		if (this._model_cache.get(item.file_data_id) !== entry) {
+			this._upload_queue.shift();
+			return;
+		}
 
-			if (!entry) {
-				this._upload_queue.shift();
-				continue;
-			}
+		if (!entry.groups) {
+			entry.groups = [];
+			entry.texture_keys = new Set();
+		}
 
-			// upload textures + init groups on first access
-			if (!entry.groups) {
-				entry.groups = [];
-				this._upload_textures(entry, item);
-			}
+		if (item.textures.length > 0) {
+			this._upload_texture(entry, item.textures.shift());
+			return;
+		}
 
-			// upload one group at a time to spread GPU work
-			const geo = item.group_data.shift();
-			if (geo) {
-				this._upload_group(entry, geo);
-				budget--;
-			}
+		this._upload_group(entry, item.group_data.shift());
 
-			if (item.group_data.length === 0) {
-				entry.bounding_box = item.bounding_box;
-				entry.queued = false;
-				this._culled_dirty = true;
-				this._upload_queue.shift();
-			}
+		if (item.group_data.length === 0) {
+			entry.bounding_box = item.bounding_box;
+			entry.queued = false;
+			this._culled_dirty = true;
+			this._upload_queue.shift();
 		}
 	}
 
-	_upload_textures(entry, data) {
-		// upload new BLPs to GPU
-		for (const [fid, tex_load] of data.texture_loads) {
-			if (!this._texture_cache.has(fid)) {
-				const gl_tex = new GLTexture(this.ctx);
-				if (tex_load.blp)
-					gl_tex.set_blp(tex_load.blp, { wrap_s: tex_load.wrap_s, wrap_t: tex_load.wrap_t });
+	_upload_texture(entry, { key, blp, wrap }) {
+		let cached = this._texture_cache.get(key);
+		if (!cached && blp) {
+			const gl_tex = new GLTexture(this.ctx);
+			gl_tex.set_blp(blp, wrap);
 
-				this._texture_cache.set(fid, { texture: gl_tex, ref_count: 0 });
-			}
+			cached = { texture: gl_tex, ref_count: 0 };
+			this._texture_cache.set(key, cached);
 		}
 
-		// ref-count all unique textures used by this model's draw calls
-		const model_tex_ids = new Set();
-		for (const group of data.group_data) {
-			for (const dc of group.draw_calls) {
-				for (const fid of dc.tex_ids) {
-					if (fid > 0 && !model_tex_ids.has(fid)) {
-						model_tex_ids.add(fid);
-						const cached = this._texture_cache.get(fid);
-						if (cached)
-							cached.ref_count++;
-					}
-				}
-			}
+		if (cached) {
+			cached.ref_count++;
+			entry.texture_keys.add(key);
 		}
-
-		entry.texture_ids = model_tex_ids;
 	}
 
 	_upload_group(entry, geo) {
@@ -1373,7 +1380,7 @@ class WMORenderer extends MapObjectRenderer {
 				group.vao.dispose();
 		}
 
-		this._release_textures(entry.texture_ids);
+		this._release_textures(entry.texture_keys);
 
 		this._model_cache.delete(file_data_id);
 	}

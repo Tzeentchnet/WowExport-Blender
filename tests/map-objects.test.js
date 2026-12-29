@@ -61,6 +61,38 @@ test('normals of terrain have the same axes as its vertices', () => {
 	assert.deepEqual(adt.chunks[0].normals[144], [-20, 100, 10]);
 });
 
+test('all ways to store the masks of ground textures have the same result', () => {
+	const expected = Uint8Array.from({ length: 64 * 64 }, (_, i) => i < 2000 ? 17 * (i % 16) : 34);
+	const get_masks = (flags, layer_flags, masks) => {
+		const header = Buffer.alloc(16);
+		const adt = new ADTLoader(new BufferWrapper(Buffer.concat([
+			get_chunk('MCNK', Uint8Array.from(Buffer.concat([
+				get_chunk('MCLY', Uint32Array.of(0, 0, 0, 0, ...masks.flatMap((mask, i) => [i + 1, layer_flags, masks.slice(0, i).reduce((sum, e) => sum + e.length, 0), 0]))),
+				get_chunk('MCAL', Uint8Array.from(masks.flat()))
+			])))
+		])));
+
+		adt.loadTex({ flags });
+		return adt.texChunks[0].alphaLayers;
+	};
+
+	// runs of up to 127 bytes, either as they are or with a single value. the last one is too long.
+	const compressed = [];
+	for (let i = 0; i < 2000; i += 100)
+		compressed.push(100, ...expected.subarray(i, i + 100));
+	for (let i = 2000; i < 4096; i += 127)
+		compressed.push(0x80 | 127, 34);
+
+	const nibbles = Array.from({ length: 2048 }, (_, i) => expected[i * 2] / 17 | (expected[i * 2 + 1] / 17) << 4);
+	for (const [flags, layer_flags, mask] of [[0x4, 0x300, compressed], [0x4, 0x100, [...expected]], [0, 0x100, nibbles]]) {
+		const masks = get_masks(flags, layer_flags, [mask, mask]);
+		assert.equal(masks.length, 3);
+		assert.ok(masks[0].every(value => value === 255));
+		assert.deepEqual([...masks[1]], [...expected]);
+		assert.deepEqual([...masks[2]], [...expected]);
+	}
+});
+
 test('vertex colors of buildings are light, unless only the set for materials exists', () => {
 	const first = [0, 0, 0, 0];
 	const second = [0, 0, 0, 100];
