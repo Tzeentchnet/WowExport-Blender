@@ -24,7 +24,7 @@ const { wowhead_parse } = require('../wowhead');
 const InstallType = require('../install-type');
 const charTextureOverlay = require('../ui/char-texture-overlay');
 const PNGWriter = require('../png-writer');
-const { EQUIPMENT_SLOTS } = require('../wow/EquipmentSlots');
+const { EQUIPMENT_SLOTS, get_slot_item_types } = require('../wow/EquipmentSlots');
 const DBItems = require('../db/caches/DBItems');
 const DBItemCharTextures = require('../db/caches/DBItemCharTextures');
 const DBItemGeosets = require('../db/caches/DBItemGeosets');
@@ -2026,7 +2026,7 @@ module.exports = {
 			</div>
 			</div>
 		</div>
-		<component :is="$components.ItemPickerModal" v-if="$core.view.chrItemPickerSlot !== null" :slot_id="$core.view.chrItemPickerSlot" :slot_filter="$core.view.chrItemPickerFilter" @close="$core.view.chrItemPickerSlot = null" @open-items-tab="open_items_tab_from_picker" />
+		<component :is="$components.ItemPickerModal" v-if="$core.view.chrItemPickerSlot !== null" :slot_id="$core.view.chrItemPickerSlot" @close="$core.view.chrItemPickerSlot = null" @open-items-tab="open_items_tab_from_picker" />
 	`,
 
 	data() {
@@ -2224,19 +2224,15 @@ module.exports = {
 		},
 
 		navigate_to_items_for_slot(slot_id) {
-			const slot = EQUIPMENT_SLOTS.find(s => s.id === slot_id);
-			if (!slot)
-				return;
-
 			this.$core.view.chrPendingEquipSlot = slot_id;
 
-			const filter = slot.filter_name ?? slot.name;
+			const types = get_slot_item_types(slot_id);
 			const type_mask = this.$core.view.itemViewerTypeMask;
 			if (type_mask && type_mask.length > 0) {
 				for (const item of type_mask)
-					item.checked = item.label === filter;
+					item.checked = types.includes(item.label);
 			} else {
-				this.$core.view.pendingItemSlotFilter = filter;
+				this.$core.view.pendingItemTypes = types;
 			}
 
 			this.$modules.tab_items.setActive();
@@ -2255,11 +2251,6 @@ module.exports = {
 		},
 
 		open_item_picker(slot_id) {
-			const slot = EQUIPMENT_SLOTS.find(s => s.id === slot_id);
-			if (!slot)
-				return;
-
-			this.$core.view.chrItemPickerFilter = slot.filter_name ?? slot.name;
 			this.$core.view.chrItemPickerSlot = slot_id;
 		},
 

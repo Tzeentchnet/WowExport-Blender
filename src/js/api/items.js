@@ -13,18 +13,13 @@ const DBItemCharTextures = require('../db/caches/DBItemCharTextures');
 const DBArmorSets = require('../db/caches/DBArmorSets');
 const ITEM_QUALITIES = require('../wow/item-qualities');
 const { is_visible } = require('../wow/random-equipment');
-const { EQUIPMENT_SLOTS, SHOULDER_SLOT_L, SHOULDER_SLOT_R, get_slot_name } = require('../wow/EquipmentSlots');
+const { EQUIPMENT_SLOTS, get_slot_name } = require('../wow/EquipmentSlots');
 const ApiError = require('./api-error');
 const { get_page_params } = require('./params');
 const { search, suggest, get_page } = require('./search');
 const { get_game } = require('./game');
 
 const SET_PATTERN = /^set:(\d+)$/i;
-
-const SLOT_MAIN_HAND = 16;
-const SLOT_OFF_HAND = 17;
-
-const ITEM_CLASS_WEAPON = 2;
 
 // both shoulders are a single slot for items, but characters can wear a different one on each.
 const ITEM_SLOTS = [...new Set(EQUIPMENT_SLOTS.filter(slot => slot.name !== 'Neck').map(slot => slot.filter_name ?? slot.name))];
@@ -65,22 +60,6 @@ const is_wearable = (item) => {
 const get_item_slot_name = (item) => {
 	const slot_id = DBItems.getItemSlotId(item.id);
 	return EQUIPMENT_SLOTS.find(slot => slot.id === slot_id).filter_name ?? get_slot_name(slot_id);
-};
-
-/**
- * Get the slots that an item can be worn in, starting with the usual one.
- * @param {object} item
- * @returns {number[]}
- */
-const get_possible_slots = (item) => {
-	const slot_id = DBItems.getItemSlotId(item.id);
-	if (slot_id === SHOULDER_SLOT_L)
-		return [SHOULDER_SLOT_L, SHOULDER_SLOT_R];
-
-	if (item.classID === ITEM_CLASS_WEAPON)
-		return slot_id === SLOT_OFF_HAND ? [SLOT_OFF_HAND, SLOT_MAIN_HAND] : [SLOT_MAIN_HAND, SLOT_OFF_HAND];
-
-	return [slot_id];
 };
 
 const describe_item = (item) => {
@@ -170,4 +149,4 @@ const search_items = {
 	}
 };
 
-module.exports = { load_data, find_item, find_set, describe_set, get_possible_slots, operations: { search_items } };
+module.exports = { load_data, find_item, find_set, describe_set, operations: { search_items } };

@@ -1,22 +1,29 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const DBItems = require('../db/caches/DBItems');
-const { get_slot_name, SHOULDER_SLOT_L, SHOULDER_SLOT_R } = require('./EquipmentSlots');
+const { get_slot_name, SHOULDER_SLOT_L } = require('./EquipmentSlots');
 
+/**
+ * Equip an item on the character of the Characters tab.
+ * @param {object} core
+ * @param {{ id: number, name: string }} item
+ * @param {number|null} pending_slot - The slot that it was chosen for, which is used if the item fits
+ * @returns {boolean} false if it is not something that characters can wear
+ */
 const equip_item = (core, item, pending_slot) => {
-	const slot_id = DBItems.getItemSlotId(item.id);
-	if (!slot_id)
+	const possible_slots = DBItems.getItemSlots(item.id);
+	if (possible_slots.length === 0)
 		return false;
 
-	let slot_ids;
-	if (slot_id === SHOULDER_SLOT_L) {
-		const target = (pending_slot === SHOULDER_SLOT_L || pending_slot === SHOULDER_SLOT_R) ? pending_slot : SHOULDER_SLOT_L;
-		const other = target === SHOULDER_SLOT_L ? SHOULDER_SLOT_R : SHOULDER_SLOT_L;
+	const [slot_id] = possible_slots;
+	const slot_ids = [possible_slots.includes(pending_slot) ? pending_slot : slot_id];
 
-		slot_ids = [target];
-		if (!core.view.chrEquippedItems[other])
-			slot_ids.push(other);
-	} else {
-		slot_ids = [slot_id];
-	}
+	// shoulders are for both sides, unless there is something on the other one
+	if (slot_id === SHOULDER_SLOT_L)
+		slot_ids.push(...possible_slots.filter(sid => !slot_ids.includes(sid) && !core.view.chrEquippedItems[sid]));
 
 	for (const sid of slot_ids) {
 		core.view.chrEquippedItems[sid] = item.id;

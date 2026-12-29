@@ -1,30 +1,16 @@
+/*!
+	Part of wow.export (https://github.com/Kruithne/wow.export), License: MIT
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
+ */
 const core = require('../core');
 const IconRender = require('../icon-render');
 const DBItemList = require('../db/caches/DBItemList');
+const DBItems = require('../db/caches/DBItems');
 const { equip_item } = require('../wow/equip-item');
 
-const ITEM_SLOTS_MERGED = {
-	'Head': [1],
-	'Neck': [2],
-	'Shoulder': [3],
-	'Shirt': [4],
-	'Chest': [5, 20],
-	'Waist': [6],
-	'Legs': [7],
-	'Feet': [8],
-	'Wrist': [9],
-	'Hands': [10],
-	'One-hand': [13],
-	'Off-hand': [14, 22, 23],
-	'Two-hand': [17],
-	'Main-hand': [21],
-	'Ranged': [15, 26],
-	'Back': [16],
-	'Tabard': [19]
-};
-
 module.exports = {
-	props: ['slot_id', 'slot_filter'],
+	props: ['slot_id'],
 
 	emits: ['close', 'open-items-tab'],
 
@@ -47,14 +33,7 @@ module.exports = {
 		},
 
 		type_filtered_items() {
-			if (!this.slot_filter || this.all_items.length === 0)
-				return this.all_items;
-
-			const type_ids = ITEM_SLOTS_MERGED[this.slot_filter];
-			if (!type_ids)
-				return this.all_items;
-
-			return this.all_items.filter(item => type_ids.includes(item.inventoryType));
+			return this.all_items.filter(item => DBItems.getItemSlots(item.id).includes(this.slot_id));
 		},
 
 		filtered_items() {

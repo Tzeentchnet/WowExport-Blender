@@ -92,6 +92,28 @@ test('saved characters are read, also those of earlier versions', async () => {
 	assert.deepEqual([latest.equipment, latest.equipment_skins, latest.choices.length], [{ [SHOULDER_SLOT_L]: 10 }, {}, 1]);
 });
 
+test('items are equipped where they were chosen for, if they fit', (t) => {
+	const DBItems = require_source('db/caches/DBItems');
+	const { equip_item } = require_source('wow/equip-item');
+
+	const slots = { 1: [16, 17], 2: [17], 3: [SHOULDER_SLOT_L, SHOULDER_SLOT_R], 4: [] };
+	t.mock.method(DBItems, 'getItemSlots', id => slots[id]);
+	core.view.chrEquippedItemSkins = {};
+
+	const equip = (id, pending_slot, equipped = {}) => {
+		core.view.chrEquippedItems = equipped;
+		return equip_item({ view: core.view, setToast: () => {} }, { id, name: 'Item' }, pending_slot) && core.view.chrEquippedItems;
+	};
+
+	assert.deepEqual([equip(1, null), equip(1, 16), equip(1, 17, { 16: 1 }), equip(1, 5)], [{ 16: 1 }, { 16: 1 }, { 16: 1, 17: 1 }, { 16: 1 }]);
+	assert.deepEqual([equip(2, null), equip(2, 16)], [{ 17: 2 }, { 17: 2 }]);
+
+	// both shoulders, unless there is already something on the other one.
+	assert.deepEqual(equip(3, null), { [SHOULDER_SLOT_L]: 3, [SHOULDER_SLOT_R]: 3 });
+	assert.deepEqual(equip(3, SHOULDER_SLOT_R, { [SHOULDER_SLOT_L]: 9 }), { [SHOULDER_SLOT_L]: 9, [SHOULDER_SLOT_R]: 3 });
+	assert.equal(equip(4, null), false);
+});
+
 test('parameters of characters are checked', () => {
 	const { validate } = require_source('api/params');
 	const { params } = require_source('api').operations.export_characters;

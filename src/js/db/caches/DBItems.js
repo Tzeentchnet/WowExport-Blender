@@ -9,7 +9,7 @@
 const log = require('../../log');
 const db2 = require('../../casc/db2');
 const hotfix_cache = require('../../casc/hotfix-cache');
-const { get_slot_id_for_inventory_type } = require('../../wow/EquipmentSlots');
+const { get_slot_id_for_inventory_type, SHOULDER_SLOT_L, SHOULDER_SLOT_R } = require('../../wow/EquipmentSlots');
 
 const ITEM_SPARSE_HASH = 0x919BE54E;
 const HOTFIX_FIELDS = ['Display_lang', 'OverallQualityID'];
@@ -94,13 +94,37 @@ const get_item_slot_id = (item_id) => {
 	return get_slot_id_for_inventory_type(item.inventoryType);
 };
 
-const is_cache_initialized = () => {
-	return is_initialized;
-};
-
 // item class 2 = Weapon, subclass 2 = Bow
 const ITEM_CLASS_WEAPON = 2;
 const ITEM_SUBCLASS_BOW = 2;
+
+const INVENTORY_TYPE_SHIELD = 14;
+
+const SLOT_MAIN_HAND = 16;
+const SLOT_OFF_HAND = 17;
+
+/**
+ * Get the slots that an item can be worn in, starting with the usual one.
+ * @param {number} item_id
+ * @returns {number[]}
+ */
+const get_item_slots = (item_id) => {
+	const slot_id = get_item_slot_id(item_id);
+	if (slot_id === null)
+		return [];
+
+	if (slot_id === SHOULDER_SLOT_L)
+		return [SHOULDER_SLOT_L, SHOULDER_SLOT_R];
+
+	if (items_by_id.get(item_id).classID === ITEM_CLASS_WEAPON)
+		return slot_id === SLOT_OFF_HAND ? [SLOT_OFF_HAND, SLOT_MAIN_HAND] : [SLOT_MAIN_HAND, SLOT_OFF_HAND];
+
+	return [slot_id];
+};
+
+const is_cache_initialized = () => {
+	return is_initialized;
+};
 
 const is_item_bow = (item_id) => {
 	const item = items_by_id.get(item_id);
@@ -110,12 +134,16 @@ const is_item_bow = (item_id) => {
 	return item.classID === ITEM_CLASS_WEAPON && item.subclassID === ITEM_SUBCLASS_BOW;
 };
 
+const is_item_shield = item_id => items_by_id.get(item_id)?.inventoryType === INVENTORY_TYPE_SHIELD;
+
 module.exports = {
 	initialize: initialize_items,
 	ensureInitialized: ensure_initialized,
 	getItemById: get_item_by_id,
 	getAllItems: get_all_items,
 	getItemSlotId: get_item_slot_id,
+	getItemSlots: get_item_slots,
 	isInitialized: is_cache_initialized,
-	isItemBow: is_item_bow
+	isItemBow: is_item_bow,
+	isItemShield: is_item_shield
 };

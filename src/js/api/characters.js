@@ -271,7 +271,7 @@ const find_equipment = async (equipment, race) => {
 		if (version !== undefined && !versions.includes(version))
 			throw new ApiError('INVALID', item.name + ' does not have the version ' + version + '.', { versions });
 
-		const possible_slots = items_api.get_possible_slots(item);
+		const possible_slots = DBItems.getItemSlots(item.id);
 		const slot_id = VISIBLE_SLOTS.find(({ name }) => name === slot)?.id;
 		if (slot_id !== undefined && !possible_slots.includes(slot_id))
 			throw new ApiError('INVALID', item.name + ' cannot be worn in the slot ' + slot + ', only in ' + possible_slots.map(get_slot_name).join(' and ') + '.');

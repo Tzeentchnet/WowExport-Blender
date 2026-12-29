@@ -1,5 +1,8 @@
 ## Unreleased
 - Fixed the app closing while exporting very large buildings as OBJ or BLEND, such as the raid of Ula'tek, as it ran out of memory. These exports now need less than half as much.
+- Fixed shields being held in the hand instead of being strapped to the forearm, for characters and NPCs in previews and exports.
+- Fixed one-hand weapons only fitting the main hand in the `Characters` tab. Weapons can now be chosen for either hand, and the list for the main hand has all of them instead of only a few.
+- Fixed a few swords, such as Akama's Edge, appearing twice in the off-hand.
 
 ## 0.3.6 (28-12-2026)
 - Added `Export GLB` for map tiles. Each file has the terrain, buildings, objects and water of a tile, for any 3D software and without needing Blender. Objects which appear several times share their model and textures, which keeps files small.

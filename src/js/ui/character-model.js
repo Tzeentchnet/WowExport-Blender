@@ -56,6 +56,7 @@ const character_appearance = require('./character-appearance');
 const CG = DBItemGeosets.CG;
 
 const SLOT_MAIN_HAND = 16;
+const SLOT_OFF_HAND = 17;
 const SLOT_TABARD = 19;
 
 // slot id to geoset group mapping for collection models
@@ -263,7 +264,9 @@ const load_equipment_models = async (gl_context, slot_id, entry, wearer, bones) 
 	if (!gl_context || !display?.models)
 		return { attachments, collections };
 
+	const is_hand = slot_id === SLOT_MAIN_HAND || slot_id === SLOT_OFF_HAND;
 	const is_bow = slot_id === SLOT_MAIN_HAND && entry.item_id && DBItems.isItemBow(entry.item_id);
+	const is_shield = slot_id === SLOT_OFF_HAND && entry.item_id && DBItems.isItemShield(entry.item_id);
 
 	for (let i = 0; i < display.models.length; i++) {
 		const file_data_id = display.models[i];
@@ -271,12 +274,16 @@ const load_equipment_models = async (gl_context, slot_id, entry, wearer, bones) 
 		const is_attachment = attachment_id !== undefined;
 
 		// a few swords have the same model twice, but there is only one for each hand
-		if (slot_id === SLOT_MAIN_HAND && !is_attachment)
+		if (is_hand && !is_attachment)
 			continue;
 
 		// bows held in left hand
 		if (is_bow && attachment_id === ATTACHMENT_ID.HAND_RIGHT)
 			attachment_id = ATTACHMENT_ID.HAND_LEFT;
+
+		// shields are worn on the arm
+		if (is_shield && attachment_id === ATTACHMENT_ID.HAND_LEFT)
+			attachment_id = ATTACHMENT_ID.SHIELD;
 
 		try {
 			const file = await core.view.casc.getFile(file_data_id);

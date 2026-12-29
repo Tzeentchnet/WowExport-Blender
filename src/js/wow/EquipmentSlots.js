@@ -155,7 +155,7 @@ const SLOT_TO_ATTACHMENT = {
 	6: [ATTACHMENT_ID.BELT_BUCKLE],                                                 // waist
 	15: [undefined, ATTACHMENT_ID.BACK],                                            // back/cape
 	16: [ATTACHMENT_ID.HAND_RIGHT],                                                 // main-hand weapon
-	17: [ATTACHMENT_ID.HAND_LEFT, ATTACHMENT_ID.SHIELD]                             // off-hand (weapon or shield)
+	17: [ATTACHMENT_ID.HAND_LEFT]                                                   // off-hand, except for shields
 };
 
 // models with one of these types in ItemDisplayInfo are worn there with any slot. The data does not
@@ -164,6 +164,13 @@ const SLOT_TO_ATTACHMENT = {
 const MODEL_TYPE_TO_ATTACHMENT = {
 	2: ATTACHMENT_ID.SHEATH_MAIN_HAND, // quivers of artifact bows
 	3: ATTACHMENT_ID.BELT_BUCKLE       // books of artifact maces
+};
+
+// types of the items tab which have something for a slot, if it is not only the one with its name
+const WEAPON_ITEM_TYPES = ['One-hand', 'Two-hand', 'Main-hand', 'Ranged'];
+const SLOT_TO_ITEM_TYPES = {
+	16: WEAPON_ITEM_TYPES,
+	17: ['Off-hand', ...WEAPON_ITEM_TYPES]
 };
 
 const get_slot_id_for_inventory_type = (inventory_type) => {
@@ -176,6 +183,16 @@ const get_slot_id_for_wmv_slot = (wmv_slot) => {
 
 const get_slot_name = (slot_id) => {
 	return SLOT_ID_TO_NAME[slot_id] ?? null;
+};
+
+/**
+ * Get which types of the items tab have something for a slot.
+ * @param {number} slot_id
+ * @returns {string[]}
+ */
+const get_slot_item_types = (slot_id) => {
+	const slot = EQUIPMENT_SLOTS.find(({ id }) => id === slot_id);
+	return SLOT_TO_ITEM_TYPES[slot_id] ?? [slot.filter_name ?? slot.name];
 };
 
 /**
@@ -207,6 +224,7 @@ module.exports = {
 	get_slot_id_for_inventory_type,
 	get_slot_id_for_wmv_slot,
 	get_slot_name,
+	get_slot_item_types,
 	get_attachment_id,
 	get_slot_layer
 };
