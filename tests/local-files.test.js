@@ -117,3 +117,25 @@ test('files which macOS adds are not read as data of the game', async () => {
 	const { MPQInstall } = require_source('mpq/mpq-install');
 	assert.deepEqual(await new MPQInstall(legacy)._scan_mpq_files(legacy), [path.join(legacy, 'common.MPQ')]);
 });
+
+test('files without a version for the own language use another one', async () => {
+	const LOW_VIOLENCE = 0x80;
+	const source = new CASCLocal(directory);
+	source.locale = 0x2;
+	source.rootTypes = [
+		{ localeFlags: 0x40, contentFlags: 0 },
+		{ localeFlags: 0x2, contentFlags: LOW_VIOLENCE },
+		{ localeFlags: 0x40, contentFlags: LOW_VIOLENCE },
+		{ localeFlags: 0x2, contentFlags: 0 },
+		{ localeFlags: 0x2 | 0x40, contentFlags: 0 }
+	];
+
+	const versions = [[0, 1, 2, 3, 4], [0, 1, 2], [2, 0], [2]];
+	versions.forEach((types, id) => source.rootEntries.set(id, new Map(types.map(type => [type, 'content_' + type]))));
+	for (let type = 0; type < source.rootTypes.length; type++)
+		source.encodingKeys.set('content_' + type, type);
+
+	assert.deepEqual(versions.map((_, id) => source._getEncodingKey(id)), [3, 1, 0, 2]);
+	assert.deepEqual([source.fileExists(3), source.fileExists(4), source.getValidRootEntries()], [true, false, [0, 1, 2, 3]]);
+	assert.throws(() => source._getEncodingKey(4), /does not exist/);
+});

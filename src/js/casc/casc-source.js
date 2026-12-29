@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>, Marlamin <marlamin@marlamin.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 const BLTEReader = require('./blte-reader').BLTEReader;
 const listfile = require('./listfile');
@@ -39,28 +42,38 @@ class CASC {
 	}
 
 	/**
-	 * Provides an array of fileDataIDs that match the current locale.
+	 * Provides an array with the fileDataIDs of all files.
 	 * @returns {Array.<number>}
 	 */
 	getValidRootEntries() {
-		const entries = [];
+		return [...this.rootEntries.keys()];
+	}
 
-		for (const [fileDataID, entry] of this.rootEntries.entries()) {
-			let include = false;
+	/**
+	 * Get the version of a file for the current locale. A few files do not have one, or only with less
+	 * violence. The best of the others is used for these, as there is no other way to get them.
+	 * @param {number} fileDataID
+	 * @returns {string} Encoding key
+	 */
+	_getEncodingKey(fileDataID) {
+		const root = this.rootEntries.get(fileDataID);
+		if (root === undefined)
+			throw new Error('fileDataID does not exist in root: ' + fileDataID);
 
-			for (const rootTypeIdx of entry.keys()) {
-				const rootType = this.rootTypes[rootTypeIdx];
-				if ((rootType.localeFlags & this.locale) && ((rootType.contentFlags & ContentFlag.LowViolence) === 0)) {
-					include = true;
-					break;
-				}
+		let contentKey = null;
+		let bestScore = -1;
+		for (const [rootTypeIdx, key] of root.entries()) {
+			const rootType = this.rootTypes[rootTypeIdx];
+			const score = ((rootType.localeFlags & this.locale) ? 2 : 0) + ((rootType.contentFlags & ContentFlag.LowViolence) === 0 ? 1 : 0);
+
+			// Select the first one if there are several.
+			if (score > bestScore) {
+				contentKey = key;
+				bestScore = score;
 			}
-
-			if (include)
-				entries.push(fileDataID);
 		}
 
-		return entries;
+		return this.getEncodingKeyForContentKey(contentKey);
 	}
 
 	/**
@@ -83,17 +96,7 @@ class CASC {
 	 * @returns {boolean}
 	 */
 	fileExists(fileDataID) {
-		const root = this.rootEntries.get(fileDataID);
-		if (root === undefined)
-			return false;
-
-		for (const [rootTypeIdx] of root.entries()) {
-			const rootType = this.rootTypes[rootTypeIdx];
-			if ((rootType.localeFlags & this.locale) && ((rootType.contentFlags & ContentFlag.LowViolence) === 0))
-				return true;
-		}
-
-		return false;
+		return this.rootEntries.has(fileDataID);
 	}
 
 	/**
@@ -101,31 +104,9 @@ class CASC {
 	 * @param {number} fileDataID 
 	 */
 	async getFile(fileDataID) {
-		const root = this.rootEntries.get(fileDataID);
-		if (root === undefined)
-			throw new Error('fileDataID does not exist in root: ' + fileDataID);
-
-		let contentKey = null;
-		for (const [rootTypeIdx, key] of root.entries()) {
-			const rootType = this.rootTypes[rootTypeIdx];
-
-			// Select the first root entry that has a matching locale and no LowViolence flag set.
-			if ((rootType.localeFlags & this.locale) && ((rootType.contentFlags & ContentFlag.LowViolence) === 0)) {
-				contentKey = key;
-				break;
-			}
-		}
-
-		if (contentKey === null)
-			throw new Error('No root entry found for locale: ' + this.locale);
-
-		const encodingKey = this.encodingKeys.get(contentKey);
-		if (encodingKey === undefined)
-			throw new Error('No encoding entry found: ' + contentKey);
-
 		// This underlying implementation returns the encoding key rather than a
 		// data file, allowing CASCLocal and CASCRemote to implement readers.
-		return encodingKey;
+		return this._getEncodingKey(fileDataID);
 	}
 
 	/**
@@ -198,27 +179,7 @@ class CASC {
 	 * @returns {BufferWrapper} wrapper around memory-mapped file
 	 */
 	async getVirtualFileByID(fileDataID, suppressLog = false) {
-		const root = this.rootEntries.get(fileDataID);
-		if (root === undefined)
-			throw new Error('fileDataID does not exist in root: ' + fileDataID);
-
-		let contentKey = null;
-		for (const [rootTypeIdx, key] of root.entries()) {
-			const rootType = this.rootTypes[rootTypeIdx];
-
-			if ((rootType.localeFlags & this.locale) && ((rootType.contentFlags & ContentFlag.LowViolence) === 0)) {
-				contentKey = key;
-				break;
-			}
-		}
-
-		if (contentKey === null)
-			throw new Error('no root entry found for locale: ' + this.locale);
-
-		const encodingKey = this.encodingKeys.get(contentKey);
-		if (encodingKey === undefined)
-			throw new Error('no encoding entry found: ' + contentKey);
-
+		const encodingKey = this._getEncodingKey(fileDataID);
 		const cachedPath = await this._ensureFileInCache(encodingKey, fileDataID, suppressLog);
 
 		const mmap_obj = mmap.create_virtual_file();
