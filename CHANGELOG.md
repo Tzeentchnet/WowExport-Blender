@@ -4,6 +4,7 @@
 - Fixed characters imported from Wowhead having items in the wrong slots, such as a shield on the back, and missing others. They now also have the face, hair and everything else that was chosen, instead of a default look.
 - Fixed one-hand weapons only fitting the main hand in the `Characters` tab. Weapons can now be chosen for either hand, and the list for the main hand has all of them instead of only a few.
 - Fixed a few swords, such as Akama's Edge, appearing twice in the off-hand.
+- Fixed `Display File Lists in Numerical Order` in the settings, which had no effect. Lists of textures, models and other files are now sorted by name unless it is enabled.
 - Fixed about 5,000 files in the lists which could not be opened, as they only exist in other languages of the game or in a version with less violence.
 - Fixed damaged files of a local installation causing errors. They are now downloaded instead, like missing ones.
 - Fixed opening a game which is on an external drive on macOS, which could fail with "offset out of bounds".

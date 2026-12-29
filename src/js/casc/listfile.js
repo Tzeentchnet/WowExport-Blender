@@ -2,6 +2,9 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
 */
 const path = require('path');
 const util = require('util');
@@ -580,25 +583,11 @@ const applyPreload = (rootEntries) => {
 				}
 			}
 
-			const filterMapToIds = (preload_map) => {
-				const filtered_ids = [];
-				for (const fid of preload_map.keys()) {
-					if (rootEntries.has(fid))
-						filtered_ids.push(fid);
-				}
-				return filtered_ids;
-			};
-
 			const filter_and_format = (preload_map) => {
-				const filtered_ids = filterMapToIds(preload_map);
-				const formatted_array = new Array(filtered_ids.length);
-				for (let i = 0; i < filtered_ids.length; i++) {
-					const fid = filtered_ids[i];
-					const filename = preload_map.get(fid);
-					formatted_array[i] = `${filename} [${fid}]`;
-				}
+				const filtered_ids = [...preload_map.keys()].filter(fid => rootEntries.has(fid));
+				const entries = formatEntries(filtered_ids, fid => preload_map.get(fid));
 				preload_map.clear();
-				return formatted_array;
+				return entries;
 			};
 
 			core.view.listfileTextures = filter_and_format(preload_textures);
@@ -699,7 +688,13 @@ const getFilenamesByExtension = (exts) => {
 	return formatEntries(entries);
 };
 
-const formatEntries = (file_data_ids) => {
+/**
+ * Get the entries of a list for files, in the order which the user chose.
+ * @param {number[]} file_data_ids
+ * @param {function(number): string} [get_name]
+ * @returns {string[]}
+ */
+const formatEntries = (file_data_ids, get_name = getByIDOrUnknown) => {
 	// If sorting by ID, perform the sort while the array is only IDs.
 	if (core.view.config.listfileSortByID)
 		file_data_ids.sort((a, b) => a - b);
@@ -709,7 +704,7 @@ const formatEntries = (file_data_ids) => {
 
 	for (let i = 0; i < n_entries; i++) {
 		const fid = file_data_ids[i];
-		entries[i] = `${getByIDOrUnknown(fid)} [${fid}]`;
+		entries[i] = `${get_name(fid)} [${fid}]`;
 	}
 
 	// If sorting by name, sort now that the filenames have been added.

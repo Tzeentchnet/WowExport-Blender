@@ -139,3 +139,15 @@ test('files without a version for the own language use another one', async () =>
 	assert.deepEqual([source.fileExists(3), source.fileExists(4), source.getValidRootEntries()], [true, false, [0, 1, 2, 3]]);
 	assert.throws(() => source._getEncodingKey(4), /does not exist/);
 });
+
+test('lists of files are in the chosen order', () => {
+	const { formatEntries } = require_source('casc/listfile');
+	const names = new Map([[30, 'a.blp'], [4, 'c.blp'], [100, 'b.blp']]);
+	const get_list = () => formatEntries([...names.keys()], id => names.get(id));
+
+	assert.deepEqual(get_list(), ['a.blp [30]', 'b.blp [100]', 'c.blp [4]']);
+
+	core.view.config.listfileSortByID = true;
+	assert.deepEqual(get_list(), ['c.blp [4]', 'a.blp [30]', 'b.blp [100]']);
+	core.view.config.listfileSortByID = false;
+});
