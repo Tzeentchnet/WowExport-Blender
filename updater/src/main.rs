@@ -189,6 +189,10 @@ fn update(log: &mut Log, install_dir: &Path) -> io::Result<()> {
 		}
 	}
 
+	if let Err(error) = common::create_links(install_dir) {
+		log.write(format!("WARN: Failed to create links: {error}"));
+	}
+
 	log.write("Removing update files...".into());
 	fs::remove_dir_all(&update_dir)
 }

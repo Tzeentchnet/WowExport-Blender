@@ -25,6 +25,11 @@ pub const MCP_SERVER: &str = if cfg!(windows) { "mcp.exe" } else { "mcp" };
 /// Lists the files of a build, relative to the install directory. Created by build.js
 const FILE_LIST: &str = "files.txt";
 
+/// Lists the links of a build and the path that each leads to, separated by a tab. Packages can only
+/// have files, so they are not part of them. Created by build.js, but only for builds with links.
+#[cfg(unix)]
+const LINK_LIST: &str = "links.txt";
+
 /// Files of 0.3.0 which were removed since. It is the only release without a list of its files.
 const REMOVED_FILES: &str = include_str!("removed-files.txt");
 
@@ -83,6 +88,43 @@ pub fn remove_unused_files(install_dir: &Path, previous: &[String], current: &[S
 	}
 
 	removed
+}
+
+/// Create the links of the build in the install directory, once all of its files are there. macOS does
+/// not accept the signature of the app without them. Up to 0.3.6 there were files in their place.
+#[cfg(unix)]
+pub fn create_links(install_dir: &Path) -> io::Result<()> {
+	let list = match fs::read_to_string(install_dir.join(LINK_LIST)) {
+		Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+		result => result?,
+	};
+
+	for line in list.lines().filter(|line| !line.is_empty()) {
+		let (name, target) = line
+			.split_once('\t')
+			.filter(|(name, target)| is_relative(Path::new(name)) && is_relative(Path::new(target)))
+			.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("{LINK_LIST} is not valid: {line}")))?;
+
+		let link = install_dir.join(name);
+		if fs::read_link(&link).is_ok_and(|current| current == Path::new(target)) {
+			continue;
+		}
+
+		if let Some(parent) = link.parent() {
+			fs::create_dir_all(parent)?;
+		}
+
+		// ignore if it doesn't exist
+		let _ = fs::remove_file(&link);
+		std::os::unix::fs::symlink(target, &link)?;
+	}
+
+	Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn create_links(_install_dir: &Path) -> io::Result<()> {
+	Ok(())
 }
 
 /// Start a program which keeps running after this one has ended.
@@ -254,6 +296,36 @@ mod tests {
 
 		fs::write(dir.join(FILE_LIST), "src/a.js\r\nfiles.txt\n").unwrap();
 		assert_eq!(get_previous_files(&dir), ["src/a.js", "files.txt"]);
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn creates_links_in_place_of_files() {
+		let dir = create_dir("links", &["app/Versions/2/lib", "app/Current", "app/lib"]);
+		create_links(&dir).unwrap(); // does nothing without a list.
+		assert!(fs::symlink_metadata(dir.join("app/lib")).unwrap().is_file());
+
+		// one is a file, one leads to the previous version and one does not exist.
+		fs::remove_file(dir.join("app/Current")).unwrap();
+		std::os::unix::fs::symlink("Versions/1", dir.join("app/Current")).unwrap();
+		fs::write(dir.join(LINK_LIST), "app/lib\tCurrent/lib\napp/Current\tVersions/2\nnew/link\tfile\n").unwrap();
+
+		for _ in 0..2 {
+			create_links(&dir).unwrap();
+			assert_eq!(fs::read_link(dir.join("app/lib")).unwrap(), Path::new("Current/lib"));
+			assert_eq!(fs::read_link(dir.join("app/Current")).unwrap(), Path::new("Versions/2"));
+			assert_eq!(fs::read_link(dir.join("new/link")).unwrap(), Path::new("file"));
+		}
+
+		// what links lead to is left alone.
+		assert_eq!(fs::read(dir.join("app/lib")).unwrap(), fs::read(dir.join("app/Versions/2/lib")).unwrap());
+
+		for line in ["../link\tfile", "link\t../file", "link\t/file", "link"] {
+			fs::write(dir.join(LINK_LIST), line).unwrap();
+			assert!(create_links(&dir).is_err(), "{line} was accepted");
+		}
+
 		fs::remove_dir_all(dir).unwrap();
 	}
 

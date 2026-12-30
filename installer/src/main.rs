@@ -194,10 +194,15 @@ fn install() -> Result<()> {
 	let previous_files = common::get_previous_files(&install_path);
 	let files = extract_data_pak(installer.parent().ok_or("Unable to find the installer")?, &install_path)?;
 
+	// also has the links, which are not in data.pak.
+	let files = common::read_file_list(&install_path).unwrap_or(files);
+
 	let removed = common::remove_unused_files(&install_path, &previous_files, &files);
 	if !removed.is_empty() {
 		println!("Removed {} files of the previous version", removed.len());
 	}
+
+	common::create_links(&install_path)?;
 
 	if cfg!(windows) {
 		println!("\nCompressing files to save disk space, this takes a few seconds...");

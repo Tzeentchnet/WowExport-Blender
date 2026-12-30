@@ -1,3 +1,6 @@
+## Unreleased
+- Fixed the signature of the app on macOS, which was not valid. Copies which are already installed are fixed along with the next update.
+
 ## 0.3.6 (28-12-2026)
 - Added `Export GLB` for map tiles. Each file has the terrain, buildings, objects and water of a tile, for any 3D software and without needing Blender. Objects which appear several times share their model and textures, which keeps files small.
 - Added GLB files to what AI assistants can export of maps, both for map tiles and for a part of a map, such as a town.

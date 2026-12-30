@@ -13,6 +13,7 @@ import path from 'node:path';
 import util from 'node:util';
 import rcedit from 'rcedit';
 import crypto from 'node:crypto';
+import { is_zip_link, write_link_list } from './build/links.js';
 import { log, log_color } from './build/log.js';
 import { remove_plist_keys, set_plist_string } from './build/plist.js';
 import { check_private_paths, get_cargo_args } from './build/private-paths.js';
@@ -281,7 +282,13 @@ const deflateBuffer = util.promisify(zlib.deflate);
 					const entryDir = path.join(buildDir, path.dirname(entryPath));
 	
 					await fs.mkdir(entryDir, { recursive: true });
-					zip.extractEntryTo(entry, entryDir, false, true, true);
+
+					// macOS does not accept the signature of an application if these are files.
+					if (is_zip_link(entry))
+						await fs.symlink(entry.getData().toString(), path.join(buildDir, entryPath));
+					else
+						zip.extractEntryTo(entry, entryDir, false, true, true);
+
 					extractCount++;
 				} else {
 					filterCount++;
@@ -607,6 +614,10 @@ const deflateBuffer = util.promisify(zlib.deflate);
 			if (sign_result.exitCode !== 0)
 				throw new Error('Codesigning app bundle failed');
 
+			const verify_result = Bun.spawnSync({ cmd: ['codesign', '--verify', '--deep', '--strict', app_path], stdio: ['inherit', 'inherit', 'inherit'] });
+			if (verify_result.exitCode !== 0)
+				throw new Error('Signature of the app bundle is not valid');
+
 			log.success('App bundle codesigned');
 		}
 
@@ -619,6 +630,7 @@ const deflateBuffer = util.promisify(zlib.deflate);
 			const fileList = path.join(buildDir, 'files.txt');
 			await fs.writeFile(fileList, '');
 
+			const links = await write_link_list(buildDir, await collectFiles(buildDir));
 			const contents = {};
 			const bundleOut = path.join(buildDir, build.updateBundle.bundle);
 			const files = await collectFiles(buildDir);
@@ -629,6 +641,9 @@ const deflateBuffer = util.promisify(zlib.deflate);
 			let compSize = 0;
 
 			for (const file of files) {
+				if (links.has(file))
+					continue;
+
 				const relative = path.relative(buildDir, file).replace(/\\/g, '/');
 				const permissions = (await fs.stat(file)).mode & 0o7777;
 
