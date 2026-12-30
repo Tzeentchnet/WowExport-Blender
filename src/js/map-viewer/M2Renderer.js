@@ -114,6 +114,8 @@ class M2Renderer extends MapObjectRenderer {
 				if (entry.ref_count <= 0)
 					this._dispose_model(id);
 			}
+
+			this._release_placements(data.placements);
 		}
 
 		this._tile_data.delete(key);
@@ -157,8 +159,19 @@ class M2Renderer extends MapObjectRenderer {
 	}
 
 	/**
-	 * draw either the opaque or the transparent parts of all models. the opaque ones are first,
-	 * and also find out what is visible.
+	 * find out what is visible and upload it. this has to be done before anything is drawn, as some
+	 * graphics drivers are slow if uploads and drawing take turns.
+	 */
+	prepare(view, proj) {
+		if (!this.enabled)
+			return;
+
+		this._cull_instances(view, proj);
+		this._update_poses();
+	}
+
+	/**
+	 * draw either the opaque or the transparent parts of all models. the opaque ones are first.
 	 * @returns {number} count of visible models
 	 */
 	render(view, proj, scene_params, transparent) {
@@ -168,11 +181,6 @@ class M2Renderer extends MapObjectRenderer {
 		const gl = this.gl;
 		const ctx = this.ctx;
 		const shader = this.shader;
-
-		if (!transparent) {
-			this._cull_instances(view, proj);
-			this._update_poses();
-		}
 
 		shader.use();
 		shader.set_uniform_mat4('u_view', false, view);
@@ -425,7 +433,7 @@ class M2Renderer extends MapObjectRenderer {
 					MAP_COORD_BASE - mddf.position[2]
 				]);
 
-				placements.push({ file_data_id, matrix, world_pos });
+				placements.push(this._share_placement(mddf.uniqueId, { file_data_id, matrix, world_pos }));
 			}
 
 			tile.placements = placements;
@@ -712,7 +720,9 @@ class M2Renderer extends MapObjectRenderer {
 
 		const gl = this.gl;
 		const rd_sq = this.render_distance * this.render_distance;
-		const matrices = [];
+
+		// several tiles can have the same one
+		const in_range = new Set();
 
 		for (const instances of entry.tile_instances.values()) {
 			for (const inst of instances) {
@@ -721,10 +731,11 @@ class M2Renderer extends MapObjectRenderer {
 				const dz = inst.world_pos[2] - camera_pos[2];
 
 				if (dx * dx + dy * dy + dz * dz <= rd_sq)
-					matrices.push(inst.matrix);
+					in_range.add(inst.matrix);
 			}
 		}
 
+		const matrices = [...in_range];
 		const count = matrices.length;
 		entry.instance_count = count;
 		entry.instance_matrices = matrices;

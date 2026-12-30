@@ -662,6 +662,7 @@ class WMORenderer extends MapObjectRenderer {
 					this._dispose_model(id);
 			}
 
+			this._release_placements(data.placements);
 			this._culled_dirty = true;
 		}
 
@@ -906,9 +907,9 @@ class WMORenderer extends MapObjectRenderer {
 		const all_doodads = [];
 
 		for (const placement of instances) {
-			const active_sets = new Set([0, ...placement.doodad_sets]);
-			const doodads = generate_doodad_placements(entry.doodad_data, active_sets, placement.matrix);
-			for (const d of doodads)
+			// kept for the other tiles that the building is in, see _share_placement()
+			placement.doodads ??= generate_doodad_placements(entry.doodad_data, new Set([0, ...placement.doodad_sets]), placement.matrix);
+			for (const d of placement.doodads)
 				all_doodads.push(d);
 		}
 
@@ -979,10 +980,10 @@ class WMORenderer extends MapObjectRenderer {
 					MAP_COORD_BASE - modf.position[2]
 				]);
 
-				placements.push({
+				placements.push(this._share_placement(modf.uniqueId, {
 					file_data_id, matrix, world_pos,
 					doodad_sets: obj_adt.getDoodadSets(modf)
-				});
+				}));
 			}
 
 			tile.placements = placements;
@@ -1297,14 +1298,15 @@ class WMORenderer extends MapObjectRenderer {
 			if (!entry.groups)
 				continue;
 
-			const culled = [];
+			// several tiles can have the same one
+			const culled = new Set();
 
 			for (const instances of entry.tile_placements.values()) {
 				for (const inst of instances) {
 					// global WMO: always visible, gated by _global_enabled
 					if (inst.is_global) {
 						if (this._global_enabled)
-							culled.push(inst);
+							culled.add(inst);
 
 						continue;
 					}
@@ -1317,7 +1319,7 @@ class WMORenderer extends MapObjectRenderer {
 					const dz = inst.world_pos[2] - camera_pos[2];
 
 					if (dx * dx + dy * dy + dz * dz <= rd_sq)
-						culled.push(inst);
+						culled.add(inst);
 				}
 			}
 
@@ -1329,8 +1331,8 @@ class WMORenderer extends MapObjectRenderer {
 				}
 			}
 
-			entry.culled_instances = culled;
-			entry.culled_count = culled.length;
+			entry.culled_instances = [...culled];
+			entry.culled_count = culled.size;
 		}
 	}
 

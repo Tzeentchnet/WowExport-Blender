@@ -431,17 +431,21 @@ module.exports = {
 				this._last_time = now;
 
 				if (core.view.isMinimized) {
-					this._load_map();
+					this._update_map();
 					requestAnimationFrame(frame);
 					return;
 				}
 
 				this._controls.update(dt);
+
+				// all uploads are before anything is drawn, see M2Renderer.prepare()
+				this._update_map(dt);
+				this._m2_renderer?.prepare(this._camera.view_matrix, this._camera.projection_matrix);
+
 				this._gl_ctx.clear(true, true);
 
 				if (this._terrain) {
 					const cam = this._camera.position;
-					this._terrain.update(cam);
 
 					// track height above terrain
 					const terrain_h = this._terrain.get_height_at(cam[0], cam[2]);
@@ -489,10 +493,6 @@ module.exports = {
 						this._gl_ctx.set_depth_test(true);
 						return drawn;
 					};
-
-					this._liquid_renderer?.update();
-					this._wmo_renderer?.update(cam);
-					this._m2_renderer?.update(cam, dt);
 
 					// liquids are after everything that can be seen through them, and before what is
 					// transparent itself, which would otherwise be behind them. buildings are before
@@ -551,14 +551,15 @@ module.exports = {
 		},
 
 		/**
-		 * Continue to load what is around the camera, without drawing anything.
+		 * Load what is around the camera, without drawing anything.
+		 * @param {number} [delta_time] - Moves animations on, in seconds
 		 */
-		_load_map() {
+		_update_map(delta_time = 0) {
 			const cam = this._camera.position;
 			this._terrain?.update(cam);
 			this._liquid_renderer?.update();
 			this._wmo_renderer?.update(cam);
-			this._m2_renderer?.update(cam);
+			this._m2_renderer?.update(cam, delta_time);
 		},
 
 		_stop_render_loop() {

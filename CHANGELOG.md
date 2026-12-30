@@ -1,4 +1,5 @@
 ## Unreleased
+- Improved speed of the map viewer in cities. Buildings and objects at the border of map tiles were drawn up to four times in the same place, which also changed how their see-through parts looked. Stormwind City now has over 50% more frames per second on a Mac with an M5, and Suramar about 20%.
 - Fixed the signature of the app on macOS, which was not valid. Copies which are already installed are fixed along with the next update.
 
 ## 0.3.6 (28-12-2026)
