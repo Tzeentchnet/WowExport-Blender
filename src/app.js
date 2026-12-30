@@ -124,6 +124,7 @@ const ExternalLinks = require('./js/external-links');
 const textureRibbon = require('./js/ui/texture-ribbon');
 const Shaders = require('./js/3D/Shaders');
 const gpuInfo = require('./js/gpu-info');
+const watch_window = require('./js/window-state');
 const api_server = require('./js/api/server');
 
 const Vue = require('vue/dist/vue.cjs.js');
@@ -488,10 +489,7 @@ document.addEventListener('click', function(e) {
 	modules.register_components(app);
 	app.mount('#container');
 
-	// systems differ in what they report when a window is opened again, but not in that it gets the focus.
-	win.on('minimize', () => core.view.isMinimized = true);
-	for (const event of ['restore', 'maximize', 'focus'])
-		win.on(event, () => core.view.isMinimized = false);
+	watch_window(win, is_out_of_sight => core.view.isMinimized = is_out_of_sight);
 
 	// dynamic interface scaling for smaller displays
 	const SCALE_THRESHOLD_W = 1120;
