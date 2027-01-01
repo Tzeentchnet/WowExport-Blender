@@ -168,7 +168,7 @@ module.exports = {
 		<div class="tab list-tab" id="tab-install">
 			<template v-if="!$core.view.installStringsView">
 				<div class="list-container">
-					<component :is="$components.Listbox" v-model:selection="$core.view.selectionInstall" :items="$core.view.listfileInstall" :filter="$core.view.userInputFilterInstall" :keyinput="true" :regex="$core.view.config.regexFilters" :copymode="$core.view.config.copyMode" :pasteselection="$core.view.config.pasteSelection" :copytrimwhitespace="$core.view.config.removePathSpacesCopy" :includefilecount="true" unittype="install file" persistscrollkey="install"></component>
+					<component :is="$components.Listbox" v-model:selection="$core.view.selectionInstall" :items="$core.view.listfileInstall" :filter="$core.view.userInputFilterInstall" :keyinput="true" :regex="$core.view.config.regexFilters" :copymode="$core.view.config.copyMode" :pasteselection="$core.view.config.pasteSelection" :copytrimwhitespace="$core.view.config.removePathSpacesCopy" :includefilecount="true" unittype="install file" persistscrollkey="install" :folders="true"></component>
 				</div>
 				<div id="tab-install-tray">
 					<div class="filter">

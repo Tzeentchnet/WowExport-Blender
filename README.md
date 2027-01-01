@@ -96,7 +96,9 @@ Each was measured once, with caches already filled, on a Ryzen 7 9800X3D with a 
 - Worn armor and weapons keep their glow and shine, and follow the animations of whoever wears them.
 - Cloaks have their textures, and customization choices show the right parts of the model, such as the ears of orcs.
 
-### Long geoset lists
+### Easier lists
+- Lists can be searched for several words at once, in any order ([#279](https://github.com/Kruithne/wow.export/issues/279)).
+- Files can be browsed by folder ([#579](https://github.com/Kruithne/wow.export/pull/579)).
 - Lists of geosets, WMO groups and equipment can be filtered and resized. With a filter, enabling or disabling only affects what is shown ([#264](https://github.com/Kruithne/wow.export/issues/264)).
 - **Split Geosets** exports each geoset of a model to its own OBJ file.
 - **Separate Geosets** in the Blender extension keeps geosets as separate objects when importing OBJ files too.

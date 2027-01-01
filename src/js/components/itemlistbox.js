@@ -7,6 +7,7 @@
 	Changes copyright (c) 2026 Tzeentchnet
  */
 const IconRender = require('../icon-render');
+const { filter_list } = require('../ui/list-filter');
 
 module.exports = {
 	/**
@@ -101,20 +102,7 @@ module.exports = {
 			if (!this.filter)
 				return this.items;
 
-			let res = this.items;
-
-			if (this.regex) {
-				try {
-					const filter = new RegExp(this.filter.trim(), 'i');
-					res = res.filter(e => e.displayName.match(filter));
-				} catch (e) {
-					// Regular expression did not compile, skip filtering.
-				}
-			} else {
-				const filter = this.filter.trim().toLowerCase();
-				if (filter.length > 0)
-					res = res.filter(e => e.displayName.toLowerCase().includes(filter));
-			}
+			const res = filter_list(this.items, this.filter, this.regex, item => item.displayName);
 
 			let hasChanges = false;
 			const newSelection = this.selection.filter((item) => {

@@ -122,6 +122,7 @@
 	"dataSQLCreateTable": true,
 	"exportDataFormat": "CSV",
 	"regexFilters": false,
+	"listboxTreeView": false,
 	"exportMapFormat": "OBJ",
 	"exportMapQuality": 4096,
 	"heightmapResolution": 1024,

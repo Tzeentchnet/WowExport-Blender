@@ -8,9 +8,15 @@
  */
 
 const path = require('path');
+const { toRaw } = require('vue/dist/vue.cjs.js');
 const core = require('../core');
+const FileTree = require('../ui/file-tree');
+const { filter_list } = require('../ui/list-filter');
 
 const FILTER_DEBOUNCE_MS = 200;
+
+// with more results than this, folders stay closed while searching
+const MAX_OPEN_RESULTS = 50000;
 
 const fid_filter = (e) => {
 	const start = e.indexOf(' [');
@@ -39,8 +45,9 @@ module.exports = {
 	 * disable: If provided, used as reactive disable flag.
 	 * persistscrollkey: If provided, enables scroll position persistence with this key.
 	 * quickfilters: Array of file extensions for quick filter links (e.g., ['m2', 'wmo']).
+	 * folders: If true, items are files which can also be shown by folder. This requires unittype.
 	 */
-	props: ['items', 'filter', 'selection', 'single', 'keyinput', 'regex', 'copymode', 'pasteselection', 'copytrimwhitespace', 'includefilecount', 'unittype', 'override', 'disable', 'persistscrollkey', 'quickfilters', 'nocopy'],
+	props: ['items', 'filter', 'selection', 'single', 'keyinput', 'regex', 'copymode', 'pasteselection', 'copytrimwhitespace', 'includefilecount', 'unittype', 'override', 'disable', 'persistscrollkey', 'quickfilters', 'nocopy', 'folders'],
 	emits: ['update:selection', 'update:filter', 'contextmenu'],
 
 	/**
@@ -56,7 +63,12 @@ module.exports = {
 			debouncedFilter: null,
 			filterTimeout: null,
 			scrollPositionRestored: false,
-			activeQuickFilter: null
+			activeQuickFilter: null,
+
+			// paths of folders that the user opened, and of those which are not as they are by
+			// default while searching
+			openFolders: new Set(),
+			toggledResults: new Set()
 		}
 	},
 
@@ -148,6 +160,10 @@ module.exports = {
 			}, FILTER_DEBOUNCE_MS);
 		},
 
+		debouncedFilter: function() {
+			this.toggledResults = new Set();
+		},
+
 		filteredItems: function(newItems) {
 			if (this.persistscrollkey && newItems.length > 0) {
 				this.$nextTick(() => {
@@ -178,7 +194,7 @@ module.exports = {
 		 * capped based on slot count to prevent empty slots appearing.
 		 */
 		scrollIndex: function() {
-			return Math.round((this.filteredItems.length - this.slotCount) * this.scrollRel);
+			return Math.round((this.rows.length - this.slotCount) * this.scrollRel);
 		},
 
 		/**
@@ -197,20 +213,8 @@ module.exports = {
 			let res = this.itemList;
 
 			// apply text filter
-			if (this.debouncedFilter) {
-				if (this.regex) {
-					try {
-						const filter = new RegExp(this.debouncedFilter.trim(), 'i');
-						res = res.filter(e => e.match(filter));
-					} catch (e) {
-						// Regular expression did not compile, skip filtering.
-					}
-				} else {
-					const filter = this.debouncedFilter.trim().toLowerCase();
-					if (filter.length > 0)
-						res = res.filter(e => e.toLowerCase().includes(filter));
-				}
-			}
+			if (this.debouncedFilter)
+				res = filter_list(res, this.debouncedFilter, this.regex);
 
 			// apply quick filter
 			if (this.activeQuickFilter) {
@@ -235,22 +239,104 @@ module.exports = {
 		},
 
 		/**
+		 * If items are shown by folder.
+		 */
+		isTree: function() {
+			return Boolean(this.folders && core.view.config.listboxTreeView);
+		},
+
+		/**
+		 * If this only has what the user is searching for.
+		 */
+		isSearching: function() {
+			return this.override?.length > 0 || Boolean(this.debouncedFilter?.trim());
+		},
+
+		fileTree: function() {
+			return new FileTree(toRaw(this.filteredItems));
+		},
+
+		/**
+		 * Everything that can be scrolled to, which are items, or folders along with the files in them.
+		 */
+		rows: function() {
+			if (!this.isTree)
+				return this.filteredItems;
+
+			if (!this.isSearching)
+				return this.fileTree.get_rows(folder => this.openFolders.has(folder));
+
+			const is_open = this.filteredItems.length <= MAX_OPEN_RESULTS;
+			return this.fileTree.get_rows(folder => this.toggledResults.has(folder) !== is_open);
+		},
+
+		/**
 		 * Dynamic array of items which should be displayed from the underlying
 		 * data array. Reactively updates based on scroll and data.
 		 */
 		displayItems: function() {
-			return this.filteredItems.slice(this.scrollIndex, this.scrollIndex + this.slotCount);
+			return this.rows.slice(this.scrollIndex, this.scrollIndex + this.slotCount);
 		},
 
 		/**
 		 * Weight (0-1) of a single item.
 		 */
 		itemWeight: function() {
-			return 1 / this.filteredItems.length;
+			return 1 / this.rows.length;
 		}
 	},
 
 	methods: {
+		/**
+		 * Get the item of a row, which folders do not have.
+		 */
+		getRowItem: function(row) {
+			return this.isTree ? row?.item : row;
+		},
+
+		/**
+		 * Get the index of the row of an item, or -1 if it is not visible.
+		 * @param {string} item
+		 */
+		getRowIndex: function(item) {
+			return this.isTree ? this.rows.findIndex(row => row.item === item) : this.rows.indexOf(item);
+		},
+
+		/**
+		 * Change what is visible without moving the first row away from where it is.
+		 * @param {function} change
+		 */
+		keepScrollIndex: function(change) {
+			const index = this.scrollIndex;
+			change();
+
+			const hidden = Math.max(0, this.rows.length - this.slotCount);
+			this.scrollRel = hidden === 0 ? 0 : Math.min(1, index / hidden);
+			this.scroll = (this.$refs.root.clientHeight - this.$refs.scroller.clientHeight) * this.scrollRel;
+			this.recalculateBounds();
+		},
+
+		/**
+		 * Invoked when a user clicks on a folder.
+		 * @param {string} folder
+		 */
+		toggleFolder: function(folder) {
+			this.keepScrollIndex(() => {
+				const folders = this.isSearching ? this.toggledResults : this.openFolders;
+				if (!folders.delete(folder))
+					folders.add(folder);
+			});
+		},
+
+		/**
+		 * Switch between folders and a list of all files.
+		 */
+		toggleTree: function() {
+			core.view.config.listboxTreeView = !core.view.config.listboxTreeView;
+			this.scroll = 0;
+			this.recalculateBounds();
+		},
+
 		/**
 		 * Invoked by a ResizeObserver when the main component node
 		 * is resized due to layout changes.
@@ -380,9 +466,11 @@ module.exports = {
 					const delta = isArrowUp ? -1 : 1;
 
 					// Move/expand selection one.
-					const lastSelectIndex = this.filteredItems.indexOf(this.lastSelectItem);
-					const nextIndex = lastSelectIndex + delta;
-					const next = this.filteredItems[nextIndex];
+					let nextIndex = this.getRowIndex(this.lastSelectItem) + delta;
+					while (this.isTree && this.rows[nextIndex]?.folder !== undefined)
+						nextIndex += delta;
+
+					const next = this.getRowItem(this.rows[nextIndex]);
 					if (next) {
 						const lastViewIndex = isArrowUp ? this.scrollIndex : this.scrollIndex + this.slotCount;
 						let diff = Math.abs(nextIndex - lastViewIndex);
@@ -438,12 +526,13 @@ module.exports = {
 				} else if (event.shiftKey) {
 					// Shift-key held, select a range.
 					if (this.lastSelectItem && this.lastSelectItem !== item) {
-						const lastSelectIndex = this.filteredItems.indexOf(this.lastSelectItem);
-						const thisSelectIndex = this.filteredItems.indexOf(item);
+						const thisSelectIndex = this.getRowIndex(item);
+						const lastVisibleIndex = this.getRowIndex(this.lastSelectItem);
+						const lastSelectIndex = lastVisibleIndex === -1 ? thisSelectIndex : lastVisibleIndex;
 
 						const delta = Math.abs(lastSelectIndex - thisSelectIndex);
 						const lowest = Math.min(lastSelectIndex, thisSelectIndex);
-						const range = this.filteredItems.slice(lowest, lowest + delta + 1);
+						const range = this.rows.slice(lowest, lowest + delta + 1).map(row => this.getRowItem(row)).filter(item => item !== undefined);
 
 						for (const select of range) {
 							if (newSelection.indexOf(select) === -1)
@@ -506,14 +595,22 @@ module.exports = {
 	 */
 	template: `<div><div ref="root" class="ui-listbox" @wheel="wheelMouse">
 		<div class="scroller" ref="scroller" @mousedown="startMouse" :class="{ using: isScrolling }" :style="{ top: scrollOffset }"><div></div></div>
-		<div v-for="(item, i) in displayItems" class="item" @click="selectItem(item, $event)" @contextmenu="handleContextMenu(item, $event)" :class="{ selected: selection.includes(item) }">
-			<span v-for="(sub, si) in item.split('\\31')" :class="'sub sub-' + si" :data-item="sub">{{ sub }}</span>
-		</div>
+		<template v-if="isTree">
+			<div v-for="row in displayItems" class="item" :class="{ folder: row.folder, open: row.is_open, selected: !row.folder && selection.includes(row.item) }" :style="{ paddingLeft: (8 + row.depth * 16) + 'px' }" :title="row.folder ? row.folder.path : row.item" @click="row.folder ? toggleFolder(row.folder.path) : selectItem(row.item, $event)" @contextmenu="row.folder ? $event.preventDefault() : handleContextMenu(row.item, $event)">
+				{{ row.name }} <span v-if="row.folder" class="folder-count">{{ row.folder.items.length }}</span>
+			</div>
+		</template>
+		<template v-else>
+			<div v-for="(item, i) in displayItems" class="item" @click="selectItem(item, $event)" @contextmenu="handleContextMenu(item, $event)" :class="{ selected: selection.includes(item) }">
+				<span v-for="(sub, si) in item.split('\\31')" :class="'sub sub-' + si" :data-item="sub">{{ sub }}</span>
+			</div>
+		</template>
 	</div>
-	<div class="list-status" v-if="unittype" :class="{ 'with-quick-filters': quickfilters && quickfilters.length > 0 }">
+	<div class="list-status" v-if="unittype" :class="{ 'with-quick-filters': folders || quickfilters && quickfilters.length > 0 }">
 		<span>{{ filteredItems.length }} {{ unittype + (filteredItems.length != 1 ? 's' : '') }} found. {{ selection.length > 0 ? ' (' + selection.length + ' selected)' : '' }}</span>
-		<span v-if="quickfilters && quickfilters.length > 0" class="quick-filters">
-			Quick filter: <template v-for="(ext, index) in quickfilters" :key="ext"><a @click="applyQuickFilter(ext)" :class="{ active: activeQuickFilter === ext }">{{ ext.toUpperCase() }}</a><span v-if="index < quickfilters.length - 1"> / </span></template>
+		<span v-if="folders || quickfilters && quickfilters.length > 0" class="quick-filters">
+			<template v-if="quickfilters && quickfilters.length > 0">Quick filter: <template v-for="(ext, index) in quickfilters" :key="ext"><a @click="applyQuickFilter(ext)" :class="{ active: activeQuickFilter === ext }">{{ ext.toUpperCase() }}</a><span v-if="index < quickfilters.length - 1"> / </span></template></template>
+			<a v-if="folders" class="folder-toggle" @click="toggleTree" :class="{ active: isTree }" title="Show files by folder">Folders</a>
 		</span>
 	</div></div>`
 };

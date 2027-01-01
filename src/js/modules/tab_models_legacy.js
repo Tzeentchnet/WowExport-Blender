@@ -332,7 +332,7 @@ module.exports = {
 	template: `
 		<div class="tab list-tab" id="tab-models-legacy">
 			<div class="list-container">
-				<component :is="$components.Listbox" v-model:selection="$core.view.selectionLegacyModels" v-model:filter="$core.view.userInputFilterLegacyModels" :items="$core.view.listfileLegacyModels" :keyinput="true" :regex="$core.view.config.regexFilters" :copymode="$core.view.config.copyMode" :pasteselection="$core.view.config.pasteSelection" :copytrimwhitespace="$core.view.config.removePathSpacesCopy" :includefilecount="true" unittype="model" persistscrollkey="legacy-models" :quickfilters="$core.view.legacyModelQuickFilters" @contextmenu="handle_listbox_context"></component>
+				<component :is="$components.Listbox" v-model:selection="$core.view.selectionLegacyModels" v-model:filter="$core.view.userInputFilterLegacyModels" :items="$core.view.listfileLegacyModels" :keyinput="true" :regex="$core.view.config.regexFilters" :copymode="$core.view.config.copyMode" :pasteselection="$core.view.config.pasteSelection" :copytrimwhitespace="$core.view.config.removePathSpacesCopy" :includefilecount="true" unittype="model" persistscrollkey="legacy-models" :folders="true" :quickfilters="$core.view.legacyModelQuickFilters" @contextmenu="handle_listbox_context"></component>
 				<component :is="$components.ContextMenu" :node="$core.view.contextMenus.nodeListbox" v-slot:default="context" @close="$core.view.contextMenus.nodeListbox = null">
 					<span @click.self="copy_file_paths(context.node.selection)">Copy file path{{ context.node.count > 1 ? 's' : '' }}</span>
 					<span @click.self="copy_export_paths(context.node.selection)">Copy export path{{ context.node.count > 1 ? 's' : '' }}</span>

@@ -2,9 +2,13 @@
 	wow.export (https://github.com/Kruithne/wow.export)
 	Authors: Kruithne <kruithne@gmail.com>
 	License: MIT
+
+	Modified for WowExport-Blender (https://github.com/Tzeentchnet/WowExport-Blender)
+	Changes copyright (c) 2026 Tzeentchnet
  */
 
 const listboxComponent = require('./listbox');
+const { filter_list } = require('../ui/list-filter');
 
 module.exports = {
 	/**
@@ -32,9 +36,7 @@ module.exports = {
 	},
 
 	computed: {
-		scrollOffset: listboxComponent.computed.scrollOffset,
-		scrollIndex: listboxComponent.computed.scrollIndex,
-		itemList: listboxComponent.computed.itemList,
+		...listboxComponent.computed,
 
 		/**
 		 * Reactively filtered version of the underlying data array.
@@ -56,20 +58,8 @@ module.exports = {
 				});
 			}
 
-			if (this.debouncedFilter) {
-				if (this.regex) {
-					try {
-						const filter = new RegExp(this.debouncedFilter.trim(), 'i');
-						res = res.filter(e => e.match(filter));
-					} catch (e) {
-						// Regular expression did not compile, skip filtering.
-					}
-				} else {
-					const filter = this.debouncedFilter.trim().toLowerCase();
-					if (filter.length > 0)
-						res = res.filter(e => e.toLowerCase().includes(filter));
-				}
-			}
+			if (this.debouncedFilter)
+				res = filter_list(res, this.debouncedFilter, this.regex);
 
 			let hasChanges = false;
 			const newSelection = this.selection.filter((item) => {
@@ -85,10 +75,7 @@ module.exports = {
 				this.$emit('update:selection', newSelection);
 
 			return res;
-		},
-
-		displayItems: listboxComponent.computed.displayItems,
-		itemWeight: listboxComponent.computed.itemWeight
+		}
 	},
 
 	methods: listboxComponent.methods,

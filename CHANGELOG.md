@@ -1,4 +1,6 @@
 ## Unreleased
+- Added searching for several words at once to lists, in any order and with spaces or commas between them, such as `dragon academy wmo`. Use quotes for words that belong together, such as `"lord of"`.
+- Added `Folders` below lists of files, which shows them in the folders that they are in.
 - Fixed the app closing while exporting very large buildings as OBJ or BLEND, such as the raid of Ula'tek, as it ran out of memory. These exports now need less than half as much.
 - Fixed shields being held in the hand instead of being strapped to the forearm, for characters and NPCs in previews and exports.
 - Fixed characters imported from Wowhead having items in the wrong slots, such as a shield on the back, and missing others. They now also have the face, hair and everything else that was chosen, instead of a default look.

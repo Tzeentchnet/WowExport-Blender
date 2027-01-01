@@ -33,7 +33,7 @@ If you open Retail, the `Creatures` tab has many more names. The same creature c
 
 ## Files That Exist in the Game but Not Here
 - Each version of the game has its own files. Check that you opened the right one, such as Retail, Classic or a test realm.
-- Clear the filter above the list. If `Regular Expression Filtering` is enabled in the settings, characters such as `.` and `(` have a special meaning.
+- Clear the filter above the list. With several words, only what has all of them is shown, in any order. Words in quotes belong together, such as `"lord of"`. If `Regular Expression Filtering` is enabled in the settings, characters such as `.` and `(` have a special meaning.
 - If text or audio is missing, set `CASC Locale` in the settings to the language of your game.
 
 ## Exports Do Not Change

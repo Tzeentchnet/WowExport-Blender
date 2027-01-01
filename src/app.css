@@ -1099,6 +1099,23 @@ input[type=number]::-webkit-outer-spin-button {
 .ui-listbox .item:nth-child(even), .ui-checkboxlist .item:nth-child(even), .ui-datatable .item:nth-child(even) {
 	background: var(--background-alt);
 }
+.ui-listbox .item.folder::before {
+	content: '\25B6';
+	display: inline-block;
+	width: 16px;
+	font-size: 9px;
+	vertical-align: middle;
+	opacity: 0.7;
+}
+.ui-listbox .item.folder.open::before {
+	transform: rotate(90deg);
+	transform-origin: 4px 50%;
+}
+.ui-listbox .item .folder-count {
+	opacity: 0.5;
+	font-size: 12px;
+	margin-left: 4px;
+}
 .ui-listbox .item.selected, .ui-checkboxlist .item.selected, .ui-datatable .item.selected {
 	background: var(--font-alt);
 }
@@ -2578,6 +2595,9 @@ input[type=text].geoset-filter {
 .list-container .list-status .quick-filters a.active {
 	color: #ffffff;
 	font-weight: bold;
+}
+.list-container .list-status .quick-filters .folder-toggle {
+	margin-left: 12px;
 }
 .list-container .ui-listbox {
 	position: absolute;
