@@ -57,6 +57,7 @@ They can search, describe and export models, creatures, NPCs, mounts, pets, text
 - Previews of models show their shine, glows and moving textures, such as lanterns and the glowing eyes of blood elves.
 - The map viewer is more than four times as fast in cities, and has the light, fog, sky and color of water of each zone.
 - Skies change with the time of day, and waterfalls, portals and magic move like in the game.
+- Selecting an object in the map viewer shows its position, rotation and size, in the coordinates of the game ([#588](https://github.com/Kruithne/wow.export/issues/588)).
 
 See [KB019](src/help_docs/KB019_MAP_VIEWER.md) for how to use the map viewer.
 

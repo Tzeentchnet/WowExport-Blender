@@ -23,6 +23,8 @@ const LiquidRenderer = require_source('map-viewer/LiquidRenderer');
 const M2Renderer = require_source('map-viewer/M2Renderer');
 const MapObjectRenderer = require_source('map-viewer/MapObjectRenderer');
 const PerspectiveCamera = require_source('map-viewer/PerspectiveCamera');
+const { get_object_details, describe_object } = require_source('map-viewer/object-details');
+const { get_placement_matrix } = require_source('3D/Transforms');
 const SkyboxM2Renderer = require_source('map-viewer/SkyboxM2Renderer');
 const TerrainRenderer = require_source('map-viewer/TerrainRenderer');
 const WMORenderer = require_source('map-viewer/WMORenderer');
@@ -828,4 +830,33 @@ test('indices of liquids which are drawn together do not overflow', () => {
 		assert.ok(vertex_data.byteLength / 24 <= 65535);
 		assert.equal(Math.max(...index_data), vertex_data.byteLength / 24 - 1);
 	}
+});
+
+test('objects are described with the axes of the game', () => {
+	// a flag on the ground of Goldshire, which is at -9460, 62, 56 in the game
+	const { MAP_COORD_BASE } = require_source('constants').GAME;
+	const position = [MAP_COORD_BASE - 62, 56, MAP_COORD_BASE + 9460];
+	const box = { min: [-1, 0, -2], max: [1, 5, 1] };
+
+	// 180 degrees in the file is north, and it turns towards the west from there
+	for (const [rotation, expected, orientation] of [
+		[[0, 180, 0], [0, 0, 0], 0],
+		[[0, 270, 0], [0, 0, 90], Math.PI / 2],
+		[[0, 90, 0], [0, 0, -90], Math.PI * 1.5],
+		[[10, 200, 30], [30, 10, 20], Math.PI / 9]
+	]) {
+		const details = get_object_details(get_placement_matrix(position, rotation, 2048), box);
+		const is_close = (a, b) => a.every((value, i) => Math.abs(value - b[i]) < 0.01);
+		assert.ok(is_close(details.position, [-9460, 62, 56]), String(details.position));
+		assert.ok(is_close(details.rotation, expected), String(details.rotation));
+		assert.ok(is_close([details.orientation, details.scale], [orientation, 2]));
+		assert.ok(is_close(details.size, [4, 6, 10]));
+	}
+
+	assert.deepEqual(describe_object(get_placement_matrix(position, [0, 270, 0], 1024), box), [
+		{ label: 'Position', value: 'X: -9460.00 Y: 62.00 Z: 56.00' },
+		{ label: 'Rotation', value: 'X: 0.0° Y: 0.0° Z: 90.0° (orientation 1.571)' },
+		{ label: 'Scale', value: '1.000' },
+		{ label: 'Size', value: '2.00 × 3.00 × 5.00 yards' }
+	]);
 });

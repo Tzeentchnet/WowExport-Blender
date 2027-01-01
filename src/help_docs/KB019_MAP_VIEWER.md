@@ -25,6 +25,8 @@ The ground is shown with low detail at first. Open `Terrain`, and set `Texture M
 ## Finding a Model
 Click on a building or object to select it. Its name and ID are shown at the top, and `Go to Model` opens it in the `Models` tab, where you can export it.
 
+Below this is where the object is, with the same coordinates as in the game: X is north, Y is west and Z is up. Rotations are in degrees around these axes, and the orientation is the one around Z in radians. The size is in yards.
+
 This needs `Allow Model Selection` and `Show Technical Stats`, which are both in `Interface`.
 
 ## If It Is Slow

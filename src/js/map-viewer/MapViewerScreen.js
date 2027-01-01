@@ -17,6 +17,7 @@ const FogDataProvider = require('./FogDataProvider');
 const SkyRenderer = require('./SkyRenderer');
 const SkyboxM2Renderer = require('./SkyboxM2Renderer');
 const Minimap = require('./Minimap');
+const { get_game_position, describe_object, format_vector } = require('./object-details');
 
 const TILE_SIZE = constants.GAME.TILE_SIZE;
 const MAP_SIZE = constants.GAME.MAP_SIZE;
@@ -93,6 +94,9 @@ module.exports = {
 					<span class="map-viewer-status">{{ status_text }}</span>
 					<span v-if="coord_text" class="map-viewer-status">{{ coord_text }}</span>
 					<span v-if="selected_model" class="map-viewer-status mv-selected-model">Selected: {{ selected_model.path }} [{{ selected_model.id }}] <span class="mv-go-to-model" @click="go_to_model">Go to Model</span></span>
+					<template v-if="selected_model">
+						<span v-for="detail in selected_model.details" :key="detail.label" class="map-viewer-status">{{ detail.label }}: {{ detail.value }}</span>
+					</template>
 				</div>
 			</div>
 			<div class="mv-panel">
@@ -532,9 +536,10 @@ module.exports = {
 
 					this.status_text = status;
 
-					const adt_x = Math.floor(32 - cam[2] / TILE_SIZE);
-					const adt_y = Math.floor(32 - cam[0] / TILE_SIZE);
-					this.coord_text = 'X: ' + cam[0].toFixed(1) + ' Y: ' + cam[2].toFixed(1) + ' Z: ' + cam[1].toFixed(1) + ' [' + adt_x + ', ' + adt_y + ']';
+					// tiles are named after their column and row, such as 31_49
+					const adt_x = Math.floor(32 - cam[0] / TILE_SIZE);
+					const adt_y = Math.floor(32 - cam[2] / TILE_SIZE);
+					this.coord_text = format_vector(get_game_position(cam), 1) + ' [' + adt_x + ', ' + adt_y + ']';
 
 					// update minimap
 					if (this._minimap && core.view.config.mapViewerShowMinimap) {
@@ -815,7 +820,7 @@ module.exports = {
 
 			if (hit) {
 				const filename = listfile.getByIDOrUnknown(hit.file_data_id);
-				this.selected_model = { id: hit.file_data_id, path: filename };
+				this.selected_model = { id: hit.file_data_id, path: filename, details: describe_object(hit.instance.matrix, hit.bounding_box) };
 			} else {
 				this.selected_model = null;
 			}

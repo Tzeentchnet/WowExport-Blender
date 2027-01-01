@@ -835,7 +835,7 @@ class M2Renderer extends MapObjectRenderer {
 			this._selected_id = best_id;
 			this._selected_instance = best_inst;
 			this._update_bbox_vao();
-			return { file_data_id: best_id, instance: best_inst, t: best_t };
+			return { file_data_id: best_id, instance: best_inst, bounding_box: this._model_cache.get(best_id).bounding_box, t: best_t };
 		}
 
 		return null;

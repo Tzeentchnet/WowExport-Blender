@@ -1,6 +1,7 @@
 ## Unreleased
 - Added searching for several words at once to lists, in any order and with spaces or commas between them, such as `dragon academy wmo`. Use quotes for words that belong together, such as `"lord of"`.
 - Added `Folders` below lists of files, which shows them in the folders that they are in.
+- Added position, rotation, scale and size of the selected object to the map viewer. They are in the same coordinates as in the game.
 - Fixed the app closing while exporting very large buildings as OBJ or BLEND, such as the raid of Ula'tek, as it ran out of memory. These exports now need less than half as much.
 - Fixed shields being held in the hand instead of being strapped to the forearm, for characters and NPCs in previews and exports.
 - Fixed characters imported from Wowhead having items in the wrong slots, such as a shield on the back, and missing others. They now also have the face, hair and everything else that was chosen, instead of a default look.
@@ -11,6 +12,7 @@
 - Fixed damaged files of a local installation causing errors. They are now downloaded instead, like missing ones.
 - Fixed opening a game which is on an external drive on macOS, which could fail with "offset out of bounds".
 - Fixed `Browse Raw Client Files` and `Browse Install Manifest` being in the menu before a game is open, where they only caused errors.
+- Fixed X and Y of the camera being swapped in the map viewer, and also the two numbers of the map tile.
 
 ## 0.3.6 (28-12-2026)
 - Added `Export GLB` for map tiles. Each file has the terrain, buildings, objects and water of a tile, for any 3D software and without needing Blender. Objects which appear several times share their model and textures, which keeps files small.
