@@ -10,6 +10,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const AdmZip = require('adm-zip');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -72,6 +73,34 @@ test('property lists only lose what is removed from them', async () => {
 
 	assert.equal(set_plist_string(kept, 'Version', '0.3.4'), kept.replace('141.0', '0.3.4'));
 	assert.throws(() => set_plist_string(kept, 'Missing', ''), /Missing/);
+});
+
+test('links of builds are not packaged as files', { skip: process.platform === 'win32' }, async () => {
+	const { is_zip_link, write_link_list } = await import('../build/links.js');
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wowexport-links-'));
+
+	try {
+		const zip = new AdmZip();
+		zip.addFile('file', Buffer.from('text'), '', 0o755);
+		zip.addFile('link', Buffer.from('file'));
+		zip.getEntry('link').attr = (0o120755 << 16) >>> 0;
+		assert.deepEqual(new AdmZip(zip.toBuffer()).getEntries().map(entry => [entry.entryName, is_zip_link(entry)]), [['file', false], ['link', true]]);
+
+		const add = name => path.join(dir, name);
+		fs.mkdirSync(add('app/Versions/1'), { recursive: true });
+		fs.writeFileSync(add('app/Versions/1/file'), 'text');
+		assert.equal((await write_link_list(dir, [add('app/Versions/1/file')])).size, 0);
+		assert.deepEqual(fs.readdirSync(dir), ['app']);
+
+		// one leads to a directory, and the other to a file by using the first one.
+		fs.symlinkSync('1', add('app/Versions/Current'));
+		fs.symlinkSync('Versions/Current/file', add('app/file'));
+		const links = await write_link_list(dir, [add('app/Versions/1/file'), add('app/Versions/Current'), add('app/file')]);
+		assert.deepEqual([...links], [add('app/Versions/Current'), add('app/file')]);
+		assert.equal(fs.readFileSync(add('links.txt'), 'utf8'), 'app/Versions/Current\t1\napp/file\tVersions/Current/file\n');
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test('builds do not have the name of who made them', async () => {

@@ -176,6 +176,83 @@ test('only doodads which are placed or removed are sorted again while the camera
 	assert.deepEqual(update(40), [[2, 1], 1]);
 });
 
+test('buildings and doodads which reach into several tiles are only drawn once', () => {
+	const get_renderer = (Renderer, state) => Object.assign(Object.create(Renderer.prototype), {
+		gl: { bindBuffer() {}, bufferData() {} },
+		enabled: true,
+		render_distance: 500,
+		_last_cam: new Float32Array(3),
+		_model_cache: new Map(),
+		_tile_data: new Map(),
+		_placements: new Map(),
+		_obj0_loading: new Set(),
+		_dispose_model(id) { this._model_cache.delete(id); },
+		...state
+	});
+
+	const doodads = get_renderer(M2Renderer, { _visible_matrices: new Float32Array(0), _outdated_models: new Set(), _model_loading: new Set(), _model_load_queue: [] });
+	const buildings = get_renderer(WMORenderer, { _m2_renderer: doodads, _doodads_enabled: true });
+	const [building_id, chair_id, tree_id] = [1, 2, 3];
+
+	const doodad_data = {
+		sets: [{ firstInstanceIndex: 0, doodadCount: 2 }],
+		doodads: [1, 2].map(x => ({ offset: 0, position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: 1 })),
+		file_data_ids: [chair_id]
+	};
+
+	const load_tile = (key, building_ids, tree_ids) => {
+		const add = (renderer, file_data_id, unique_ids, properties) => {
+			// a tree next to another one is not the same, even if they are in the same place.
+			const placements = unique_ids.map(id => renderer._share_placement(id, { file_data_id, matrix: get_matrix(0, 1, [10, 0, 0]), world_pos: new Float32Array([10, 0, 0]), ...properties }));
+			renderer._tile_data.set(key, { placements });
+			return placements;
+		};
+
+		doodads.add_instances(key, add(doodads, tree_id, tree_ids));
+
+		const placements = add(buildings, building_id, building_ids, { doodad_sets: [0] });
+		if (!buildings._model_cache.has(building_id))
+			buildings._model_cache.set(building_id, { groups: [], doodad_data, tile_placements: new Map(), ref_count: 0 });
+
+		const entry = buildings._model_cache.get(building_id);
+		entry.tile_placements.set(key, placements);
+		entry.ref_count++;
+		buildings._register_doodad_instances(building_id, key);
+	};
+
+	const unload_tile = key => {
+		buildings.on_tile_unloaded(key);
+		doodads.on_tile_unloaded(key);
+	};
+
+	const get_counts = () => {
+		for (const entry of doodads._model_cache.values())
+			Object.assign(entry, { vao: {}, sphere: [0, 0, 0, 1] });
+
+		buildings._rebuild_culled_lists([0, 0, 0]);
+		doodads._rebuild_instance_buffers([0, 0, 0]);
+		return [buildings.instance_count, ...[chair_id, tree_id].map(id => doodads._model_cache.get(id)?.instance_count ?? 0)];
+	};
+
+	load_tile('a', [100], [7]);
+	assert.deepEqual(get_counts(), [1, 2, 1]);
+
+	load_tile('b', [100, 101], [7, 8]);
+	assert.deepEqual(get_counts(), [2, 4, 2]);
+
+	// they stay for as long as one of their tiles does, no matter which one was first.
+	unload_tile('a');
+	assert.deepEqual(get_counts(), [2, 4, 2]);
+
+	load_tile('a', [100], [7]);
+	unload_tile('b');
+	assert.deepEqual(get_counts(), [1, 2, 1]);
+
+	unload_tile('a');
+	assert.deepEqual(get_counts(), [0, 0, 0]);
+	assert.deepEqual([buildings._placements.size, doodads._placements.size], [0, 0]);
+});
+
 test('uploads of the map viewer end when their time is over, but never stop', (context) => {
 	let time = 0;
 	context.mock.method(performance, 'now', () => time);
@@ -474,6 +551,7 @@ test('doodads are tinted, fade and move their textures, and are not drawn while 
 	const draw = seconds => {
 		drawn.length = 0;
 		renderer._advance_animations(seconds);
+		renderer.prepare(null, null);
 		renderer.render(null, null, null, false);
 		assert.ok(drawn.every(([submesh]) => submesh !== 3), 'liquids have to be drawn before transparent parts');
 

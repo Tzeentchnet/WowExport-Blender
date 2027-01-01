@@ -43,7 +43,7 @@ async function collect_files(dir, out = []) {
 		const entry_path = path.join(dir, entry.name);
 		if (entry.isDirectory())
 			await collect_files(entry_path, out);
-		else
+		else if (!entry.isSymbolicLink()) // the installer creates links from links.txt
 			out.push(entry_path);
 	}
 	return out;

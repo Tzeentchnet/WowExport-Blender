@@ -36,6 +36,7 @@ class MapObjectRenderer {
 
 		this._model_cache = new Map();
 		this._tile_data = new Map();
+		this._placements = new Map();
 		this._texture_cache = new Map();
 		this._texture_loading = new Map();
 
@@ -87,6 +88,35 @@ class MapObjectRenderer {
 				continue;
 
 			this._start_obj0_load(key);
+		}
+	}
+
+	/**
+	 * tiles have everything that reaches into them, so large buildings and doodads are in several.
+	 * all of these tiles get the same object, as it would otherwise be drawn once for each.
+	 * @param {number} unique_id - Same in each tile
+	 * @param {object} placement
+	 * @returns {object}
+	 */
+	_share_placement(unique_id, placement) {
+		const key = [unique_id, placement.file_data_id, ...placement.world_pos].join();
+		const shared = this._placements.get(key);
+		if (shared) {
+			shared.tile_count++;
+			return shared;
+		}
+
+		placement.key = key;
+		placement.tile_count = 1;
+		this._placements.set(key, placement);
+
+		return placement;
+	}
+
+	_release_placements(placements) {
+		for (const placement of placements) {
+			if (--placement.tile_count === 0)
+				this._placements.delete(placement.key);
 		}
 	}
 
@@ -328,6 +358,7 @@ class MapObjectRenderer {
 
 		this._model_cache.clear();
 		this._tile_data.clear();
+		this._placements.clear();
 
 		// dispose remaining cached textures
 		for (const cached of this._texture_cache.values())

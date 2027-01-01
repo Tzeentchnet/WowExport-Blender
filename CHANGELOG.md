@@ -4,6 +4,8 @@
 - Added `Folders` below lists of files, which shows them in the folders that they are in.
 - Added position, rotation, scale and size of the selected object to the map viewer. They are in the same coordinates as in the game.
 - Added changes made with `Custom Geoset Control` to saved characters, and to those exported as a JSON file. AI assistants use them too.
+- Improved speed of the map viewer in cities. Buildings and objects at the border of map tiles were drawn up to four times in the same place, which also changed how their see-through parts looked. Stormwind City now has over 50% more frames per second on a Mac with an M5, and Suramar about 20%.
+- Improved battery life on macOS while the app is hidden with Cmd+H. The map viewer and previews now stop drawing until you show it again, as they already did for minimized windows.
 - Changed `Custom Geoset Control` to keep your changes while you choose other equipment or customizations. Only what these change themselves is updated, such as boots after choosing other ones. `Reset` undoes your changes.
 - Fixed the app closing while exporting very large buildings as OBJ or BLEND, such as the raid of Ula'tek, as it ran out of memory. These exports now need less than half as much.
 - Fixed shields being held in the hand instead of being strapped to the forearm, for characters and NPCs in previews and exports.
@@ -18,6 +20,7 @@
 - Fixed X and Y of the camera being swapped in the map viewer, and also the two numbers of the map tile.
 - Fixed an error in the `Characters` tab when choosing another race or body while the previous one was still loading.
 - Fixed guild tabards losing their design when importing a character from a JSON file.
+- Fixed the signature of the app on macOS, which was not valid. Copies which are already installed are fixed along with the next update.
 
 ## 0.3.6 (28-12-2026)
 - Added `Export GLB` for map tiles. Each file has the terrain, buildings, objects and water of a tile, for any 3D software and without needing Blender. Objects which appear several times share their model and textures, which keeps files small.
