@@ -2,9 +2,9 @@
 
 # WowExport-Blender
 
-<img src="docs/whats-new-0.3.6.webp" alt="What's new in 0.3.6, as listed in the changelog">
+<img src="docs/whats-new-0.3.7.webp" alt="What's new in 0.3.7, as listed in the changelog">
 
-<img src="docs/behind-the-scenes-0.3.6.webp" alt="Behind the scenes in 0.3.6: how the map viewer loads faster, map tiles as GLB files, textures of newer buildings, creatures without names, and how the loudness of sounds is measured">
+<img src="docs/behind-the-scenes-0.3.7.webp" alt="Behind the scenes in 0.3.7: shapes of faces, less memory for very large buildings, a faster map viewer, how long folders and searches take, and the signature on macOS">
 
 WowExport-Blender is an independent fork of **[Kruithne/wow.export](https://github.com/Kruithne/wow.export)**, the export toolkit for World of Warcraft. It modernizes how wow.export works with Blender: a new extension for Blender 5.0+, direct export to `.blend`, and fixes to the exports Blender relies on.
 

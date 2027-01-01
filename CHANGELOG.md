@@ -1,4 +1,4 @@
-## Unreleased
+## 0.3.7 (01-01-2027)
 - Added shapes of faces to characters, and to NPCs which look like them. Many faces also change the shape of the head in the game, such as the nose, jaw and eyebrows, and not only its texture. They are in previews and all exports.
 - Added searching for several words at once to lists, in any order and with spaces or commas between them, such as `dragon academy wmo`. Use quotes for words that belong together, such as `"lord of"`.
 - Added `Folders` below lists of files, which shows them in the folders that they are in.
