@@ -268,6 +268,13 @@ const create_creature_tab = (options) => {
 		}
 	};
 
+	const get_worn_models = () => ({
+		renderer: active_renderer,
+		equipment_renderers: equipment_model_renderers,
+		collection_renderers: collection_model_renderers,
+		part_renderers
+	});
+
 	/**
 	 * Upload the textures of a creature to the GPU, which it shares with its parts.
 	 */
@@ -346,6 +353,7 @@ const create_creature_tab = (options) => {
 		await apply_creature_equipment_textures();
 		await upload_creature_textures(customization_choices);
 		await apply_creature_equipment_models();
+		await character_model.update_face_shape(get_worn_models(), active_file_data_id, customization_choices);
 	};
 
 	const preview_creature = async (creature) => {
@@ -462,6 +470,8 @@ const create_creature_tab = (options) => {
 
 				if (creature_equipment)
 					await apply_creature_equipment_models();
+
+				await character_model.update_face_shape(get_worn_models(), file_data_id, customization_choices);
 
 				state.anims = modelViewerUtils.extract_animations(active_renderer);
 				state.animSelection = 'none';
@@ -636,12 +646,7 @@ const create_creature_tab = (options) => {
 								apply_pose = active_renderer.current_animation !== null;
 							}
 
-							character_model.add_worn_models_to_export(exporter, format, {
-								renderer: active_renderer,
-								equipment_renderers: equipment_model_renderers,
-								collection_renderers: collection_model_renderers,
-								part_renderers
-							}, equipment, apply_pose, character_model.get_part_textures(customization_choices, creature_layout_id, creature_chr_materials));
+							character_model.add_worn_models_to_export(exporter, format, get_worn_models(), equipment, apply_pose, character_model.get_part_textures(customization_choices, creature_layout_id, creature_chr_materials));
 						} else {
 							const gl_context = state.context.gl_context;
 							({ exporter, dispose } = await creature_model.create_npc_exporter({ gl_context, data, creature, format }));

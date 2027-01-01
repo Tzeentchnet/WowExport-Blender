@@ -4,9 +4,11 @@ This is what comes after 0.3.6. There is no date yet, and plans can change. What
 
 ## Features
 
-- **Shapes of faces.** Many faces of characters also change the shape of the head in the game, and not only its texture. The app does not use these shapes yet, neither in previews nor in exports ([#358](https://github.com/Kruithne/wow.export/issues/358), [#359](https://github.com/Kruithne/wow.export/issues/359)).
-- **Geosets of saved characters.** What you change with `Custom Geoset Control` would be saved along with a character, and be there again after loading it ([#585](https://github.com/Kruithne/wow.export/issues/585)).
-- **Details in the map viewer.** Selecting an object would also show its position, rotation and size ([#588](https://github.com/Kruithne/wow.export/issues/588)).
+These are finished, and will be in the next version:
+
+- **Shapes of faces.** Many faces of characters also change the shape of the head in the game, and not only its texture. These shapes are now in previews and exports ([#358](https://github.com/Kruithne/wow.export/issues/358), [#359](https://github.com/Kruithne/wow.export/issues/359)).
+- **Geosets of saved characters.** What you change with `Custom Geoset Control` is saved along with a character, and there again after loading it ([#585](https://github.com/Kruithne/wow.export/issues/585)).
+- **Details in the map viewer.** Selecting an object also shows its position, rotation and size ([#588](https://github.com/Kruithne/wow.export/issues/588)).
 - **Easier lists.** Searching for several words at once, in any order, and browsing files by folder ([#279](https://github.com/Kruithne/wow.export/issues/279), [#579](https://github.com/Kruithne/wow.export/pull/579)).
 
 ## Known problems

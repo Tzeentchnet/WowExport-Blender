@@ -112,6 +112,9 @@ class M2RendererGL {
 		this.bone_remap_table = null;
 		this.use_external_bones = false;
 
+		this.shape = null;
+		this.original_geometry = null;
+
 		// reactive state
 		this.geosetKey = 'modelViewerGeosets';
 		this.geosetArray = null;
@@ -221,49 +224,7 @@ class M2RendererGL {
 		// create skeleton
 		await this._create_skeleton();
 
-		// build interleaved vertex buffer
-		// format: position(3f) + normal(3f) + bone_idx(4ub) + bone_weight(4ub) + uv(2f) + uv(2f) = 48 bytes
-		const vertex_count = m2.vertices.length / 3;
-		const stride = 48;
-		const vertex_data = new ArrayBuffer(vertex_count * stride);
-		const vertex_view = new DataView(vertex_data);
-
-		for (let i = 0; i < vertex_count; i++) {
-			const offset = i * stride;
-			const v_idx = i * 3;
-			const uv_idx = i * 2;
-			const bone_idx = i * 4;
-
-			// position
-			vertex_view.setFloat32(offset + 0, m2.vertices[v_idx], true);
-			vertex_view.setFloat32(offset + 4, m2.vertices[v_idx + 1], true);
-			vertex_view.setFloat32(offset + 8, m2.vertices[v_idx + 2], true);
-
-			// normal
-			vertex_view.setFloat32(offset + 12, m2.normals[v_idx], true);
-			vertex_view.setFloat32(offset + 16, m2.normals[v_idx + 1], true);
-			vertex_view.setFloat32(offset + 20, m2.normals[v_idx + 2], true);
-
-			// bone indices
-			vertex_view.setUint8(offset + 24, m2.boneIndices[bone_idx]);
-			vertex_view.setUint8(offset + 25, m2.boneIndices[bone_idx + 1]);
-			vertex_view.setUint8(offset + 26, m2.boneIndices[bone_idx + 2]);
-			vertex_view.setUint8(offset + 27, m2.boneIndices[bone_idx + 3]);
-
-			// bone weights
-			vertex_view.setUint8(offset + 28, m2.boneWeights[bone_idx]);
-			vertex_view.setUint8(offset + 29, m2.boneWeights[bone_idx + 1]);
-			vertex_view.setUint8(offset + 30, m2.boneWeights[bone_idx + 2]);
-			vertex_view.setUint8(offset + 31, m2.boneWeights[bone_idx + 3]);
-
-			// texcoord
-			vertex_view.setFloat32(offset + 32, m2.uv[uv_idx], true);
-			vertex_view.setFloat32(offset + 36, m2.uv[uv_idx + 1], true);
-
-			// texcoord2
-			vertex_view.setFloat32(offset + 40, m2.uv2[uv_idx], true);
-			vertex_view.setFloat32(offset + 44, m2.uv2[uv_idx + 1], true);
-		}
+		const vertex_data = this._create_vertex_data();
 
 		// map triangle indices
 		const index_data = new Uint16Array(skin.triangles.length);
@@ -382,6 +343,80 @@ class M2RendererGL {
 		}
 
 		this.updateGeosets();
+	}
+
+	/**
+	 * Build the interleaved vertex buffer.
+	 * Format: position(3f) + normal(3f) + bone_idx(4ub) + bone_weight(4ub) + uv(2f) + uv(2f) = 48 bytes
+	 * @returns {ArrayBuffer}
+	 */
+	_create_vertex_data() {
+		const m2 = this.m2;
+		const vertex_count = m2.vertices.length / 3;
+		const stride = 48;
+		const vertex_data = new ArrayBuffer(vertex_count * stride);
+		const vertex_view = new DataView(vertex_data);
+
+		for (let i = 0; i < vertex_count; i++) {
+			const offset = i * stride;
+			const v_idx = i * 3;
+			const uv_idx = i * 2;
+			const bone_idx = i * 4;
+
+			// position
+			vertex_view.setFloat32(offset + 0, m2.vertices[v_idx], true);
+			vertex_view.setFloat32(offset + 4, m2.vertices[v_idx + 1], true);
+			vertex_view.setFloat32(offset + 8, m2.vertices[v_idx + 2], true);
+
+			// normal
+			vertex_view.setFloat32(offset + 12, m2.normals[v_idx], true);
+			vertex_view.setFloat32(offset + 16, m2.normals[v_idx + 1], true);
+			vertex_view.setFloat32(offset + 20, m2.normals[v_idx + 2], true);
+
+			// bone indices
+			vertex_view.setUint8(offset + 24, m2.boneIndices[bone_idx]);
+			vertex_view.setUint8(offset + 25, m2.boneIndices[bone_idx + 1]);
+			vertex_view.setUint8(offset + 26, m2.boneIndices[bone_idx + 2]);
+			vertex_view.setUint8(offset + 27, m2.boneIndices[bone_idx + 3]);
+
+			// bone weights
+			vertex_view.setUint8(offset + 28, m2.boneWeights[bone_idx]);
+			vertex_view.setUint8(offset + 29, m2.boneWeights[bone_idx + 1]);
+			vertex_view.setUint8(offset + 30, m2.boneWeights[bone_idx + 2]);
+			vertex_view.setUint8(offset + 31, m2.boneWeights[bone_idx + 3]);
+
+			// texcoord
+			vertex_view.setFloat32(offset + 32, m2.uv[uv_idx], true);
+			vertex_view.setFloat32(offset + 36, m2.uv[uv_idx + 1], true);
+
+			// texcoord2
+			vertex_view.setFloat32(offset + 40, m2.uv2[uv_idx], true);
+			vertex_view.setFloat32(offset + 44, m2.uv2[uv_idx + 1], true);
+		}
+
+		return vertex_data;
+	}
+
+	/**
+	 * Give this model the shape of a face, or its own one again. Animations move it like before.
+	 * @param {FaceShape|null} shape
+	 */
+	setShape(shape) {
+		if (shape === this.shape || this.vaos.length === 0)
+			return;
+
+		const m2 = this.m2;
+		this.original_geometry ??= { vertices: m2.vertices, normals: m2.normals };
+
+		const { boneIndices, boneWeights } = m2;
+		const geometry = shape?.apply({ ...this.original_geometry, boneIndices, boneWeights }, this.bone_remap_table) ?? this.original_geometry;
+		m2.vertices = geometry.vertices;
+		m2.normals = geometry.normals;
+		this.shape = shape;
+
+		const gl = this.gl;
+		gl.bindBuffer(gl.ARRAY_BUFFER, this.vaos[0].vbo);
+		gl.bufferSubData(gl.ARRAY_BUFFER, 0, this._create_vertex_data());
 	}
 
 	async _create_skeleton() {

@@ -36,6 +36,7 @@ const DBGuildTabard = require('../db/caches/DBGuildTabard');
 const DBCharacterCustomization = require('../db/caches/DBCharacterCustomization');
 const character_appearance = require('../ui/character-appearance');
 const character_model = require('../ui/character-model');
+const custom_geosets = require('../ui/custom-geosets');
 const saved_characters = require('../ui/saved-characters');
 
 /**
@@ -88,6 +89,7 @@ let gl_context = null;
 
 let active_renderer;
 let active_model;
+let model_load_count = 0;
 
 // external customization models (file_data_id -> { renderer, geosets })
 // e.g. demon hunter horns, dracthyr, mechagnome limb upgrades
@@ -109,6 +111,10 @@ let is_importing = false;
 let appearance_refresh = null;
 let is_appearance_outdated = false;
 let auto_select_in_progress = false;
+
+// geosets changed by hand of a character that is being loaded, until its model is there
+let pending_geosets = null;
+let saved_geosets = null;
 
 // thumbnail camera presets by race_id, then gender (0=male, 1=female)
 // format: [cam_x, cam_y, cam_z, tgt_x, tgt_y, tgt_z, rot]
@@ -293,6 +299,9 @@ async function run_appearance_refresh(core) {
 			await update_skinned_models(core);
 			await update_equipment_models(core);
 
+			if (active_renderer)
+				await character_model.update_face_shape(get_worn_models(), active_model, core.view.chrCustActiveChoices);
+
 			log.write('Character appearance refresh complete');
 		} while (is_appearance_outdated && active_renderer);
 	} finally {
@@ -306,6 +315,7 @@ async function check_cond_model_swap(core) {
 		return false;
 
 	log.write('Conditional model swap: %d -> %d', active_model, target_file_data_id);
+	pending_geosets ??= custom_geosets.get_changes(core.view.chrCustGeosets);
 	active_model = undefined;
 	await load_character_model(core, target_file_data_id);
 	return true;
@@ -313,7 +323,8 @@ async function check_cond_model_swap(core) {
 
 /**
  * Updates all geoset visibility based on customization choices and equipped items.
- * Order: 1) Reset to model defaults, 2) Apply customization, 3) Apply equipment
+ * Order: 1) Reset to model defaults, 2) Apply customization, 3) Apply equipment, 4) Apply
+ * what the user has changed by hand
  */
 function update_geosets(core) {
 	if (!active_renderer)
@@ -323,18 +334,22 @@ function update_geosets(core) {
 	if (!geosets || geosets.length === 0)
 		return;
 
-	// steps 1+2: reset to defaults and apply customization geosets
-	character_appearance.apply_customization_geosets(geosets, core.view.chrCustActiveChoices);
+	custom_geosets.update(geosets, () => {
+		// steps 1+2: reset to defaults and apply customization geosets
+		character_appearance.apply_customization_geosets(geosets, core.view.chrCustActiveChoices);
 
-	// step 2.5: hide base-model geosets for groups supplied by skinned models
-	// (e.g. mechagnome arms/legs live in both the base model and the collection
-	// model; without this the base limb renders alongside the upgrade -> dupes)
-	character_model.hide_replaced_geosets(geosets, core.view.chrCustActiveChoices);
+		// step 2.5: hide base-model geosets for groups supplied by skinned models
+		// (e.g. mechagnome arms/legs live in both the base model and the collection
+		// model; without this the base limb renders alongside the upgrade -> dupes)
+		character_model.hide_replaced_geosets(geosets, core.view.chrCustActiveChoices);
 
-	// step 3: apply equipment geosets (overrides customization where applicable)
-	character_model.apply_equipment_geosets(geosets, get_equipment(core), get_wearer(core));
+		// step 3: apply equipment geosets (overrides customization where applicable)
+		character_model.apply_equipment_geosets(geosets, get_equipment(core), get_wearer(core));
+	}, pending_geosets);
 
-	// step 4: sync to renderer
+	pending_geosets = null;
+
+	// step 5: sync to renderer
 	active_renderer.updateGeosets();
 }
 
@@ -499,6 +514,10 @@ async function load_character_model(core, file_data_id) {
 	core.view.chrModelLoading = true;
 	log.write('Loading character model %s', file_data_id);
 
+	// another model can be chosen before this one is there, which then disposes of it
+	const load_index = ++model_load_count;
+	const is_outdated = () => load_index !== model_load_count;
+
 	core.view.modelViewerSkins.splice(0, core.view.modelViewerSkins.length);
 	core.view.modelViewerSkinsSelection.splice(0, core.view.modelViewerSkinsSelection.length);
 
@@ -518,11 +537,16 @@ async function load_character_model(core, file_data_id) {
 		dispose_collection_models();
 
 		const file = await core.view.casc.getFile(file_data_id);
+		if (is_outdated())
+			return;
 
 		active_renderer = new M2RendererGL(file, gl_context, true, false);
 		active_renderer.geosetKey = 'chrCustGeosets';
 
 		await active_renderer.load();
+		if (is_outdated())
+			return;
+
 		fit_camera(core);
 
 		const controls = core.view.chrModelViewerContext.controls;
@@ -561,6 +585,11 @@ async function load_character_model(core, file_data_id) {
 		await refresh_character_appearance(core);
 
 	} catch (e) {
+		if (is_outdated()) {
+			log.write('Stopped loading character model %s, as another one has been chosen', file_data_id);
+			return;
+		}
+
 		core.setToast('error', 'Unable to load model ' + file_data_id, { 'View log': () => log.openRuntimeLog() }, -1);
 		log.write('Failed to load character model: %s', e.message);
 	}
@@ -662,6 +691,10 @@ async function update_model_selection(core) {
 
 	// clear materials for new model
 	clear_materials();
+
+	// what was changed by hand belongs to the previous character
+	pending_geosets = saved_geosets ?? [];
+	saved_geosets = null;
 
 	// update customization options list
 	state.chrCustOptions.splice(0, state.chrCustOptions.length);
@@ -1131,33 +1164,41 @@ async function delete_character(core, character) {
 	core.setToast('success', `Character "${character.name}" deleted.`, null, 3000);
 }
 
+/**
+ * @param {object} core
+ * @param {SavedCharacter} data
+ */
+function show_saved_character(core, data) {
+	core.view.chrModelLoading = true;
+	core.view.chrSavedCharactersScreen = false;
+
+	// apply equipment
+	core.view.chrEquippedItems = data.equipment;
+	core.view.chrEquippedItemSkins = data.equipment_skins;
+
+	// apply guild tabard config
+	if (data.guild_tabard)
+		core.view.chrGuildTabardConfig = { ...character_model.DEFAULT_GUILD_TABARD, ...data.guild_tabard };
+
+	// apply customization
+	core.view.chrImportChoices.splice(0, core.view.chrImportChoices.length);
+	core.view.chrImportChoices.push(...data.choices);
+	core.view.chrImportChrModelID = data.model_id;
+	core.view.chrImportTargetModelID = data.model_id;
+
+	// apply race selection
+	const race = core.view.chrCustRaces.find(r => r.id === data.race_id);
+	if (race) {
+		saved_geosets = data.geosets;
+		core.view.chrCustRaceSelection = [race];
+	}
+
+	core.view.chrModelLoading = false;
+}
+
 async function load_character(core, character) {
 	try {
-		const data = await saved_characters.read(character.file_name);
-
-		core.view.chrModelLoading = true;
-		core.view.chrSavedCharactersScreen = false;
-
-		// apply equipment
-		core.view.chrEquippedItems = data.equipment;
-		core.view.chrEquippedItemSkins = data.equipment_skins;
-
-		// apply guild tabard config
-		if (data.guild_tabard)
-			core.view.chrGuildTabardConfig = { ...character_model.DEFAULT_GUILD_TABARD, ...data.guild_tabard };
-
-		// apply customization
-		core.view.chrImportChoices.splice(0, core.view.chrImportChoices.length);
-		core.view.chrImportChoices.push(...data.choices);
-		core.view.chrImportChrModelID = data.model_id;
-		core.view.chrImportTargetModelID = data.model_id;
-
-		// apply race selection
-		const race = core.view.chrCustRaces.find(r => r.id === data.race_id);
-		if (race)
-			core.view.chrCustRaceSelection = [race];
-
-		core.view.chrModelLoading = false;
+		show_saved_character(core, await saved_characters.read(character.file_name));
 	} catch (e) {
 		log.write('failed to load character: %s', e.message);
 		core.setToast('error', `Failed to load character: ${e.message}`, null, -1);
@@ -1271,6 +1312,10 @@ function get_current_character_data(core) {
 	const skins = core.view.chrEquippedItemSkins;
 	if (skins && Object.keys(skins).length > 0)
 		data.equipment_skins = { ...skins };
+
+	const geosets = custom_geosets.get_changes(core.view.chrCustGeosets);
+	if (geosets.length > 0)
+		data.geosets = geosets;
 
 	return data;
 }
@@ -1400,6 +1445,12 @@ async function import_json_character(core, save_to_my_characters) {
 				if (Object.keys(equipment_skins).length > 0)
 					save_data.equipment_skins = equipment_skins;
 
+				if (data.guild_tabard)
+					save_data.guild_tabard = data.guild_tabard;
+
+				if (data.geosets.length > 0)
+					save_data.geosets = data.geosets;
+
 				const save_path = path.join(dir, `${name}-${id}.json`);
 				await fsp.writeFile(save_path, JSON.stringify(save_data, null, '\t'));
 
@@ -1415,22 +1466,7 @@ async function import_json_character(core, save_to_my_characters) {
 				core.setToast('success', `Character "${name}" imported.`, null, 3000);
 			} else {
 				// load directly into viewer
-				core.view.chrModelLoading = true;
-				core.view.chrSavedCharactersScreen = false;
-
-				core.view.chrEquippedItems = equipment;
-				core.view.chrEquippedItemSkins = equipment_skins;
-
-				core.view.chrImportChoices.splice(0, core.view.chrImportChoices.length);
-				core.view.chrImportChoices.push(...data.choices);
-				core.view.chrImportChrModelID = data.model_id;
-				core.view.chrImportTargetModelID = data.model_id;
-
-				const race = core.view.chrCustRaces.find(r => r.id === data.race_id);
-				if (race)
-					core.view.chrCustRaceSelection = [race];
-
-				core.view.chrModelLoading = false;
+				show_saved_character(core, data);
 				core.setToast('success', 'Character loaded.', null, 3000);
 			}
 		} catch (e) {
@@ -1875,13 +1911,13 @@ module.exports = {
 					<template v-else>
 						<input type="text" class="geoset-filter" v-model="$core.view.chrCustGeosetFilter" placeholder="Filter..."/>
 						<div class="geoset-checkboxes">
-							<label v-for="geoset in $core.view.chrCustGeosets" :key="geoset.id" class="geoset-checkbox-item" v-show="geoset.id !== 0 && is_geoset_shown(geoset)">
+							<label v-for="(geoset, index) in $core.view.chrCustGeosets" :key="index" class="geoset-checkbox-item" v-show="geoset.id !== 0 && is_geoset_shown(geoset)">
 								<span class="geoset-prefix">{{ geoset.label }}:</span>
 								<input type="checkbox" v-model="geoset.checked"/>
 							</label>
 						</div>
 						<div class="geoset-toggles">
-							<a @click="set_all_geosets(true)">{{ $core.view.chrCustGeosetFilter.trim() ? 'Enable' : 'Enable All' }}</a> / <a @click="set_all_geosets(false)">{{ $core.view.chrCustGeosetFilter.trim() ? 'Disable Shown' : 'Disable All' }}</a>
+							<a @click="set_all_geosets(true)">{{ $core.view.chrCustGeosetFilter.trim() ? 'Enable' : 'Enable All' }}</a> / <a @click="set_all_geosets(false)">{{ $core.view.chrCustGeosetFilter.trim() ? 'Disable Shown' : 'Disable All' }}</a> / <a @click="reset_geosets()">Reset</a>
 						</div>
 					</template>
 				</div>
@@ -2113,6 +2149,10 @@ module.exports = {
 
 		set_all_geosets(state) {
 			this.$core.view.setAllGeosets(state, this.$core.view.chrCustGeosets.filter(this.is_geoset_shown));
+		},
+
+		reset_geosets() {
+			custom_geosets.reset(this.$core.view.chrCustGeosets);
 		},
 
 		toggle_color_picker(option_id, event) {

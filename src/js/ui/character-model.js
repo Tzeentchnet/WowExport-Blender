@@ -10,6 +10,8 @@ const core = require('../core');
 const log = require('../log');
 const recorder = require('../export-recorder');
 const M2RendererGL = require('../3D/renderers/M2RendererGL');
+const FaceShape = require('../3D/FaceShape');
+const BONELoader = require('../3D/loaders/BONELoader');
 const CharMaterialRenderer = require('../3D/renderers/CharMaterialRenderer');
 const M2Exporter = require('../3D/exporters/M2Exporter');
 const CharacterExporter = require('../3D/exporters/CharacterExporter');
@@ -23,6 +25,7 @@ const DBItems = require('../db/caches/DBItems');
 const DBGuildTabard = require('../db/caches/DBGuildTabard');
 const { get_attachment_id, get_slot_layer, ATTACHMENT_ID, SHOULDER_SLOT_L, SHOULDER_SLOT_R } = require('../wow/EquipmentSlots');
 const character_appearance = require('./character-appearance');
+const custom_geosets = require('./custom-geosets');
 
 /**
  * Who wears equipment, as many items are different for each race and sex.
@@ -50,6 +53,7 @@ const character_appearance = require('./character-appearance');
  * @property {Map<number, EquipmentEntry>|null} equipment - By slot
  * @property {BLPFile|null} [baked_texture] - Skin to use in place of the one made from its customizations
  * @property {object} [guild_tabard] - What is on its guild tabard
+ * @property {CustomGeoset[]} [custom_geosets] - What the user has changed by hand, see custom-geosets.js
  */
 
 // CG constants from DBItemGeosets
@@ -416,6 +420,56 @@ const apply_part_geosets = (renderer, geosets) => {
 };
 
 /**
+ * Load the shape of the face that has been chosen. Not all faces have one.
+ * @param {M2RendererGL} renderer
+ * @param {number} file_data_id - Model of the character
+ * @param {Array<{ choiceID: number }>} choices
+ * @returns {Promise<FaceShape|null>}
+ */
+const load_face_shape = async (renderer, file_data_id, choices) => {
+	const bone_file_data_id = choices
+		.map(({ choiceID }) => DBCharacterCustomization.get_choice_bone_file_data_id(choiceID, file_data_id))
+		.find(id => id !== undefined);
+
+	if (bone_file_data_id === undefined)
+		return null;
+
+	if (renderer.shape?.file_data_id === bone_file_data_id)
+		return renderer.shape;
+
+	// three faces of female nightborne have the file of a male one, which would bend their fingers
+	const { m2, skelLoader, childSkelLoader, bones } = renderer;
+	if (!bones || ![m2, skelLoader, childSkelLoader].some(source => source?.boneFileIDs?.includes(bone_file_data_id))) {
+		log.write('The shape %d of a face is not for model %d', bone_file_data_id, file_data_id);
+		return null;
+	}
+
+	try {
+		const file = new BONELoader(await core.view.casc.getFile(bone_file_data_id));
+		await file.load();
+		return new FaceShape(bone_file_data_id, bones, file);
+	} catch (e) {
+		recorder.warn('Failed to load the shape %d of a face: %s', bone_file_data_id, e.message);
+		return null;
+	}
+};
+
+/**
+ * Give a character the shape of its face, along with everything that shares its skeleton, such
+ * as horns. This has to be done again after loading more of them.
+ * @param {{ renderer: M2RendererGL, collection_renderers: Map, part_renderers: Map }} character
+ * @param {number} file_data_id - Model of the character
+ * @param {Array<{ choiceID: number }>} choices
+ */
+const update_face_shape = async ({ renderer, collection_renderers, part_renderers }, file_data_id, choices) => {
+	const shape = await load_face_shape(renderer, file_data_id, choices);
+	const worn = [...collection_renderers.values()].flatMap(({ renderers }) => renderers);
+
+	for (const model of [renderer, ...worn, ...[...part_renderers.values()].map(({ renderer }) => renderer)])
+		model.setShape(shape);
+};
+
+/**
  * Get where parts have their textures from. Skin is the same as that of the character, and all
  * others are files.
  * @param {Array<{ optionID: number, choiceID: number }>} choices
@@ -506,7 +560,7 @@ const dispose_models = ({ renderer, equipment_renderers, collection_renderers, p
  * @param {GLContext} gl_context
  * @param {CharacterLook} look
  */
-const load_models = async (gl_context, { file_data_id, wearer, customization_choices, equipment }) => {
+const load_models = async (gl_context, { file_data_id, wearer, customization_choices, equipment, custom_geosets: changed_geosets = [] }) => {
 	const character = { renderer: null, geosets: [], equipment_renderers: new Map(), collection_renderers: new Map(), part_renderers: new Map() };
 
 	try {
@@ -537,6 +591,9 @@ const load_models = async (gl_context, { file_data_id, wearer, customization_cho
 				character.collection_renderers.set(slot_id, { renderers: collections, display_id: entry.display_id });
 			}
 		}
+
+		custom_geosets.apply_changes(character.geosets, changed_geosets);
+		await update_face_shape(character, file_data_id, customization_choices);
 	} catch (e) {
 		dispose_models(character);
 		throw e;
@@ -580,7 +637,8 @@ const load_character = async (gl_context, look) => {
 };
 
 /**
- * Add everything to an export that has a model of its own, which are equipment and parts.
+ * Add everything to an export that the model of a character does not have. This is the shape of
+ * its face, and what has a model of its own, which are equipment and parts.
  * @param {M2Exporter} exporter
  * @param {string} format
  * @param {{ renderer: M2RendererGL, equipment_renderers: Map, collection_renderers: Map, part_renderers?: Map }} character
@@ -590,6 +648,9 @@ const load_character = async (gl_context, look) => {
  */
 const add_worn_models_to_export = (exporter, format, character, equipment, apply_pose, part_textures) => {
 	const { renderer, equipment_renderers, collection_renderers, part_renderers } = character;
+	if (renderer.shape !== null)
+		exporter.setShapedGeometry(renderer.m2.vertices, renderer.m2.normals);
+
 	const char_exporter = new CharacterExporter(renderer, equipment_renderers, collection_renderers, part_renderers);
 	const is_rigged = format !== 'OBJ' && format !== 'STL';
 
@@ -698,6 +759,7 @@ module.exports = {
 	apply_part_geosets,
 	get_part_textures,
 	apply_part_textures,
+	update_face_shape,
 	load_character,
 	add_worn_models_to_export,
 	create_exporter,

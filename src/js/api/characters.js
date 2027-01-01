@@ -402,7 +402,7 @@ const find_saved_character = async (reference) => {
 		throw new ApiError('FAILED', own_reference + ' has a race which is not part of this version of the game.');
 
 	const items = new Map(Object.entries(data.equipment).map(([slot, item_id]) => [Number(slot), { item_id, modifier_id: data.equipment_skins[slot] }]));
-	return { name: own_reference, race, sex, model_id: data.model_id, choices: data.choices, items, guild_tabard: data.guild_tabard };
+	return { name: own_reference, race, sex, model_id: data.model_id, choices: data.choices, items, guild_tabard: data.guild_tabard, geosets: data.geosets };
 };
 
 const get_random_race = (shuffle, player_class) => {
@@ -447,7 +447,7 @@ const create_character = async (params) => {
 	const seed = is_saved ? undefined : params.seed ?? create_seed();
 	const chosen_class = params.class === undefined ? undefined : find_entry(classes, params.class, 'class');
 	const basis = is_saved ? await find_saved_character(params.saved_character) : create_basis(params, seed, chosen_class);
-	const { race, sex, model_id, guild_tabard } = basis;
+	const { race, sex, model_id, guild_tabard, geosets } = basis;
 	const title = race.name + ' ' + SEXES[sex];
 
 	// what the caller has chosen is used in place of what was saved.
@@ -481,7 +481,8 @@ const create_character = async (params) => {
 		wearer: { race_id: race.id, sex, class_id: player_class?.id },
 		customization_choices: choices,
 		equipment: character_model.get_item_equipment(get_values('item_id'), get_values('modifier_id')),
-		guild_tabard: { ...character_model.DEFAULT_GUILD_TABARD, ...guild_tabard }
+		guild_tabard: { ...character_model.DEFAULT_GUILD_TABARD, ...guild_tabard },
+		custom_geosets: geosets
 	};
 
 	const name = params.name?.trim() ?? basis.name ?? title;

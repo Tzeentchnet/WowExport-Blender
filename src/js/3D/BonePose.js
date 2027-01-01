@@ -10,8 +10,9 @@
 class BonePose {
 	/**
 	 * @param {Array<{ pivot: number[], parentBone: number }>} bones
-	 * @param {function(object, number): { translation?: number[], rotation?: number[], scale?: number[] }} get_pose - Called
+	 * @param {function(object, number): { translation?: number[], rotation?: number[], scale?: number[], axes?: number[][] }} get_pose - Called
 	 * with each bone and its index, for what differs from its rest pose. Rotations are quaternions with their real part last.
+	 * Three rows of axes can be used in place of rotation and scale.
 	 */
 	constructor(bones, get_pose) {
 		this.bones = bones;
@@ -26,7 +27,7 @@ class BonePose {
 	 * @returns {number[]}
 	 */
 	get_position(index, [x, y, z]) {
-		const m = this._get_matrix(index);
+		const m = this.get_matrix(index);
 		return [
 			m[0] * x + m[1] * y + m[2] * z + m[3],
 			m[4] * x + m[5] * y + m[6] * z + m[7],
@@ -35,16 +36,15 @@ class BonePose {
 	}
 
 	/**
-	 * @private
 	 * @param {number} index
 	 * @returns {number[]} three rows with four numbers each
 	 */
-	_get_matrix(index) {
+	get_matrix(index) {
 		let matrix = this._matrices.get(index);
 		if (matrix === undefined) {
 			const bone = this.bones[index];
 			const local = get_local_matrix(bone.pivot, this._get_pose(bone, index));
-			matrix = this.bones[bone.parentBone] === undefined ? local : multiply(this._get_matrix(bone.parentBone), local);
+			matrix = this.bones[bone.parentBone] === undefined ? local : multiply(this.get_matrix(bone.parentBone), local);
 			this._matrices.set(index, matrix);
 		}
 
@@ -55,21 +55,21 @@ class BonePose {
 /**
  * Get the matrix of a bone without those that it belongs to.
  * @param {number[]} pivot - What it turns and scales around
- * @param {{ translation?: number[], rotation?: number[], scale?: number[] }} pose
+ * @param {{ translation?: number[], rotation?: number[], scale?: number[], axes?: number[][] }} pose
  * @returns {number[]}
  */
-const get_local_matrix = (pivot, { translation = [0, 0, 0], rotation: [x, y, z, w] = [0, 0, 0, 1], scale = [1, 1, 1] }) => {
-	const axes = [
-		[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-		[2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-		[2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]
-	];
-
+const get_local_matrix = (pivot, { translation = [0, 0, 0], rotation = [0, 0, 0, 1], scale = [1, 1, 1], axes = get_axes(rotation) }) => {
 	return axes.flatMap((row, i) => {
 		const scaled = row.map((value, axis) => value * scale[axis]);
 		return [...scaled, pivot[i] + translation[i] - scaled.reduce((sum, value, axis) => sum + value * pivot[axis], 0)];
 	});
 };
+
+const get_axes = ([x, y, z, w]) => [
+	[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+	[2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+	[2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]
+];
 
 const multiply = (a, b) => {
 	const result = new Array(12);

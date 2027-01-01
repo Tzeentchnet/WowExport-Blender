@@ -95,6 +95,8 @@ Each was measured once, with caches already filled, on a Ryzen 7 9800X3D with a 
 - NPCs export with their helmets, shoulders and weapons, and no longer end up with each other's skin when exported together.
 - NPCs whose names are missing from the game files can be found, such as the guards of Stormwind in Classic (display IDs `3167` and `5446`). Those you met in the game are listed by name, all others by their display ID with `Show unknown creatures` in the settings. They wear their armor, but which weapons they hold has to be looked up elsewhere. For these guards, Retail has the answer: `Monster - Sword, Long Basic` and `Monster - Shield, Stormwind Guard`, which can be exported from the Items tab. See [KB016](src/help_docs/KB016_MISSING_FILES.md).
 - Worn armor and weapons keep their glow and shine, and follow the animations of whoever wears them.
+- Faces have their own shape, and not only their own texture ([#358](https://github.com/Kruithne/wow.export/issues/358), [#359](https://github.com/Kruithne/wow.export/issues/359)).
+- Saved characters keep the geosets that you changed by hand ([#585](https://github.com/Kruithne/wow.export/issues/585)).
 - Cloaks have their textures, and customization choices show the right parts of the model, such as the ears of orcs.
 
 ### Easier lists

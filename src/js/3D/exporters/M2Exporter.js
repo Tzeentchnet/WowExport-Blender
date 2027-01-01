@@ -461,6 +461,17 @@ class M2Exporter {
 	}
 
 	/**
+	 * Set geometry to use instead of what is in the file of the model, such as with the shape of
+	 * a face. Posed geometry already has it.
+	 * @param {ArrayLike<number>} vertices
+	 * @param {ArrayLike<number>} normals
+	 */
+	setShapedGeometry(vertices, normals) {
+		this.shapedVertices = vertices;
+		this.shapedNormals = normals;
+	}
+
+	/**
 	 * Export additional texture from canvas
 	 */
 	async addURITexture(out, dataURI) {
@@ -702,8 +713,8 @@ class M2Exporter {
 			})));
 		}
 
-		gltf.setVerticesArray(this.m2.vertices);
-		gltf.setNormalArray(this.m2.normals);
+		gltf.setVerticesArray(this.shapedVertices ?? this.m2.vertices);
+		gltf.setNormalArray(this.shapedNormals ?? this.m2.normals);
 		gltf.setBoneWeightArray(this.m2.boneWeights);
 		gltf.setBoneIndexArray(this.m2.boneIndices)
 
@@ -1190,8 +1201,8 @@ class M2Exporter {
 			const obj = create_obj(file);
 
 			// verts, normals, UVs - use posed geometry if available
-			obj.setVertArray(this.posedVertices ?? this.m2.vertices);
-			obj.setNormalArray(this.posedNormals ?? this.m2.normals);
+			obj.setVertArray(this.posedVertices ?? this.shapedVertices ?? this.m2.vertices);
+			obj.setNormalArray(this.posedNormals ?? this.shapedNormals ?? this.m2.normals);
 			obj.addUVArray(this.m2.uv);
 
 			if (core.config.modelsExportUV2 || ExportHelper.stagingDirectory !== null)
@@ -1410,8 +1421,8 @@ class M2Exporter {
 		log.write('Exporting M2 model %s as STL: %s', model_name, out);
 
 		// verts, normals - use posed geometry if available
-		stl.setVertArray(this.posedVertices ?? this.m2.vertices);
-		stl.setNormalArray(this.posedNormals ?? this.m2.normals);
+		stl.setVertArray(this.posedVertices ?? this.shapedVertices ?? this.m2.vertices);
+		stl.setNormalArray(this.posedNormals ?? this.shapedNormals ?? this.m2.normals);
 
 		// abort if the export has been cancelled
 		if (helper.isCancelled())

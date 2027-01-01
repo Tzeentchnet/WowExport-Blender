@@ -21,6 +21,7 @@ const PATTERN_FILE_NAME = /^(.+)-(\d{5})\.json$/;
  * @property {Object<number, number>} equipment - Item ids by slot
  * @property {Object<number, number>} equipment_skins - Versions of these items by slot
  * @property {object} [guild_tabard]
+ * @property {CustomGeoset[]} geosets - What the user has changed by hand, see custom-geosets.js
  */
 
 const get_default_directory = () => path.join(os.homedir(), 'wow.export', 'My Characters');
@@ -56,7 +57,7 @@ const parse = (content) => {
 	if (!data.version || data.version < 2)
 		expand_shoulder_slots(equipment, equipment_skins);
 
-	return { ...data, choices: data.choices || [], equipment, equipment_skins };
+	return { ...data, choices: data.choices || [], geosets: data.geosets || [], equipment, equipment_skins };
 };
 
 /**

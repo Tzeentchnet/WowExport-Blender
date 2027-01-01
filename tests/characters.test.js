@@ -13,6 +13,10 @@ const { ROOT, require_source, start } = require('./headless');
 
 const { SHOULDER_SLOT_L, SHOULDER_SLOT_R } = require_source('wow/EquipmentSlots');
 const { create_shuffle, create_random, create_seed } = require_source('wow/seeded-random');
+const FaceShape = require_source('3D/FaceShape');
+const M2RendererGL = require_source('3D/renderers/M2RendererGL');
+const custom_geosets = require_source('ui/custom-geosets');
+const saved_characters = require_source('ui/saved-characters');
 const { ALL_CLASSES, get_class_mask, get_allowed_classes, allows_race } = require_source('wow/player-masks');
 
 let core;
@@ -170,4 +174,123 @@ test('races without own models of an item use those of the race that the game do
 	assert.equal(get_model([100], 6, 0), 100);
 	assert.equal(get_model([], 1, 0), null);
 	assert.deepEqual(get_shoulders([102, 103, 100, 101], 1, 1), { left: null, right: 101 });
+});
+
+// a head, an eyebrow on it, and the end of this eyebrow
+const FACE_BONES = [{ pivot: [0, 0, 0], parentBone: -1 }, { pivot: [0, 1, 0], parentBone: 0 }, { pivot: [1, 1, 0], parentBone: 1 }];
+
+// rows are where the axes of the game go: this turns X to Y, makes Z twice as long, and then moves
+const TURNED = [[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 2, 0], [0.1, 0.2, 0.3, 1]];
+const UNCHANGED = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+
+const round = (values) => Array.from(values, value => Math.round(value * 1e6) / 1e6 + 0);
+
+test('shapes of faces move, turn and scale bones, along with all which belong to them', () => {
+	const shape = new FaceShape(1, FACE_BONES, { boneIDs: [0, 1], boneOffsetMatrices: [UNCHANGED, TURNED] });
+	const model = {
+		vertices: [5, 5, 5, 0, 1, 0, 1, 1, 0, 0, 2, 0, 1, 1, 0],
+		normals: [0.6, 0.8, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+		boneIndices: [0, 1, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+		boneWeights: [255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 51, 204, 0, 0]
+	};
+
+	const copy = structuredClone(model);
+	const { vertices, normals } = shape.apply(model);
+	assert.deepEqual(model, copy);
+
+	// what does not move has to be the same and not only close to it, including bones without any weight
+	assert.deepEqual([vertices.slice(0, 3), normals.slice(0, 3)], [[5, 5, 5], [0.6, 0.8, 0]]);
+
+	// Y is up in models and Z in the game, where X is the same
+	assert.deepEqual(round(vertices.slice(3, 6)), [0.1, 1.3, -0.2]);
+	assert.deepEqual(round(vertices.slice(6, 9)), [0.1, 1.3, -1.2]);
+	assert.deepEqual(round(vertices.slice(9, 12)), [0.1, 3.3, -0.2]);
+	assert.deepEqual(round(vertices.slice(12, 15)), [0.82, 1.06, -0.24]);
+
+	assert.deepEqual(round(normals.slice(3, 9)), [0, 1, 0, 0, 0, -1]);
+	for (let i = 0; i < normals.length; i += 3)
+		assert.ok(Math.abs(Math.hypot(...normals.slice(i, i + 3)) - 1) < 1e-6);
+});
+
+test('shapes of faces fit models which have other bones than the character', () => {
+	const shape = new FaceShape(1, FACE_BONES, { boneIDs: [1], boneOffsetMatrices: [TURNED] });
+	const horn = { vertices: [0, 1, 0], normals: [0, 1, 0], boneIndices: [0, 0, 0, 0], boneWeights: [255, 0, 0, 0] };
+
+	assert.deepEqual(shape.apply(horn).vertices, [0, 1, 0]);
+	assert.deepEqual(round(shape.apply(horn, new Int16Array([1])).vertices), [0.1, 1.3, -0.2]);
+	assert.deepEqual(shape.apply(horn, new Int16Array([99])).vertices, [0, 1, 0]);
+});
+
+test('previews of characters get their own shape back', () => {
+	const uploads = [];
+	const vertices = [0, 1, 0];
+	const normals = [0, 1, 0];
+	const renderer = Object.assign(Object.create(M2RendererGL.prototype), {
+		m2: { vertices, normals, boneIndices: [1, 0, 0, 0], boneWeights: [255, 0, 0, 0], uv: [0, 0], uv2: [0, 0] },
+		gl: { bindBuffer: () => {}, bufferSubData: (target, offset, data) => uploads.push(round(new Float32Array(data, 0, 3))) },
+		vaos: [{ vbo: {} }], shape: null, original_geometry: null, bone_remap_table: null
+	});
+
+	const create = (height) => new FaceShape(1, FACE_BONES, { boneIDs: [1], boneOffsetMatrices: [[...UNCHANGED.slice(0, 3), [0, 0, height, 1]]] });
+	const shape = create(1);
+
+	// shapes replace each other instead of adding up, and the same one is not uploaded again
+	for (const next of [null, shape, shape, create(2), null])
+		renderer.setShape(next);
+
+	assert.deepEqual(uploads, [[0, 2, 0], [0, 3, 0], [0, 1, 0]]);
+	assert.ok(renderer.m2.vertices === vertices && renderer.m2.normals === normals);
+});
+
+const create_geosets = (...ids) => ids.map(id => ({ id, checked: false }));
+const show = (geosets, ...ids) => () => geosets.forEach(geoset => geoset.checked = ids.includes(geoset.id));
+const get_visible = (geosets) => geosets.filter(({ checked }) => checked).map(({ id }) => id);
+
+test('geosets changed by hand stay until something else changes the same part', () => {
+	const geosets = create_geosets(0, 2, 3, 501, 502, 1801);
+	custom_geosets.update(geosets, show(geosets, 0, 2, 501));
+	assert.deepEqual(custom_geosets.get_changes(geosets), []);
+
+	// without hair and boots, but with a belt
+	for (const [index, checked] of [[1, false], [3, false], [5, true]])
+		geosets[index].checked = checked;
+
+	custom_geosets.update(geosets, show(geosets, 0, 2, 501));
+	assert.deepEqual(get_visible(geosets), [0, 1801]);
+
+	// other boots are visible, which does not bring back the hair
+	custom_geosets.update(geosets, show(geosets, 0, 2, 502));
+	assert.deepEqual(get_visible(geosets), [0, 502, 1801]);
+	assert.deepEqual(custom_geosets.get_changes(geosets), [{ id: 2, index: 0, checked: false }, { id: 1801, index: 0, checked: true }]);
+
+	// the body and hair are different things, although their ids look like the same group
+	custom_geosets.update(geosets, show(geosets, 0, 3, 502));
+	assert.deepEqual(get_visible(geosets), [0, 3, 502, 1801]);
+
+	custom_geosets.reset(geosets);
+	assert.deepEqual(get_visible(geosets), [0, 3, 502]);
+});
+
+test('geosets changed by hand are saved along with a character', () => {
+	// hairstyles often consist of two parts
+	const geosets = create_geosets(0, 2, 2, 101);
+	custom_geosets.update(geosets, show(geosets, 0, 2, 101));
+	geosets[2].checked = false;
+
+	const content = JSON.stringify({ version: 2, race_id: 1, model_id: 1, geosets: custom_geosets.get_changes(geosets) });
+	const saved = saved_characters.parse(content).geosets;
+	assert.deepEqual(saved, [{ id: 2, index: 1, checked: false }]);
+
+	// these replace what has been changed for the previous character
+	const loaded = create_geosets(0, 2, 2, 101);
+	custom_geosets.update(loaded, show(loaded, 0, 101));
+	loaded[3].checked = false;
+	custom_geosets.update(loaded, show(loaded, 0, 2, 101), saved);
+	assert.deepEqual(loaded.map(({ checked }) => checked), [true, true, false, true]);
+	assert.deepEqual(custom_geosets.get_changes(loaded), saved);
+
+	// files from before have none, and those written by hand may not say which part they mean
+	assert.deepEqual(saved_characters.parse('{}').geosets, []);
+	custom_geosets.update(loaded, show(loaded, 0, 2, 101), [{ id: 2, checked: false }, { id: 9999, checked: true }]);
+	assert.deepEqual(loaded.map(({ checked }) => checked), [true, false, false, true]);
 });

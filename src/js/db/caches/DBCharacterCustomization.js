@@ -15,6 +15,7 @@ const tfd_map = new Map();
 const choice_to_geoset = new Map();
 const choice_to_chr_cust_material_id = new Map();
 const choice_to_skinned_model = new Map();
+const choice_to_bone_sets = new Map();
 const unsupported_choices = new Array();
 
 const options_by_chr_model = new Map();
@@ -38,6 +39,7 @@ const HAIR_TEXTURE_TYPE = 6;
 const geoset_map = new Map();
 const chr_cust_mat_map = new Map();
 const chr_cust_skinned_model_map = new Map();
+const bone_set_map = new Map();
 const cond_model_map = new Map();
 const choice_to_cond_file_data_id = new Map();
 
@@ -106,8 +108,14 @@ const _initialize = async () => {
 			unsupported_choices.push(chr_customization_element_row.ChrCustomizationChoiceID);
 		}
 
-		if (chr_customization_element_row.ChrCustomizationBoneSetID != 0)
-			unsupported_choices.push(chr_customization_element_row.ChrCustomizationChoiceID);
+		if (chr_customization_element_row.ChrCustomizationBoneSetID != 0) {
+			// faces of orcs have one for each of their models, which are hunched and upright
+			const choice_id = chr_customization_element_row.ChrCustomizationChoiceID;
+			if (!choice_to_bone_sets.has(choice_id))
+				choice_to_bone_sets.set(choice_id, []);
+
+			choice_to_bone_sets.get(choice_id).push(chr_customization_element_row.ChrCustomizationBoneSetID);
+		}
 
 		if (chr_customization_element_row.ChrCustomizationCondModelID != 0) {
 			const creature_model_data_id = cond_model_map.get(chr_customization_element_row.ChrCustomizationCondModelID);
@@ -257,6 +265,12 @@ const _initialize = async () => {
 	// customization skinned models
 	for (const [chr_customization_skinned_model_id, chr_customization_skinned_model_row] of await db2.ChrCustomizationSkinnedModel.getAllRows())
 		chr_cust_skinned_model_map.set(chr_customization_skinned_model_id, chr_customization_skinned_model_row);
+
+	// shapes of faces
+	if (choice_to_bone_sets.size > 0) {
+		for (const [bone_set_id, bone_set_row] of await db2.ChrCustomizationBoneSet.getAllRows())
+			bone_set_map.set(bone_set_id, bone_set_row);
+	}
 
 	log.write('Character customization data loaded');
 	is_initialized = true;
@@ -429,6 +443,18 @@ const get_skinned_model_for_choice = (choice_id, active_choice_ids) => {
 };
 const get_choice_cond_model_file_data_id = (choice_id) => choice_to_cond_file_data_id.get(choice_id);
 
+/**
+ * Get the .bone file with the shape of a face.
+ * @param {number} choice_id
+ * @param {number} model_file_data_id - Model of the character, as each has its own bones
+ * @returns {number|undefined}
+ */
+const get_choice_bone_file_data_id = (choice_id, model_file_data_id) => {
+	return choice_to_bone_sets.get(choice_id)
+		?.map(bone_set_id => bone_set_map.get(bone_set_id))
+		.find(bone_set => bone_set?.ModelFileDataID === model_file_data_id)?.BoneFileDataID;
+};
+
 module.exports = {
 	ensureInitialized,
 
@@ -458,5 +484,6 @@ module.exports = {
 
 	get_texture_file_data_id,
 	get_skinned_model_for_choice,
-	get_choice_cond_model_file_data_id
+	get_choice_cond_model_file_data_id,
+	get_choice_bone_file_data_id
 };

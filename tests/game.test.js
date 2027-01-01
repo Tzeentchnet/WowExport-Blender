@@ -1621,6 +1621,60 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		assert.deepEqual([get_places(7718, 3), get_places(7718, 3, 'left'), get_places(7718, 30, 'right')], [[SHOULDER_RIGHT], [], [SHOULDER_RIGHT]]);
 	});
 
+	test('faces have the shape which is made for the model of the character', async () => {
+		await call('describe_characters', {});
+		const DBCharacterCustomization = require_source('db/caches/DBCharacterCustomization');
+		const { update_face_shape } = require_source('ui/character-model');
+		const M2Loader = require_source('3D/loaders/M2Loader');
+		const SKELLoader = require_source('3D/loaders/SKELLoader');
+
+		// without WebGL, this is all of the renderer that matters here
+		const get_shapes = async (race_id, sex, upright_model_id) => {
+			const chr_model_id = DBCharacterCustomization.get_chr_model_id(race_id, sex);
+			const model_id = upright_model_id ?? DBCharacterCustomization.get_model_file_data_id(chr_model_id);
+			const m2 = new M2Loader(await core.view.casc.getFile(model_id));
+			await m2.load();
+
+			const skelLoader = new SKELLoader(await core.view.casc.getFile(m2.skeletonFileID));
+			await skelLoader.load();
+
+			const face = DBCharacterCustomization.get_options_for_model(chr_model_id).find(({ label }) => label === 'Face');
+			const shapes = [];
+
+			for (const { id } of DBCharacterCustomization.get_choices_for_option(face.id)) {
+				const renderer = { m2, skelLoader, childSkelLoader: null, bones: skelLoader.bones, shape: null, setShape: shape => renderer.shape = shape };
+				await update_face_shape({ renderer, collection_renderers: new Map(), part_renderers: new Map() }, model_id, [{ optionID: face.id, choiceID: id }]);
+				shapes.push(renderer.shape);
+			}
+
+			return { m2, skelLoader, shapes };
+		};
+
+		// every face of female humans has its own, which moves its skin by a few centimeters at most
+		const human = await get_shapes(1, 1);
+		const head = human.skelLoader.bones.find(({ boneID }) => boneID === 6).pivot;
+		assert.ok(human.shapes.length > 20 && human.shapes.every(shape => shape !== null));
+
+		for (const shape of human.shapes) {
+			const { vertices } = shape.apply(human.m2);
+			const moved = vertices.map((value, i) => Math.abs(value - human.m2.vertices[i]));
+			const largest = moved.reduce((a, b) => Math.max(a, b));
+			assert.ok(largest > 0.001 && largest < 0.05, String(largest));
+			assert.ok(moved.every((distance, i) => distance < 0.001 || human.m2.vertices[i - i % 3 + 1] > head[1] - 0.1));
+		}
+
+		// orcs stand upright with another model, which has its own shapes
+		const [hunched, upright] = [await get_shapes(2, 0), await get_shapes(2, 0, 1968587)];
+		const get_files = ({ shapes }) => new Set(shapes.filter(shape => shape !== null).map(({ file_data_id }) => file_data_id));
+		assert.ok(get_files(hunched).size > 10 && get_files(hunched).isDisjointFrom(get_files(upright)));
+		assert.equal(get_files(hunched).size, get_files(upright).size);
+
+		// the game has files of male nightborne for some of the females, which do not fit
+		const nightborne = await get_shapes(27, 1);
+		assert.ok(nightborne.shapes.includes(null) && get_files(nightborne).size > 0);
+		assert.ok([...get_files(nightborne)].every(id => nightborne.skelLoader.boneFileIDs.includes(id)));
+	});
+
 	test('characters which the user has saved can be used', async t => {
 		const { create_character } = require_source('api/characters');
 		const { config } = core.view;
@@ -1633,7 +1687,7 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 		// this is how the Characters tab saves them.
 		const { look } = await create_character({ race: 'Orc', sex: 'female', seed: 1, other_equipment: 'NONE' });
 		const model_id = require_source('db/caches/DBCharacterCustomization').get_race_models(look.wearer.race_id).get(look.wearer.sex);
-		const content = JSON.stringify({ version: 2, race_id: look.wearer.race_id, model_id, choices: look.customization_choices, equipment: { 16: 19019 } });
+		const content = JSON.stringify({ version: 2, race_id: look.wearer.race_id, model_id, choices: look.customization_choices, equipment: { 16: 19019 }, geosets: [{ id: 1801, index: 0, checked: true }] });
 
 		fs.mkdirSync(config.characterExportPath);
 		for (const [name, data] of [['Garona-00001', content], ['Twin-00002', content], ['Twin-00003', content], ['Broken-00004', '{']])
@@ -1645,6 +1699,7 @@ describe('with a game', { skip: GAME_PATH ? false : 'TEST_GAME_PATH is not set' 
 
 		const garona = await create_character({ saved_character: 'garona' });
 		assert.deepEqual(garona.look.customization_choices, look.customization_choices);
+		assert.deepEqual(garona.look.custom_geosets, [{ id: 1801, index: 0, checked: true }]);
 		assert.deepEqual(garona.details.equipment.map(({ slot, item }) => [slot, item]), [['Main-hand', 19019]]);
 		assert.deepEqual([garona.file, garona.details.seed], ['characters/Garona', undefined]);
 		assert.equal((await create_character({ saved_character: 'Garona', empty_slots: ['Main-hand'] })).details.equipment.length, 0);

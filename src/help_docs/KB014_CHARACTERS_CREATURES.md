@@ -13,6 +13,8 @@ Click on an equipment slot to choose an item, or on `Random Equipment` to fill a
 
 To keep a character for later, save it with the buttons at the bottom. Saved characters are listed in `My Characters`.
 
+Many faces have their own shape, such as another nose or jaw. This is part of the model in all formats, and not a shape key in Blender.
+
 AI assistants can also create characters for you, or export those that you saved. See [KB018](::KB018).
 
 ## Finding Creatures
@@ -68,7 +70,7 @@ Type in the box above the list to filter it. With a filter, enabling or disablin
 
 ![geosets](res/KB014_geosets.webp)
 
-- For characters, use `Custom Geoset Control` to change them by hand.
+- For characters, use `Custom Geoset Control` to change them by hand. Your changes are saved along with a character. They stay when you choose other equipment or customizations, except for the parts that these change themselves. `Reset` undoes your changes.
 - `Split Geosets` exports each geoset to its own `.obj` file.
 - `Separate Geosets` in the import dialog of the Blender extension keeps them as separate objects instead.
 
