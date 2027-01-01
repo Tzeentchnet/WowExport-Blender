@@ -245,6 +245,8 @@ pub fn compress_files(_install_dir: &Path, _files: &[String]) {}
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use std::io::Read;
+	use std::process::Stdio;
 
 	fn list(names: &[&str]) -> Vec<String> {
 		names.iter().map(|name| name.to_string()).collect()
@@ -331,18 +333,32 @@ mod tests {
 
 	#[test]
 	fn replaces_the_mcp_server_while_it_is_running() {
+		// the copies of this program, which are started below, only run until their input is closed.
+		const IS_COPY: &str = "WOWEXPORT_TEST_IS_COPY";
+		if std::env::var_os(IS_COPY).is_some() {
+			io::copy(&mut io::stdin(), &mut io::sink()).unwrap();
+			return;
+		}
+
 		let dir = create_dir("mcp", &["a.txt"]);
 		let file = dir.join(MCP_SERVER);
 
 		// does nothing if there is none yet.
 		replace_mcp_server(&dir).unwrap();
 
-		// this program is as good as any other, and keeps running until its input is closed.
-		let program = if cfg!(windows) { r"C:\Windows\System32\sort.exe" } else { "/bin/cat" };
+		// programs of the system can't be used, as macOS does not let copies of them run.
+		let program = std::env::current_exe().unwrap();
 		let mut children = Vec::<Child>::new();
 		for _ in 0..2 {
-			fs::copy(program, &file).unwrap();
-			children.push(Command::new(&file).stdin(std::process::Stdio::piped()).spawn().unwrap());
+			fs::copy(&program, &file).unwrap();
+			let mut command = Command::new(&file);
+			command.args(["--exact", "tests::replaces_the_mcp_server_while_it_is_running"]).env(IS_COPY, "1");
+			let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+
+			// macOS stops programs which lose their file while they start, so wait for any output.
+			child.stdout.as_mut().unwrap().read_exact(&mut [0]).unwrap();
+			children.push(child);
+
 			replace_mcp_server(&dir).unwrap();
 			assert!(!file.exists());
 		}
@@ -350,7 +366,7 @@ mod tests {
 		for mut child in children {
 			assert!(child.try_wait().unwrap().is_none());
 			drop(child.stdin.take());
-			child.wait().unwrap();
+			assert!(child.wait().unwrap().success());
 		}
 
 		remove_replaced_files(&dir);
